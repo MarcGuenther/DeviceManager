@@ -5,7 +5,7 @@ VERSION = "0.1.0"  # muss mit manifest.json übereinstimmen
 
 # Name des Eintrags in der Seitenleiste, erreichbar unter /device-manager
 PANEL_URL_PATH = "device-manager"
-PANEL_TITLE = "DeviceManager"
+PANEL_TITLE = "Device Manager"
 PANEL_ICON = "mdi:devices"
 PANEL_ELEMENT = "device-manager-panel"
 
