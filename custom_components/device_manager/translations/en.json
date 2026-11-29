@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up DeviceManager",
+        "description": "DeviceManager adds its own sidebar entry for managing your devices and entities. No input is required."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "DeviceManager is already set up."
+    }
+  }
+}
