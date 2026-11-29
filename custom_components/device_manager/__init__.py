@@ -16,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import (
     DOMAIN,
@@ -48,7 +49,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Wird aufgerufen, wenn die Integration eingerichtet wird: Panel anlegen."""
-    version = hass.data[DOMAIN]["version"]
+    # Version steht nur in manifest.json und wird von dort gelesen
+    integration = await async_get_integration(hass, DOMAIN)
+    version = str(integration.version)
+    hass.data[DOMAIN] = {"version": version}
+
     await panel_custom.async_register_panel(
         hass,
         webcomponent_name=PANEL_ELEMENT,
@@ -65,6 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Wird aufgerufen, wenn die Integration entfernt wird: Panel wieder löschen."""
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    hass.data.pop(DOMAIN, None)
     return True
 
 
