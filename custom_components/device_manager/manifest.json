@@ -1,13 +1,13 @@
 {
   "domain": "device_manager",
   "name": "Device Manager",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "codeowners": [],
   "config_flow": true,
   "single_config_entry": true,
-  "dependencies": ["http", "frontend", "panel_custom", "websocket_api"],
-  "documentation": "https://github.com/DEIN-NAME/device-manager",
+  "dependencies": [ "http", "frontend", "panel_custom", "websocket_api" ],
+  "documentation": "https://github.com/MarcGuenther/DeviceManager",
   "integration_type": "service",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/DEIN-NAME/device-manager/issues"
+  "issue_tracker": "https://github.com/MarcGuenther/DeviceManager/issues"
 }
