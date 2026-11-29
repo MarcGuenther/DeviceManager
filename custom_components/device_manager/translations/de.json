@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "user": {
-        "title": "DeviceManager einrichten",
-        "description": "DeviceManager fügt einen eigenen Eintrag in der Seitenleiste hinzu, in dem du deine Geräte und Entitäten verwalten kannst. Zum Einrichten sind keine Angaben nötig."
+        "title": "Device Manager einrichten",
+        "description": "Device Manager fügt einen eigenen Eintrag in der Seitenleiste hinzu, in dem du deine Geräte und Entitäten verwalten kannst. Zum Einrichten sind keine Angaben nötig."
       }
     },
     "abort": {
-      "single_instance_allowed": "DeviceManager ist bereits eingerichtet."
+      "single_instance_allowed": "Device Manager ist bereits eingerichtet."
     }
   }
 }

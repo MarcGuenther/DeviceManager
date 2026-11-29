@@ -1,4 +1,4 @@
-"""Einrichtungsdialog für DeviceManager."""
+"""Einrichtungsdialog für Device Manager."""
 
 from __future__ import annotations
 

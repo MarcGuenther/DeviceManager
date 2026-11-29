@@ -1,4 +1,4 @@
-"""DeviceManager: eigene Geräteverwaltung mit Panel in der Seitenleiste."""
+"""Device Manager: eigene Geräteverwaltung."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sidebar_icon=PANEL_ICON,
         require_admin=True,
     )
-    _LOGGER.debug("DeviceManager Panel registriert")
+    _LOGGER.debug("Device Manager Panel registriert")
     return True
 
 

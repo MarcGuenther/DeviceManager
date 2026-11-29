@@ -1,8 +1,8 @@
 /**
- * DeviceManager Panel (Stufe 1)
+ * Device Manager Panel (Stufe 1)
  *
  * Eine "Webkomponente": Home Assistant erzeugt dieses Element, sobald du in
- * der Seitenleiste auf "DeviceManager" klickst, und übergibt ihm die Eigenschaften
+ * der Seitenleiste auf "Device Manager" klickst, und übergibt ihm die Eigenschaften
  * `hass` (Verbindung zu Home Assistant), `narrow` (Handy-Ansicht) und `panel`.
  *
  * Kein Build-Schritt nötig: Diese Datei wird direkt im Browser ausgeführt.
@@ -112,7 +112,7 @@ class DeviceManagerPanel extends HTMLElement {
       </style>
       <header>
         <ha-menu-button></ha-menu-button>
-        <span>DeviceManager</span>
+        <span>Device Manager</span>
       </header>
       <main>
         <div class="card">

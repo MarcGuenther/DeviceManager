@@ -1,7 +1,7 @@
-# DeviceManager – Stufe 1 (Gerüst)
+# Device Manager – Stufe 1 (Gerüst)
 
 Dieses Paket enthält eine lauffähige Home-Assistant-Integration, die einen
-Eintrag **DeviceManager** in der Seitenleiste anlegt. Das Panel zeigt, dass die
+Eintrag **Device Manager** in der Seitenleiste anlegt. Das Panel zeigt, dass die
 Verbindung zwischen Oberfläche und Python-Backend funktioniert.
 
 ## Inhalt
@@ -33,9 +33,9 @@ custom_components/device_manager/
 3. **Home Assistant neu starten** (Einstellungen → System → oben rechts
    Ein/Aus-Symbol → Neu starten).
 4. **Integration hinzufügen:** Einstellungen → Geräte & Dienste →
-   „Integration hinzufügen“ → nach **DeviceManager** suchen → bestätigen.
+   „Integration hinzufügen“ → nach **Device Manager** suchen → bestätigen.
 5. Browserseite neu laden (Strg+F5). In der Seitenleiste erscheint
-   **DeviceManager**.
+   **Device Manager**.
 
 ## Entwickeln mit Visual Studio Code
 

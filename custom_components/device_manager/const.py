@@ -1,4 +1,4 @@
-"""Konstanten für DeviceManager."""
+"""Konstanten für Device Manager."""
 
 DOMAIN = "device_manager"
 

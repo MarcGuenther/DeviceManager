@@ -1,4 +1,4 @@
-# DeviceManager
+# Device Manager
 
 Eigene Geräte- und Entitätenverwaltung für Home Assistant mit eigenem Eintrag in der Seitenleiste.
 
@@ -8,5 +8,5 @@ Eigene Geräte- und Entitätenverwaltung für Home Assistant mit eigenem Eintrag
 
 1. In Home Assistant: Einstellungen → **Marketplace** → **Add from link**.
 2. Die URL dieses GitHub-Repositories eintragen und den Hinweis zu den Risiken bestätigen.
-3. **DeviceManager** installieren und Home Assistant neu starten.
-4. Einstellungen → Geräte & Dienste → Integration hinzufügen → **DeviceManager**.
+3. **Device Manager** installieren und Home Assistant neu starten.
+4. Einstellungen → Geräte & Dienste → Integration hinzufügen → **Device Manager**.
