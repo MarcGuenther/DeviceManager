@@ -1,7 +1,6 @@
 """Konstanten für DeviceManager."""
 
 DOMAIN = "device_manager"
-VERSION = "0.1.2"  # muss mit manifest.json übereinstimmen
 
 # Name des Eintrags in der Seitenleiste, erreichbar unter /device-manager
 PANEL_URL_PATH = "device-manager"

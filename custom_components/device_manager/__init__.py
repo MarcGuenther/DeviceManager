@@ -25,7 +25,6 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
     STATIC_URL,
-    VERSION,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,11 +48,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Wird aufgerufen, wenn die Integration eingerichtet wird: Panel anlegen."""
+    version = hass.data[DOMAIN]["version"]
     await panel_custom.async_register_panel(
         hass,
         webcomponent_name=PANEL_ELEMENT,
         frontend_url_path=PANEL_URL_PATH,
-        module_url=f"{STATIC_URL}/{PANEL_JS}?v={VERSION}",
+        module_url=f"{STATIC_URL}/{PANEL_JS}?v={version}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=True,
@@ -82,7 +82,7 @@ def ws_info(
     connection.send_result(
         msg["id"],
         {
-            "version": VERSION,
+            "version": hass.data[DOMAIN]["version"],
             "device_count": len(device_registry.devices),
             "entity_count": len(entity_registry.entities),
         },
