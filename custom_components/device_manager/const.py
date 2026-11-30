@@ -30,7 +30,7 @@ EVENT_UPDATED = "device_manager_updated"
 # ergibt sich aus "kein Eintrag in assignments".
 UNASSIGNED_ID = "unassigned"
 
-DEFAULT_ICON = "mdi:folder"
+DEFAULT_ICON = "mdi:devices"
 MAX_NAME_LENGTH = 50
 
 # Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).

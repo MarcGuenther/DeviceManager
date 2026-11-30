@@ -96,8 +96,11 @@ async def ws_data(
         return
 
     device_registry = dr.async_get(hass)
-    # Zuordnungen von gelöschten Geräten/Kategorien aufräumen
-    await store.async_cleanup(set(device_registry.devices))
+    all_devices = list(device_registry.devices.values())
+    # Zuordnungen von gelöschten Geräten/Kategorien aufräumen.
+    # Hinweis: Die IDs explizit aus den DeviceEntry-Objekten holen. set(devices)
+    # liefert in neueren HA-Versionen nicht die Schlüssel (anders als bei dict).
+    await store.async_cleanup({device.id for device in all_devices})
 
     devices = [
         {
@@ -107,7 +110,7 @@ async def ws_data(
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
         }
-        for device in device_registry.devices.values()
+        for device in all_devices
     ]
 
     connection.send_result(
