@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Device Manager</title>
+  <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+    <rect width="256" height="256" fill="#fff"/>
+    <g transform="translate(100.4 8.4) scale(2.300)"><path d="M8.8 14.3a3.3 3.3 0 0 0 2.4 3.1" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(54.4 54.4) scale(2.300)"><g transform="rotate(-45 12 12)"><g transform="rotate(45 7.7 12)"><rect x="5" y="10.9" width="5.4" height="2.2" rx="1.1" fill="#000"/><rect x="6.6" y="9.3" width="2.2" height="5.4" rx="1.1" fill="#000"/></g><circle cx="15.8" cy="10.6" r="1.2" fill="#000"/><circle cx="18.6" cy="13.4" r="1.2" fill="#000"/></g></g>
+    <g transform="translate(101.2 55.2) scale(2.231)"><rect x="7.945" y="4.27" width="8.11" height="12.5" rx="0.9" fill="#000"/><circle cx="12" cy="19.5" r="1.1" fill="#000"/></g>
+    <g transform="translate(142.4 55.9) scale(2.300)"><g transform="translate(13.7 10.9) rotate(45) scale(0.98)"><path d="M-11 -1.1H6.9" fill="none" stroke="#000" stroke-width="2.2448979591836737" stroke-linecap="butt" stroke-linejoin="round"/><path d="M10 0H12.5V6.5H7.5Z" fill="#000"/></g></g>
+    <g transform="translate(54.4 100.4) scale(2.300)"><path d="M7.7 7.4a6 6 0 1 0 8.6 0" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 5.5v6" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(100.4 97.9) scale(2.300)"><rect x="6.2" y="6.4" width="11.6" height="3.2" rx="0.9" fill="#000"/><rect x="6.2" y="11.8" width="4.7" height="8" rx="0.9" fill="#000"/><rect x="13.1" y="11.8" width="4.7" height="8" rx="0.9" fill="#000"/></g>
+    <g transform="translate(146.4 100.4) scale(2.300)"><circle cx="12" cy="12" r="2.7" fill="none" stroke="#000" stroke-width="2.2"/><path d="M6.87 7.38A6.9 6.9 0 0 1 17.13 7.38" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(192.4 100.4) scale(2.300)"><path d="M8.33 21.15A4.199999999999999 4.199999999999999 0 0 0 2.85 15.67" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="butt" stroke-linejoin="round"/><path d="M12.90 21.15A8.6 8.6 0 0 0 2.85 11.10" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="butt" stroke-linejoin="round"/><path d="M17.35 21.15A13.0 13.0 0 0 0 2.85 6.65" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="butt" stroke-linejoin="round"/></g>
+    <g transform="translate(9.8 147.8) scale(2.185)"><circle cx="12" cy="14.2" r="4.8" fill="none" stroke="#000" stroke-width="2.316"/><circle cx="7.5" cy="5.6" r="1.26" fill="#000"/><circle cx="11" cy="5.6" r="1.26" fill="#000"/></g>
+    <g transform="translate(54.4 146.4) scale(2.300)"><path d="M8.9 14.6a3.3 3.3 0 0 0 2.5 3" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(192.4 146.4) scale(2.300)"><circle cx="12" cy="12" r="7.4" fill="#000"/></g>
+    <g transform="translate(9.2 193.2) scale(2.231)"><circle cx="12" cy="14.7" r="1.55" fill="#000"/><rect x="10.86" y="15" width="2.28" height="3.4" rx="1.14" fill="#000"/></g>
+    <g transform="translate(56.9 194.9) scale(2.093)"><rect x="6.62" y="7.62" width="10.76" height="8.76" rx="0.9" fill="#000"/></g>
+    <g transform="translate(103.2 195.2) scale(2.070)"><rect x="8.66" y="7.66" width="6.68" height="11.08" rx="1" fill="none" stroke="#000" stroke-width="2.444"/><rect x="8.66" y="7.66" width="6.68" height="5.64" rx="0" fill="#000"/></g>
+    <g transform="translate(146.4 192.4) scale(2.300)"><path d="M5.5 10H18.5" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="butt" stroke-linejoin="round"/><path d="M8.6 5.4V6.6M8.6 13.4V17" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </mask>
+  <g mask="url(#cut)">
+    <g transform="translate(100.4 8.4) scale(2.300)"><g transform="translate(0 24) scale(1 -1)"><path d="M12 2.5a7 7 0 0 0-4 12.7V17h8v-1.8A7 7 0 0 0 12 2.5z" fill="#E53935"/><rect x="8.5" y="18" width="7" height="2" rx="1" fill="#E53935"/><rect x="10" y="20.6" width="4" height="1.6" rx="0.8" fill="#E53935"/></g></g>
+    <g transform="translate(54.4 54.4) scale(2.300)"><g transform="rotate(-45 12 12)"><rect x="1.25" y="5.55" width="21.5" height="12.9" rx="6.45" fill="#E53935"/></g></g>
+    <g transform="translate(101.2 55.2) scale(2.231)"><rect x="5.675" y="2" width="12.65" height="20" rx="2.4" fill="#E53935"/></g>
+    <g transform="translate(142.4 55.9) scale(2.300)"><rect x="3.25" y="11.45" width="2.2" height="9.4" rx="1.1" fill="#E53935"/><path d="M9.55 10.95L4.35 16.15" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><g transform="translate(13.7 10.9) rotate(45) scale(0.98)"><rect x="-10" y="-4.4" width="20" height="9" rx="2.4" fill="#E53935"/><rect x="6.5" y="-4.4" width="5" height="2.2" rx="1.1" fill="#E53935"/></g></g>
+    <g transform="translate(8.4 100.4) scale(2.300)"><path d="M6.9 15V10.2a5.1 5.1 0 0 1 10.2 0V15" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="3.9" y="12.5" width="5.6" height="9" rx="2.4" fill="#E53935"/><rect x="14.5" y="12.5" width="5.6" height="9" rx="2.4" fill="#E53935"/></g>
+    <g transform="translate(54.4 100.4) scale(2.300)"><circle cx="12" cy="12" r="9.5" fill="#E53935"/></g>
+    <g transform="translate(100.4 97.9) scale(2.300)"><path d="M4 6.6A2.4 2.4 0 0 1 6.4 4.2H17.6A2.4 2.4 0 0 1 20 6.6V19.8H20.2A1 1 0 0 1 21.2 20.8V21A1 1 0 0 1 20.2 22H3.8A1 1 0 0 1 2.8 21V20.8A1 1 0 0 1 3.8 19.8H4Z" fill="#E53935"/></g>
+    <g transform="translate(146.4 100.4) scale(2.300)"><circle cx="12" cy="12" r="9.5" fill="#E53935"/></g>
+    <g transform="translate(192.4 100.4) scale(2.300)"><path d="M4.45 19.55H19.55A15.1 15.1 0 0 0 4.45 4.450000000000001Z" fill="#E53935"/><path d="M4.45 19.55H19.55A15.1 15.1 0 0 0 4.45 4.450000000000001Z" fill="none" stroke="#E53935" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(9.8 147.8) scale(2.185)"><rect x="4" y="2" width="16" height="20" rx="2.6" fill="#E53935"/></g>
+    <g transform="translate(54.4 146.4) scale(2.300)"><path d="M12 2.5S5.5 9.6 5.5 14.3a6.5 6.5 0 0 0 13 0C18.5 9.6 12 2.5 12 2.5z" fill="#E53935"/></g>
+    <g transform="translate(99.7 146.4) scale(2.300)"><path d="M3.9 8.6h3.42L11.82 3.6v16.8L7.32 15.4H3.9z" fill="#E53935"/><path d="M3.9 8.6h3.42L11.82 3.6v16.8L7.32 15.4H3.9z" fill="none" stroke="#E53935" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.88 8.4a4.32 4.8 0 0 1 0 7.2" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.4 5.4a8.1 9 0 0 1 0 13.2" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(150.3 150.3) scale(1.978)"><path d="M13.6 2.2 6.9 13.2H11.2L10.1 21.8 17.1 10.6H12.7Z" fill="#E53935"/><path d="M13.6 2.2 6.9 13.2H11.2L10.1 21.8 17.1 10.6H12.7Z" fill="none" stroke="#E53935" stroke-width="2.558" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g transform="translate(192.4 146.4) scale(2.300)"><rect x="2.5" y="2.5" width="19" height="19" rx="3" fill="#E53935"/></g>
+    <g transform="translate(9.2 193.2) scale(2.231)"><path d="M8 10V7.5a4 4 0 0 1 8 0V10" fill="none" stroke="#E53935" stroke-width="2.268" stroke-linecap="round" stroke-linejoin="round"/><rect x="4.5" y="10" width="15" height="11.5" rx="2.4" fill="#E53935"/></g>
+    <g transform="translate(56.9 194.9) scale(2.093)"><rect x="8" y="1.5" width="8" height="6" rx="1.6" fill="#E53935"/><rect x="8" y="16.5" width="8" height="6" rx="1.6" fill="#E53935"/><rect x="4.2" y="5.2" width="15.6" height="13.6" rx="3.2" fill="#E53935"/></g>
+    <g transform="translate(103.2 195.2) scale(2.070)"><rect x="5" y="4" width="14" height="18.4" rx="2.6" fill="#E53935"/><rect x="7.95" y="1.7" width="8.1" height="2.5" rx="0.8" fill="#E53935"/></g>
+    <g transform="translate(146.4 192.4) scale(2.300)"><rect x="5.5" y="2" width="13" height="20" rx="2.4" fill="#E53935"/></g>
+    <g transform="translate(193.8 193.8) scale(2.185)"><circle cx="6.8" cy="8.6" r="5.1" fill="#E53935"/><rect x="4.9" y="11.4" width="3.9" height="9.8" rx="1.95" fill="#E53935"/><rect x="13.1" y="3" width="8.9" height="11.6" rx="4.45" fill="#E53935"/><rect x="18.2" y="9.5" width="3.8" height="11.7" rx="1.9" fill="#E53935"/></g>
+  </g>
+  <g>
+    <g transform="translate(192.4 146.4) scale(2.300)"><circle cx="8.8" cy="12" r="1.5" fill="#E53935"/><circle cx="15.2" cy="12" r="1.5" fill="#E53935"/></g>
+    <g transform="translate(56.9 194.9) scale(2.093)"><path d="M12 10.4V12.4L13.9 13.6" fill="none" stroke="#E53935" stroke-width="2.417582417582418" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </g>
+</svg>
