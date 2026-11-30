@@ -14,3 +14,28 @@ PANEL_JS = "device-manager-panel.js"
 
 # Unter dieser URL liefert Home Assistant den Ordner "brand" aus (Logo im Panel-Kopf)
 BRAND_URL = "/device_manager_brand"
+
+# --- Datenhaltung -----------------------------------------------------------
+# Home Assistant speichert die Daten als JSON-Datei unter
+# <config>/.storage/device_manager. Die Datei ist automatisch im HA-Backup.
+STORAGE_KEY = DOMAIN
+# Erhöhen, wenn sich der Aufbau der JSON-Datei ändert (dann Migration nötig).
+STORAGE_VERSION = 1
+
+# Event, das nach jeder Änderung gefeuert wird. Das Panel lauscht darauf und
+# lädt neu, damit mehrere geöffnete Browserfenster synchron bleiben.
+EVENT_UPDATED = "device_manager_updated"
+
+# Feste Kategorie für Geräte ohne Zuordnung. Wird nicht gespeichert, sondern
+# ergibt sich aus "kein Eintrag in assignments".
+UNASSIGNED_ID = "unassigned"
+
+DEFAULT_ICON = "mdi:folder"
+MAX_NAME_LENGTH = 50
+
+# Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).
+DEFAULT_CATEGORIES = [
+    {"id": "devices", "name": "Geräte", "icon": "mdi:devices"},
+    {"id": "helpers", "name": "Hilfsgeräte", "icon": "mdi:tools"},
+    {"id": "integrations", "name": "Integrationen", "icon": "mdi:puzzle"},
+]
