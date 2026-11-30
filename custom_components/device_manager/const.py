@@ -11,3 +11,6 @@ PANEL_ELEMENT = "device-manager-panel"
 # Unter dieser URL liefert Home Assistant den Ordner "frontend" aus
 STATIC_URL = "/device_manager_static"
 PANEL_JS = "device-manager-panel.js"
+
+# Unter dieser URL liefert Home Assistant den Ordner "brand" aus (Logo im Panel-Kopf)
+BRAND_URL = "/device_manager_brand"

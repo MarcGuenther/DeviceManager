@@ -88,6 +88,9 @@ class DeviceManagerPanel extends HTMLElement {
           color: var(--app-header-text-color, #fff);
           font-size: 20px;
         }
+        .logo { height: 32px; width: 32px; flex: none; margin-left: 4px; }
+        .brand { display: flex; align-items: baseline; gap: 8px; }
+        .version { font-size: 12px; opacity: 0.75; }
         main { padding: 16px; max-width: 800px; }
         .card {
           background: var(--card-background-color);
@@ -112,7 +115,11 @@ class DeviceManagerPanel extends HTMLElement {
       </style>
       <header>
         <ha-menu-button></ha-menu-button>
-        <span>Device Manager</span>
+        <img class="logo" src="/device_manager_brand/icon.png" alt="" />
+        <span class="brand">
+          <span>Device Manager</span>
+          <span class="version">${this._info ? "v" + this._escape(this._info.version) : ""}</span>
+        </span>
       </header>
       <main>
         <div class="card">

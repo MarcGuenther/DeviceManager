@@ -19,6 +19,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    BRAND_URL,
     DOMAIN,
     PANEL_ELEMENT,
     PANEL_ICON,
@@ -38,8 +39,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Wird einmal beim Start aufgerufen: Frontend-Dateien und API bereitstellen."""
     # Ordner "frontend" unter /device_manager_static im Browser verfügbar machen
     frontend_dir = Path(__file__).parent / "frontend"
+    brand_dir = Path(__file__).parent / "brand"
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(frontend_dir), cache_headers=False)]
+        [
+            StaticPathConfig(STATIC_URL, str(frontend_dir), cache_headers=False),
+            # Logo (brand/icon.png) für den Kopf des Panels
+            StaticPathConfig(BRAND_URL, str(brand_dir), cache_headers=False),
+        ]
     )
 
     # WebSocket-Befehl, über den das Panel mit dem Backend spricht
