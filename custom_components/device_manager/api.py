@@ -23,7 +23,7 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, MAX_NAME_LENGTH
+from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .store import UNCHANGED, DeviceManagerStore, StoreError
 
 # Name: Text, 1–50 Zeichen. Icon: leer (= Standard) oder "prefix:name", z. B. mdi:lightbulb
@@ -31,6 +31,8 @@ NAME_SCHEMA = vol.All(cv.string, vol.Length(min=1, max=MAX_NAME_LENGTH))
 ICON_SCHEMA = vol.Any(None, "", cv.icon)
 # Übergeordnete Kategorie: null (= Hauptkategorie) oder eine Kategorie-ID
 PARENT_SCHEMA = vol.Any(None, cv.string)
+# „Geräte anbieten für …“: je Ansicht true/false/null (null = wie übergeordnet)
+OFFER_SCHEMA = vol.Schema({vol.Optional(view): vol.Any(None, cv.boolean) for view in OFFER_VIEWS})
 
 
 @callback
@@ -45,7 +47,9 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_category_reorder,
         ws_category_move,
         ws_category_collapse,
+        ws_category_collapse_all,
         ws_device_assign,
+        ws_device_assign_person,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -117,6 +121,8 @@ async def ws_data(
             # Bereich und Labels kommen aus HA selbst (nur lesend angezeigt)
             "area_id": device.area_id,
             "labels": sorted(device.labels),
+            # Person kommt aus unserem eigenen Store
+            "person_id": store.person_of(device.id),
         }
         for device in all_devices
     ]
@@ -146,8 +152,29 @@ async def ws_data(
             "devices": devices,
             "areas": areas,
             "labels": labels,
+            "persons": _persons(hass),
         },
     )
+
+
+def _persons(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Personen von Home Assistant (Einstellungen → Personen).
+
+    Gelesen über die person.*-Entitäten: Deren Attribut "id" ist die feste ID
+    der Person (bleibt gleich, auch wenn die Entity-ID umbenannt wird).
+    """
+    persons = []
+    for state in hass.states.async_all("person"):
+        person_id = state.attributes.get("id") or state.entity_id
+        persons.append(
+            {
+                "id": str(person_id),
+                "name": state.attributes.get("friendly_name") or state.entity_id,
+                "icon": state.attributes.get("icon"),
+                "picture": state.attributes.get("entity_picture"),
+            }
+        )
+    return persons
 
 
 # ---------------------------------------------------------------------- Kategorien
@@ -159,6 +186,7 @@ async def ws_data(
         vol.Required("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("parent_id"): PARENT_SCHEMA,
+        vol.Optional("offer"): OFFER_SCHEMA,
     }
 )
 @websocket_api.require_admin
@@ -172,7 +200,7 @@ async def ws_category_create(
         return
     try:
         category = await store.async_create_category(
-            msg["name"], msg.get("icon"), msg.get("parent_id")
+            msg["name"], msg.get("icon"), msg.get("parent_id"), msg.get("offer")
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -188,6 +216,7 @@ async def ws_category_create(
         vol.Optional("icon"): ICON_SCHEMA,
         # Fehlt der Schlüssel, bleibt der Elternteil; null = Hauptkategorie
         vol.Optional("parent_id"): PARENT_SCHEMA,
+        vol.Optional("offer"): OFFER_SCHEMA,
     }
 )
 @websocket_api.require_admin
@@ -205,6 +234,7 @@ async def ws_category_update(
             name=msg.get("name"),
             icon=msg.get("icon"),
             parent_id=msg.get("parent_id", UNCHANGED),
+            offer=msg.get("offer"),
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -306,6 +336,26 @@ async def ws_category_collapse(
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/category/collapse_all",
+        vol.Required("collapsed"): cv.boolean,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_category_collapse_all(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Alle Ebenen auf einmal auf- oder zuklappen (ein Speichern, ein Event)."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    await store.async_set_all_collapsed(msg["collapsed"])
+    connection.send_result(msg["id"])
+
+
 # ---------------------------------------------------------------------- Geräte
 
 
@@ -334,4 +384,37 @@ async def ws_device_assign(
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/assign_person",
+        # Ein oder mehrere Geräte (Mehrfachauswahl im Hinzufügen-Fenster)
+        vol.Required("device_ids"): vol.All([cv.string], vol.Length(min=1)),
+        # None oder "unassigned" = nach „Ohne Person“
+        vol.Required("person_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_assign_person(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Geräte einer Person zuordnen. Wird nur in unserem Store gespeichert."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    registry = dr.async_get(hass)
+    if any(registry.async_get(device_id) is None for device_id in msg["device_ids"]):
+        connection.send_error(msg["id"], "not_found", "Ein Gerät wurde nicht gefunden.")
+        return
+    person_id = msg["person_id"]
+    if person_id not in (None, UNASSIGNED_ID) and person_id not in {
+        p["id"] for p in _persons(hass)
+    }:
+        connection.send_error(msg["id"], "not_found", "Die Person wurde nicht gefunden.")
+        return
+    await store.async_assign_person(msg["device_ids"], person_id)
     connection.send_result(msg["id"])

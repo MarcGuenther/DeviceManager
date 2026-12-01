@@ -8,18 +8,24 @@ Aufbau der Datei (Feld "data"):
 {
   "categories": [                     # Reihenfolge = Anzeige-Reihenfolge
     {"id": "devices", "name": "Geräte", "icon": "mdi:devices",
-     "parent_id": null, "collapsed": false},
+     "parent_id": null, "collapsed": false,
+     "offer": {"areas": null, "labels": true, "persons": null}},
     ...
   ],
+  "assignments": {"<device_id>": "<category_id>", ...},
+  "person_assignments": {"<device_id>": "<person_id>", ...},   # HA-Personen
+  "unassigned_collapsed": false
+}
 
 Kategorien bilden einen Baum: "parent_id" zeigt auf die übergeordnete
 Kategorie (null = Hauptkategorie). Die Liste bleibt flach; die Reihenfolge
 von Geschwistern (gleiche parent_id) ergibt sich aus ihrer Reihenfolge in der
-Liste. Ältere Dateien ohne "parent_id" werden beim Laden als Hauptkategorien
-gelesen, eine Migration ist deshalb nicht nötig.
-  "assignments": {"<device_id>": "<category_id>", ...},
-  "unassigned_collapsed": false
-}
+Liste.
+
+"offer" legt fest, ob die Geräte der Kategorie im Fenster „Geräte hinzufügen“
+der Bereiche, Labels bzw. Personen angeboten werden (null = wie die
+übergeordnete Kategorie). Fehlende Felder älterer Dateien werden beim Laden
+mit Standardwerten ergänzt, eine Migration ist deshalb nicht nötig.
 
 C#-Vergleich: Diese Klasse ist so etwas wie ein kleines Repository mit
 In-Memory-Cache. Gelesen wird aus den Feldern, jede Änderung wird sofort
@@ -39,6 +45,7 @@ from .const import (
     DEFAULT_ICON,
     EVENT_UPDATED,
     MAX_NAME_LENGTH,
+    OFFER_VIEWS,
     STORAGE_KEY,
     STORAGE_VERSION,
     UNASSIGNED_ID,
@@ -48,6 +55,18 @@ UNASSIGNED_NAME = "Nicht zugeordnet"
 
 # Platzhalter für „Parameter nicht angegeben“, wo None schon eine Bedeutung hat
 UNCHANGED: Any = object()
+
+
+def _clean_offer(raw: Any, base: dict[str, bool | None] | None = None) -> dict[str, bool | None]:
+    """„Geräte anbieten für …“ bereinigen: genau die Schlüssel aus OFFER_VIEWS,
+    Werte True/False/None. `base` = bisherige Werte, die `raw` teilweise überschreibt."""
+    offer = {view: None for view in OFFER_VIEWS} if base is None else dict(base)
+    if isinstance(raw, dict):
+        for view in OFFER_VIEWS:
+            if view in raw:
+                value = raw[view]
+                offer[view] = None if value is None else bool(value)
+    return offer
 
 
 class StoreError(Exception):
@@ -66,6 +85,8 @@ class DeviceManagerStore:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.categories: list[dict[str, Any]] = []
         self.assignments: dict[str, str] = {}
+        # Gerät → Person (ID der HA-Person). HA selbst kennt diese Zuordnung nicht.
+        self.person_assignments: dict[str, str] = {}
         self.unassigned_collapsed: bool = False
 
     # ------------------------------------------------------------------ Laden/Speichern
@@ -75,10 +96,11 @@ class DeviceManagerStore:
         data = await self._store.async_load()
         if data is None:
             self.categories = [
-                {**category, "parent_id": None, "collapsed": False}
+                {**category, "parent_id": None, "collapsed": False, "offer": _clean_offer(None)}
                 for category in DEFAULT_CATEGORIES
             ]
             self.assignments = {}
+            self.person_assignments = {}
             self.unassigned_collapsed = False
             await self._async_save(fire_event=False)
             return
@@ -90,6 +112,7 @@ class DeviceManagerStore:
                 "icon": str(c.get("icon") or DEFAULT_ICON),
                 "parent_id": str(c["parent_id"]) if c.get("parent_id") else None,
                 "collapsed": bool(c.get("collapsed", False)),
+                "offer": _clean_offer(c.get("offer")),
             }
             for c in data.get("categories", [])
             if "id" in c
@@ -97,6 +120,10 @@ class DeviceManagerStore:
         self._repair_tree()
         self.assignments = {
             str(k): str(v) for k, v in data.get("assignments", {}).items()
+        }
+        # Fehlt in älteren Dateien → leer (keine Migration nötig)
+        self.person_assignments = {
+            str(k): str(v) for k, v in data.get("person_assignments", {}).items()
         }
         self.unassigned_collapsed = bool(data.get("unassigned_collapsed", False))
 
@@ -123,6 +150,7 @@ class DeviceManagerStore:
             {
                 "categories": self.categories,
                 "assignments": self.assignments,
+                "person_assignments": self.person_assignments,
                 "unassigned_collapsed": self.unassigned_collapsed,
             }
         )
@@ -189,6 +217,10 @@ class DeviceManagerStore:
         """Kategorie-ID eines Geräts oder None (= „Nicht zugeordnet“)."""
         return self.assignments.get(device_id)
 
+    def person_of(self, device_id: str) -> str | None:
+        """Personen-ID eines Geräts oder None (= „Ohne Person“)."""
+        return self.person_assignments.get(device_id)
+
     async def async_cleanup(self, valid_device_ids: set[str]) -> None:
         """Zuordnungen entfernen, deren Gerät oder Kategorie nicht mehr existiert."""
         category_ids = {c["id"] for c in self.categories}
@@ -197,16 +229,31 @@ class DeviceManagerStore:
             for device_id, category_id in self.assignments.items()
             if device_id not in valid_device_ids or category_id not in category_ids
         ]
-        if stale:
+        # Personen-Zuordnungen nur für gelöschte Geräte entfernen. Unbekannte
+        # Personen bleiben stehen: Die Personenliste kommt aus HA und kann z. B.
+        # direkt nach dem Start noch leer sein. Das Panel zeigt solche Geräte
+        # einfach unter „Ohne Person“.
+        stale_persons = [
+            device_id
+            for device_id in self.person_assignments
+            if device_id not in valid_device_ids
+        ]
+        if stale or stale_persons:
             for device_id in stale:
                 del self.assignments[device_id]
+            for device_id in stale_persons:
+                del self.person_assignments[device_id]
             # Kein Event: Es ändert sich nichts, was das Panel anders anzeigen würde
             await self._async_save(fire_event=False)
 
     # ------------------------------------------------------------------ Kategorien
 
     async def async_create_category(
-        self, name: str, icon: str | None, parent_id: str | None = None
+        self,
+        name: str,
+        icon: str | None,
+        parent_id: str | None = None,
+        offer: dict[str, bool | None] | None = None,
     ) -> dict[str, Any]:
         """Neue Kategorie anlegen, als letztes Kind von parent_id (None = Hauptkategorie)."""
         self._check_parent(None, parent_id)
@@ -216,6 +263,7 @@ class DeviceManagerStore:
             "icon": icon or DEFAULT_ICON,
             "parent_id": parent_id,
             "collapsed": False,
+            "offer": _clean_offer(offer),
         }
         self.categories.append(category)
         if parent_id is not None:
@@ -230,10 +278,12 @@ class DeviceManagerStore:
         name: str | None = None,
         icon: str | None = None,
         parent_id: str | None | object = UNCHANGED,
+        offer: dict[str, bool | None] | None = None,
     ) -> dict[str, Any]:
-        """Name, Icon und/oder Elternteil ändern.
+        """Name, Icon, Elternteil und/oder „Geräte anbieten für …“ ändern.
 
-        None = unverändert, "" beim Icon = Standard-Icon. Beim Elternteil steht
+        None = unverändert, "" beim Icon = Standard-Icon. `offer` darf auch nur
+        einzelne Ansichten enthalten, die übrigen bleiben. Beim Elternteil steht
         None für „Hauptkategorie“, deshalb gibt es dort den Platzhalter UNCHANGED.
         Wechselt der Elternteil, kommt die Kategorie ans Ende der neuen Ebene.
         """
@@ -248,6 +298,8 @@ class DeviceManagerStore:
             )
         if icon is not None:
             category["icon"] = icon or DEFAULT_ICON
+        if offer is not None:
+            category["offer"] = _clean_offer(offer, category["offer"])
         if new_parent != category["parent_id"]:
             self.categories.remove(category)
             category["parent_id"] = new_parent
@@ -332,6 +384,13 @@ class DeviceManagerStore:
             self._get(category_id)["collapsed"] = collapsed
         await self._async_save()
 
+    async def async_set_all_collapsed(self, collapsed: bool) -> None:
+        """Alle Kategorien (und „Nicht zugeordnet“) auf einmal auf-/zuklappen."""
+        for category in self.categories:
+            category["collapsed"] = collapsed
+        self.unassigned_collapsed = collapsed
+        await self._async_save()
+
     # ------------------------------------------------------------------ Geräte
 
     async def async_assign_device(self, device_id: str, category_id: str | None) -> None:
@@ -341,4 +400,18 @@ class DeviceManagerStore:
         else:
             self._get(category_id)  # prüft, ob es die Kategorie gibt
             self.assignments[device_id] = category_id
+        await self._async_save()
+
+    async def async_assign_person(self, device_ids: list[str], person_id: str | None) -> None:
+        """Geräte einer Person zuordnen (vorerst höchstens eine Person je Gerät).
+
+        Mehrere Geräte auf einmal = einmal speichern, ein Event. None oder
+        "unassigned" = Zuordnung entfernen. Ob es die Person gibt, prüft die
+        API (die Personen gehören zu HA, nicht zu diesem Store).
+        """
+        for device_id in device_ids:
+            if person_id is None or person_id == UNASSIGNED_ID:
+                self.person_assignments.pop(device_id, None)
+            else:
+                self.person_assignments[device_id] = person_id
         await self._async_save()

@@ -31,6 +31,11 @@ EVENT_UPDATED = "device_manager_updated"
 UNASSIGNED_ID = "unassigned"
 
 DEFAULT_ICON = "mdi:devices"
+
+# Ansichten, für die eine Kategorie ihre Geräte im „Geräte hinzufügen“-Fenster
+# anbieten kann. Je Ansicht: True (ja), False (nein), None (wie übergeordnete
+# Kategorie; bei Hauptkategorien = nein).
+OFFER_VIEWS = ("areas", "labels", "persons")
 MAX_NAME_LENGTH = 50
 
 # Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).
