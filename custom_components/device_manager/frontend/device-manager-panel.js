@@ -112,6 +112,7 @@ class DeviceManagerPanel extends HTMLElement {
     for (const key of Object.keys(VIEWS)) {
       if (key !== "categories") this._localCollapsed[key] = new Set(Array.isArray(stored[key]) ? stored[key] : []);
     }
+    this._applyViewDefaults(); // gilt auch, wenn das Panel in dieser Ansicht startet
     this.attachShadow({ mode: "open" });
   }
 
@@ -279,8 +280,17 @@ class DeviceManagerPanel extends HTMLElement {
     this._view = view;
     this._lsSet(LS_VIEW, view);
     this._showViewMenu(false);
+    this._applyViewDefaults();
     this._renderHead();
     this._renderTree();
+  }
+
+  /** Feste Vorgaben beim Betreten einer Ansicht: „Ohne Person“ ist immer zugeklappt. */
+  _applyViewDefaults() {
+    if (this._view === "persons") {
+      this._localCollapsed.persons.add(UNASSIGNED);
+      this._saveLocalCollapsed();
+    }
   }
 
   _showViewMenu(show) {
@@ -321,6 +331,14 @@ class DeviceManagerPanel extends HTMLElement {
       // Später: Standard-Dialog von HA zum Anlegen eines Bereichs bzw. Labels
       this._notSupported(`${VIEWS[this._view].one} anlegen`);
     }
+  }
+
+  /** Anzahl Geräte in einer Kategorie samt allen Unterkategorien. */
+  _subtreeCount(catId) {
+    if (!this._data) return 0;
+    return this._data.devices.filter(
+      (dev) => dev.category_id && (dev.category_id === catId || this._isDescendant(dev.category_id, catId))
+    ).length;
   }
 
   /** Liegt Kategorie `id` unterhalb von `ancestorId` (Kind, Enkel, …)? */
@@ -633,8 +651,16 @@ class DeviceManagerPanel extends HTMLElement {
 
     // Rekursiv: Gruppe mit ihren Untergruppen. Liefert HTML und die
     // Anzahl Geräte im ganzen Zweig (für die Zahl im Kopf).
+    // Leere Gruppen (keine Geräte im ganzen Zweig) ans Ende ihrer Ebene,
+    // untereinander alphabetisch. Die übrigen behalten ihre Reihenfolge
+    // (Kategorien: selbst festgelegt, sonst alphabetisch).
+    const emptyLast = (parts) => [
+      ...parts.filter((p) => p.total > 0),
+      ...parts.filter((p) => p.total === 0).sort((a, b) => COLLATOR.compare(a.name, b.name)),
+    ];
+
     const branch = (node, depth) => {
-      const parts = this._children(node.id, nodes).map((child) => branch(child, depth + 1));
+      const parts = emptyLast(this._children(node.id, nodes).map((child) => branch(child, depth + 1)));
       const devices = groups.get(node.id);
       const total = devices.length + parts.reduce((sum, p) => sum + p.total, 0);
       const html = this._sectionHtml({
@@ -650,11 +676,11 @@ class DeviceManagerPanel extends HTMLElement {
         childrenHtml: parts.map((p) => p.html).join(""),
         hasChildren: parts.length > 0,
       });
-      return { html, total };
+      return { html, total, name: node.name };
     };
 
-    const html = this._children(null, nodes)
-      .map((n) => branch(n, 0).html)
+    const html = emptyLast(this._children(null, nodes).map((n) => branch(n, 0)))
+      .map((p) => p.html)
       .join("");
     const noneCollapsed =
       this._view === "categories"
@@ -974,6 +1000,9 @@ class DeviceManagerPanel extends HTMLElement {
     if (targetId === UNASSIGNED) return { section, targetId, mode: "before" }; // = ans Ende
     // Oberes Viertel des Kopfes: davor; unteres Viertel: dahinter;
     // Mitte des Kopfes oder Inhalt darunter: hinein (als Unterkategorie).
+    // Leere Kategorien stehen immer alphabetisch am Ende; „davor/dahinter“
+    // hätte dort keine sichtbare Wirkung → nur „hinein“ anbieten.
+    if (this._subtreeCount(targetId) === 0) return { section, targetId, mode: "into" };
     const head = section.querySelector(".cat-head").getBoundingClientRect();
     const y = ev.clientY;
     let mode = "into";
@@ -1323,36 +1352,39 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * „Geräte anbieten für …“ im Kategorie-Dialog: je Ansicht Ja / Nein und bei
-   * Unterkategorien zusätzlich „wie übergeordnet“ (mit dem geerbten Wert).
+   * „Geräte anbieten für …“ im Kategorie-Dialog: eine Checkbox je Ansicht.
+   * Sie zeigt den wirksamen Wert. Bei Unterkategorien gilt: Stimmt er mit dem
+   * der übergeordneten Kategorie überein, wird nichts Eigenes gespeichert
+   * (null = erben) und hinter dem Namen steht „geerbt“. So folgt die
+   * Unterkategorie späteren Änderungen am Elternteil automatisch.
    */
   _offerFieldsHtml(d) {
     const rows = OFFER_VIEWS.map((view) => {
-      const value = d.offer[view] ?? null;
-      const inherited = d.parentId ? this._offers(d.parentId, view) : false;
-      const opt = (v, text) => `<option value="${v}" ${v === this._offerKey(value, !!d.parentId) ? "selected" : ""}>${text}</option>`;
-      const options =
-        (d.parentId ? opt("inherit", `Wie übergeordnet (${inherited ? "ja" : "nein"})`) : "") +
-        opt("yes", "Ja") +
-        opt("no", "Nein");
+      const own = d.offer[view] ?? null;
+      const checked = own ?? this._offerInherited(d, view);
+      const inheritedNote = d.parentId && own === null ? `<span class="note">geerbt</span>` : "";
       return `
-        <div class="offer-row">
+        <label class="offer-row">
+          <input type="checkbox" data-offer="${view}" ${checked ? "checked" : ""} />
           <span>${VIEWS[view].title}</span>
-          <select data-offer="${view}">${options}</select>
-        </div>`;
+          ${inheritedNote}
+        </label>`;
     }).join("");
+    const info =
+      "Ist ein Haken gesetzt, stehen die Geräte dieser Kategorie im Fenster " +
+      "„Geräte hinzufügen“ des Bereichs, Labels bzw. der Person zur Auswahl. " +
+      "Unterkategorien übernehmen die Einstellung, solange sie nicht abweichend gesetzt ist.";
     return `
-      <span class="field-title">Geräte anbieten für …</span>
-      ${rows}
-      <p class="hint">Die Geräte dieser Kategorie stehen dann im Fenster
-        „Geräte hinzufügen“ des Bereichs, Labels bzw. der Person zur Auswahl.</p>`;
+      <div class="field-title-row">
+        <span class="field-title">Geräte anbieten für …</span>
+        <ha-icon class="info" icon="mdi:information-outline" title="${this._escape(info)}"></ha-icon>
+      </div>
+      ${rows}`;
   }
 
-  /** Gespeicherter Wert (true/false/null) → Auswahl im Dialog. */
-  _offerKey(value, hasParent) {
-    if (value === true) return "yes";
-    if (value === false) return "no";
-    return hasParent ? "inherit" : "no"; // Hauptkategorie: null bedeutet nein
+  /** Wert, den die Kategorie im Dialog für `view` erben würde (Hauptkategorie: nein). */
+  _offerInherited(d, view) {
+    return d.parentId ? this._offers(d.parentId, view) : false;
   }
 
   /** Bietet Kategorie `catId` ihre Geräte für `view` an? (null = vom Elternteil erben) */
@@ -1395,7 +1427,6 @@ class DeviceManagerPanel extends HTMLElement {
         if (this._dialog) this._dialog.icon = (ev.detail && ev.detail.value) || "";
       });
       field.appendChild(picker);
-      field.insertAdjacentHTML("beforeend", `<p class="hint">Leer lassen für das Standard-Icon.</p>`);
       return;
     }
 
@@ -1550,8 +1581,14 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     if (d.type === "category" && ev.target.dataset && ev.target.dataset.offer) {
-      const v = ev.target.value;
-      d.offer[ev.target.dataset.offer] = v === "yes" ? true : v === "no" ? false : null;
+      const view = ev.target.dataset.offer;
+      const value = ev.target.checked;
+      // Gleich dem geerbten Wert → nichts Eigenes speichern (erben)
+      const next = value === this._offerInherited(d, view) ? null : value;
+      if (next === (d.offer[view] ?? null)) return; // input + change feuern beide
+      d.offer[view] = next;
+      const offer = this._dialogHost.querySelector("#dlg-offer");
+      if (offer) offer.innerHTML = this._offerFieldsHtml(d); // „geerbt“ aktualisieren
       return;
     }
     if (d.type === "labels" && ev.target.dataset && ev.target.dataset.label) {
@@ -1950,9 +1987,12 @@ const STYLES = `
 
   /* Kategorie-Dialog: „Geräte anbieten für …“ */
   .field-title { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
-  .offer-row { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-  .offer-row > span { flex: 1; }
-  .field .offer-row select { width: auto; min-width: 190px; padding: 6px 8px; }
+  .field-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .field-title-row .field-title { margin-bottom: 0; }
+  .field-title-row .info { --mdc-icon-size: 18px; color: var(--secondary-text-color); cursor: help; }
+  .offer-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; cursor: pointer; }
+  .field .offer-row input { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--primary-color); }
+  .offer-row .note { font-size: 12px; color: var(--secondary-text-color); }
 
   /* Fenster „Geräte hinzufügen“ */
   .dialog.wide { max-width: 520px; }
