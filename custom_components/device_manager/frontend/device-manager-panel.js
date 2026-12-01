@@ -13,7 +13,8 @@
  *
  * Aufbau:
  *   _renderShell()   einmalig: Styles, Kopfzeile, linke Leiste, rechter Bereich
- *   _renderTree()    linke Leiste: Kategorien mit Geräten (bei jeder Änderung neu)
+ *   _renderTree()    linke Leiste: Gruppen mit Geräten (bei jeder Änderung neu).
+ *                    Gruppiert wird nach Kategorien, Bereichen oder Labels (VIEWS).
  *   _renderMain()    rechter Bereich (vorerst Platzhalter)
  *   _renderDialog()  Dialoge (Kategorie anlegen/bearbeiten/löschen, Verschieben)
  *
@@ -27,6 +28,47 @@ const UNASSIGNED_NAME = "Nicht zugeordnet";
 const UNASSIGNED_ICON = "mdi:inbox";
 const DEFAULT_ICON = "mdi:folder";
 const EVENT_UPDATED = "device_manager_updated";
+
+/**
+ * Die Seitenleiste kann Geräte auf drei Arten gruppieren (Umschalter oben links):
+ *   categories  eigene Kategorien des Device Managers (Baum, voll bearbeitbar)
+ *   areas       Bereiche von Home Assistant  (vorerst nur Anzeige)
+ *   labels      Labels von Home Assistant    (vorerst nur Anzeige; ein Gerät kann
+ *               mehrere Labels haben und erscheint dann mehrfach)
+ * `editable: false` heißt: Anlegen, Bearbeiten, Löschen und Zuordnen sind als
+ * Knöpfe/Gesten schon vorhanden, zeigen aber nur einen Hinweis. Später sollen
+ * dort die Standard-Dialoge von HA zum Anlegen von Bereichen/Labels erscheinen.
+ */
+const VIEWS = {
+  categories: {
+    title: "Kategorien",
+    one: "Kategorie",
+    noneName: UNASSIGNED_NAME,
+    noneIcon: UNASSIGNED_ICON,
+    defaultIcon: DEFAULT_ICON,
+    editable: true,
+  },
+  areas: {
+    title: "Bereiche",
+    one: "Bereich",
+    noneName: "Ohne Bereich",
+    noneIcon: "mdi:map-marker-off-outline",
+    defaultIcon: "mdi:texture-box",
+    editable: false,
+  },
+  labels: {
+    title: "Labels",
+    one: "Label",
+    noneName: "Ohne Label",
+    noneIcon: "mdi:label-off-outline",
+    defaultIcon: "mdi:label-outline",
+    editable: false,
+  },
+};
+// Gewählte Ansicht und auf-/zugeklappte Bereiche/Labels merkt sich der Browser
+// (Kategorien speichern ihren Zustand dagegen im Backend).
+const LS_VIEW = "device_manager.view";
+const LS_COLLAPSED = "device_manager.collapsed";
 
 // Sortiert wie ein Mensch: ä bei a, "Lampe 2" vor "Lampe 10"
 const COLLATOR = new Intl.Collator("de", { sensitivity: "base", numeric: true });
@@ -47,6 +89,14 @@ class DeviceManagerPanel extends HTMLElement {
     this._reloadPending = false;
     this._marked = null;
     this._markedCls = null;
+    this._view = this._lsGet(LS_VIEW, "categories");
+    if (!VIEWS[this._view]) this._view = "categories";
+    // { areas: [ids], labels: [ids] } → je Ansicht ein Set zugeklappter Gruppen
+    const stored = this._lsGet(LS_COLLAPSED, {});
+    this._localCollapsed = {
+      areas: new Set(Array.isArray(stored.areas) ? stored.areas : []),
+      labels: new Set(Array.isArray(stored.labels) ? stored.labels : []),
+    };
     this.attachShadow({ mode: "open" });
   }
 
@@ -106,6 +156,8 @@ class DeviceManagerPanel extends HTMLElement {
       const unsubs = await Promise.all([
         conn.subscribeEvents(onChange, EVENT_UPDATED),
         conn.subscribeEvents(onChange, "device_registry_updated"),
+        conn.subscribeEvents(onChange, "area_registry_updated"),
+        conn.subscribeEvents(onChange, "label_registry_updated"),
       ]);
       if (!this._subscribed) {
         // Panel wurde inzwischen wieder ausgehängt
@@ -160,10 +212,94 @@ class DeviceManagerPanel extends HTMLElement {
     return this._data ? this._data.devices.find((d) => d.id === id) : undefined;
   }
 
-  /** Direkte Unterkategorien (parentId null = Hauptkategorien), in Anzeige-Reihenfolge. */
-  _children(parentId) {
+  /**
+   * Direkte Kinder (parentId null = oberste Ebene), in Anzeige-Reihenfolge.
+   * nodes: Gruppen der Ansicht; ohne Angabe die Kategorien.
+   */
+  _children(parentId, nodes = this._data ? this._data.categories : []) {
+    return nodes.filter((c) => (c.parent_id ?? null) === parentId);
+  }
+
+  /**
+   * Gruppen der aktuellen Ansicht, alle im selben Format wie Kategorien:
+   * { id, name, icon, parent_id, collapsed, color? }. Bereiche und Labels sind
+   * flach (keine Unterebenen) und alphabetisch sortiert.
+   */
+  _nodes() {
     if (!this._data) return [];
-    return this._data.categories.filter((c) => (c.parent_id ?? null) === parentId);
+    if (this._view === "categories") return this._data.categories;
+    const collapsed = this._localCollapsed[this._view];
+    return (this._data[this._view] || [])
+      .map((g) => ({ ...g, parent_id: null, collapsed: collapsed.has(g.id) }))
+      .sort((a, b) => COLLATOR.compare(a.name, b.name));
+  }
+
+  /** IDs der Gruppen, in denen ein Gerät in der aktuellen Ansicht steht ([] = keine). */
+  _groupIds(dev, nodeIds) {
+    let ids;
+    if (this._view === "categories") ids = dev.category_id ? [dev.category_id] : [];
+    else if (this._view === "areas") ids = dev.area_id ? [dev.area_id] : [];
+    else ids = dev.labels || [];
+    // Verweise auf unbekannte Gruppen zählen als „keine“
+    return nodeIds ? ids.filter((id) => nodeIds.has(id)) : ids;
+  }
+
+  /** Farbe eines Labels als CSS-Wert (HA speichert Namen wie "red" oder "#rrggbb"). */
+  _colorCss(color) {
+    if (!color) return "";
+    if (/^(#|rgb|hsl)/i.test(color)) return color;
+    return `var(--${color}-color, ${color})`;
+  }
+
+  // ------------------------------------------------------------ Ansicht umschalten
+
+  _setView(view) {
+    if (!VIEWS[view]) return;
+    this._view = view;
+    this._lsSet(LS_VIEW, view);
+    this._showViewMenu(false);
+    this._renderHead();
+    this._renderTree();
+  }
+
+  _showViewMenu(show) {
+    const menu = this.shadowRoot.getElementById("view-menu");
+    const btn = this.shadowRoot.getElementById("view-switch");
+    if (!menu) return;
+    menu.hidden = !show;
+    if (btn) btn.setAttribute("aria-expanded", String(show));
+  }
+
+  /** Überschrift und „+“-Knopf an die Ansicht anpassen. */
+  _renderHead() {
+    const v = VIEWS[this._view];
+    const root = this.shadowRoot;
+    const title = root.getElementById("view-title");
+    if (!title) return;
+    title.textContent = v.title;
+    root.getElementById("add-text").textContent = v.one;
+    root.getElementById("add-btn").title = `Neu: ${v.one}`;
+    root.querySelectorAll("#view-menu [data-view]").forEach((b) => {
+      b.classList.toggle("current", b.dataset.view === this._view);
+    });
+  }
+
+  /**
+   * Platzhalter für Funktionen, die in Bereichs-/Label-Ansicht noch nicht
+   * umgesetzt sind. Die Aktion wird ignoriert, es erscheint nur ein Hinweis.
+   */
+  _notSupported(what) {
+    this._toast(`Noch nicht unterstützt: ${what}`);
+  }
+
+  /** „+“-Knopf oben: neue Gruppe in der aktuellen Ansicht anlegen. */
+  _createGroup() {
+    if (this._view === "categories") {
+      this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null });
+    } else {
+      // Später: Standard-Dialog von HA zum Anlegen eines Bereichs bzw. Labels
+      this._notSupported(`${VIEWS[this._view].one} anlegen`);
+    }
   }
 
   /** Liegt Kategorie `id` unterhalb von `ancestorId` (Kind, Enkel, …)? */
@@ -198,6 +334,15 @@ class DeviceManagerPanel extends HTMLElement {
   // ------------------------------------------------------------ Aktionen
 
   _toggle(id) {
+    if (this._view !== "categories") {
+      // Bereiche/Labels: Zustand nur im Browser merken
+      const set = this._localCollapsed[this._view];
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      this._lsSet(LS_COLLAPSED, { areas: [...this._localCollapsed.areas], labels: [...this._localCollapsed.labels] });
+      this._renderTree();
+      return;
+    }
     let collapsed;
     if (id === UNASSIGNED) {
       collapsed = this._data.unassigned_collapsed = !this._data.unassigned_collapsed;
@@ -221,6 +366,47 @@ class DeviceManagerPanel extends HTMLElement {
       device_id: deviceId,
       category_id: categoryId,
     });
+  }
+
+  /**
+   * Bereich eines Geräts setzen (areaId null = „Ohne Bereich“).
+   * Alle Wege (Drag & Drop, „Verschieben nach …“) laufen hier zusammen.
+   * Vorerst nur ein Hinweis – später: config/device_registry/update mit area_id.
+   */
+  _setArea(deviceId, areaId) {
+    const dev = this._device(deviceId);
+    if (!dev || (dev.area_id ?? null) === areaId) return;
+    const target = areaId ? `Bereich „${this._areaName(areaId)}“` : "„Ohne Bereich“";
+    this._notSupported(`„${dev.name}“ nach ${target} verschieben`);
+  }
+
+  /**
+   * Labels eines Geräts ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
+   * Alle Wege (Drag & Drop, Entfernen-Symbol, Dialog) laufen hier zusammen.
+   * Vorerst nur ein Hinweis – später: config/device_registry/update mit labels,
+   * danach Meldung mit „Rückgängig“.
+   */
+  _applyLabels(deviceId, add, remove) {
+    const dev = this._device(deviceId);
+    if (!dev) return;
+    const has = new Set(dev.labels || []);
+    add = add.filter((id) => id && id !== UNASSIGNED && !has.has(id));
+    remove = remove.filter((id) => id && id !== UNASSIGNED && has.has(id));
+    if (!add.length && !remove.length) return;
+
+    const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
+    let what;
+    if (add.length && remove.length) {
+      what =
+        add.length === 1 && remove.length === 1
+          ? `„${dev.name}“ von Label ${names(remove)} nach ${names(add)} verschieben`
+          : `Labels von „${dev.name}“ ändern (hinzufügen: ${names(add)}; entfernen: ${names(remove)})`;
+    } else if (add.length) {
+      what = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu „${dev.name}“ hinzufügen`;
+    } else {
+      what = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von „${dev.name}“ entfernen`;
+    }
+    this._notSupported(what);
   }
 
   /**
@@ -276,9 +462,22 @@ class DeviceManagerPanel extends HTMLElement {
       <div class="layout">
         <aside id="aside">
           <div class="aside-head">
-            <span>Kategorien</span>
-            <button class="add" data-action="cat-create" title="Neue Kategorie">
-              <ha-icon icon="mdi:plus"></ha-icon><span>Kategorie</span>
+            <div class="view-wrap">
+              <button class="view-switch" id="view-switch" data-action="view-menu"
+                      aria-haspopup="menu" aria-expanded="false" title="Gruppierung wechseln">
+                <span id="view-title"></span><ha-icon icon="mdi:menu-down"></ha-icon>
+              </button>
+              <div class="view-menu" id="view-menu" role="menu" hidden>
+                ${Object.entries(VIEWS)
+                  .map(
+                    ([key, v]) =>
+                      `<button role="menuitemradio" data-action="view-set" data-view="${key}">${v.title}</button>`
+                  )
+                  .join("")}
+              </div>
+            </div>
+            <button class="add" id="add-btn" data-action="group-create">
+              <ha-icon icon="mdi:plus"></ha-icon><span id="add-text"></span>
             </button>
           </div>
           <div id="tree"></div>
@@ -310,6 +509,18 @@ class DeviceManagerPanel extends HTMLElement {
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
     this._dialogHost.addEventListener("keydown", (ev) => this._onDialogKey(ev));
+
+    // Ansichts-Menü schließen bei Klick daneben oder Escape
+    root.addEventListener("click", (ev) => {
+      if (!ev.composedPath().some((n) => n.classList && n.classList.contains("view-wrap"))) {
+        this._showViewMenu(false);
+      }
+    });
+    root.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") this._showViewMenu(false);
+    });
+
+    this._renderHead();
   }
 
   _renderAll() {
@@ -333,24 +544,31 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
 
-    // Geräte auf Kategorien verteilen
-    const groups = new Map(this._data.categories.map((c) => [c.id, []]));
+    const view = VIEWS[this._view];
+    const nodes = this._nodes();
+    const nodeIds = new Set(nodes.map((n) => n.id));
+
+    // Geräte auf die Gruppen der Ansicht verteilen (bei Labels evtl. mehrfach)
+    const groups = new Map(nodes.map((n) => [n.id, []]));
     const unassigned = [];
     for (const dev of this._data.devices) {
-      (groups.get(dev.category_id) || unassigned).push(dev);
+      const ids = this._groupIds(dev, nodeIds);
+      if (!ids.length) unassigned.push(dev);
+      for (const id of ids) groups.get(id).push(dev);
     }
 
-    // Rekursiv: Kategorie mit ihren Unterkategorien. Liefert HTML und die
+    // Rekursiv: Gruppe mit ihren Untergruppen. Liefert HTML und die
     // Anzahl Geräte im ganzen Zweig (für die Zahl im Kopf).
-    const branch = (cat, depth) => {
-      const parts = this._children(cat.id).map((child) => branch(child, depth + 1));
-      const devices = groups.get(cat.id);
+    const branch = (node, depth) => {
+      const parts = this._children(node.id, nodes).map((child) => branch(child, depth + 1));
+      const devices = groups.get(node.id);
       const total = devices.length + parts.reduce((sum, p) => sum + p.total, 0);
       const html = this._sectionHtml({
-        id: cat.id,
-        name: cat.name,
-        icon: cat.icon,
-        collapsed: cat.collapsed,
+        id: node.id,
+        name: node.name,
+        icon: node.icon || view.defaultIcon,
+        color: node.color,
+        collapsed: node.collapsed,
         devices,
         depth,
         total,
@@ -360,16 +578,25 @@ class DeviceManagerPanel extends HTMLElement {
       return { html, total };
     };
 
-    const html = this._children(null)
-      .map((c) => branch(c, 0).html)
+    const html = this._children(null, nodes)
+      .map((n) => branch(n, 0).html)
       .join("");
+    const noneCollapsed =
+      this._view === "categories"
+        ? this._data.unassigned_collapsed
+        : this._localCollapsed[this._view].has(UNASSIGNED);
+    const empty =
+      nodes.length || this._view === "categories"
+        ? ""
+        : `<p class="hint pad">In Home Assistant sind noch keine ${view.title} angelegt.</p>`;
     this._tree.innerHTML =
+      empty +
       html +
       this._sectionHtml({
         id: UNASSIGNED,
-        name: UNASSIGNED_NAME,
-        icon: UNASSIGNED_ICON,
-        collapsed: this._data.unassigned_collapsed,
+        name: view.noneName,
+        icon: view.noneIcon,
+        collapsed: noneCollapsed,
         devices: unassigned,
         depth: 0,
         total: unassigned.length,
@@ -377,7 +604,42 @@ class DeviceManagerPanel extends HTMLElement {
       });
   }
 
-  _sectionHtml({ id, name, icon, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
+  /**
+   * Symbole rechts an einer Gerätezeile. sectionId = Gruppe, unter der die
+   * Zeile gerade steht (wichtig bei Labels, wo ein Gerät mehrfach erscheint).
+   *   Kategorien/Bereiche: „Verschieben nach …“ (genau eine Zuordnung)
+   *   Labels:              „Aus diesem Label entfernen“ + „Labels bearbeiten …“
+   */
+  _deviceToolsHtml(dev, sectionId) {
+    const e = (v) => this._escape(v);
+    const btn = (action, icon, title, extra = "") => `
+      <button class="icon-btn" data-action="${action}" data-id="${e(dev.id)}" ${extra}
+              title="${title}" aria-label="${title}">
+        <ha-icon icon="${icon}"></ha-icon>
+      </button>`;
+
+    if (this._view !== "labels") {
+      return btn("dev-move", "mdi:folder-move", "Verschieben nach …");
+    }
+    const unlabel =
+      sectionId === UNASSIGNED
+        ? ""
+        : btn("dev-unlabel", "mdi:label-off-outline", "Aus diesem Label entfernen", `data-from="${e(sectionId)}"`);
+    return `<span class="tools">${unlabel}${btn("dev-labels", "mdi:label-multiple-outline", "Labels bearbeiten …")}</span>`;
+  }
+
+  _labelName(id) {
+    const l = this._data && (this._data.labels || []).find((x) => x.id === id);
+    return l ? l.name : id;
+  }
+
+  _areaName(id) {
+    const a = this._data && (this._data.areas || []).find((x) => x.id === id);
+    return a ? a.name : id;
+  }
+
+  _sectionHtml({ id, name, icon, color, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
+    const editable = VIEWS[this._view].editable;
     const e = (v) => this._escape(v);
     devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
 
@@ -388,10 +650,7 @@ class DeviceManagerPanel extends HTMLElement {
         <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}"
             draggable="true" data-device="${e(d.id)}" ${d.disabled ? 'title="Deaktiviert"' : ""}>
           <span class="dev-name">${e(d.name)}</span>
-          <button class="icon-btn" data-action="dev-move" data-id="${e(d.id)}"
-                  title="Verschieben nach …" aria-label="Verschieben nach …">
-            <ha-icon icon="mdi:folder-move"></ha-icon>
-          </button>
+          ${this._deviceToolsHtml(d, id)}
         </li>`
           )
           .join("")
@@ -400,15 +659,21 @@ class DeviceManagerPanel extends HTMLElement {
     const tools = fixed
       ? ""
       : `
-        <button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
-          <ha-icon icon="mdi:folder-plus-outline"></ha-icon>
-        </button>
-        <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
-          <ha-icon icon="mdi:pencil"></ha-icon>
-        </button>
-        <button class="icon-btn" data-action="cat-delete" data-id="${e(id)}" title="Löschen" aria-label="Löschen">
-          <ha-icon icon="mdi:delete"></ha-icon>
-        </button>`;
+        <span class="tools">
+          ${
+            editable // Bereiche/Labels haben keine Unterebenen
+              ? `<button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
+                   <ha-icon icon="mdi:plus"></ha-icon>
+                 </button>`
+              : ""
+          }
+          <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
+            <ha-icon icon="mdi:pencil"></ha-icon>
+          </button>
+          <button class="icon-btn" data-action="cat-delete" data-id="${e(id)}" title="Löschen" aria-label="Löschen">
+            <ha-icon icon="mdi:delete"></ha-icon>
+          </button>
+        </span>`;
 
     // Zahl im Kopf: Geräte im ganzen Zweig. Weicht sie von den direkt
     // zugeordneten ab, steht die Aufteilung im Tooltip.
@@ -424,11 +689,14 @@ class DeviceManagerPanel extends HTMLElement {
 
     return `
       <section class="cat${fixed ? " fixed" : ""}" data-cat="${e(id)}" style="--depth:${depth}">
-        <div class="cat-head" data-action="cat-toggle" data-id="${e(id)}" ${fixed ? "" : 'draggable="true"'}>
+        <div class="cat-head" data-action="cat-toggle" data-id="${e(id)}" ${fixed || !editable ? "" : 'draggable="true"'}>
           <ha-icon class="chev" icon="mdi:chevron-${collapsed ? "right" : "down"}"></ha-icon>
-          <ha-icon class="cat-icon" icon="${e(icon || DEFAULT_ICON)}"></ha-icon>
-          <span class="cat-name">${e(name)}</span>
-          <span class="count"${countTitle}>${total}</span>
+          <ha-icon class="cat-icon" icon="${e(icon || DEFAULT_ICON)}"
+                   ${color ? `style="color: ${e(this._colorCss(color))}"` : ""}></ha-icon>
+          <span class="cat-label">
+            <span class="cat-name">${e(name)}</span>
+            <span class="count"${countTitle}>·&nbsp;${total}</span>
+          </span>
           ${tools}
         </div>
         ${body}
@@ -455,10 +723,42 @@ class DeviceManagerPanel extends HTMLElement {
     const actionEl = ev.target.closest("[data-action]");
     if (actionEl) {
       const id = actionEl.dataset.id;
-      switch (actionEl.dataset.action) {
-        case "cat-create":
-          this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null });
+      const action = actionEl.dataset.action;
+      const one = VIEWS[this._view].one;
+      switch (action) {
+        case "view-menu": {
+          const menu = this.shadowRoot.getElementById("view-menu");
+          this._showViewMenu(menu.hidden);
           return;
+        }
+        case "view-set":
+          this._setView(actionEl.dataset.view);
+          return;
+        case "group-create":
+          this._createGroup();
+          return;
+      }
+      // Bereiche/Labels: Bearbeiten, Löschen und Zuordnen sind vorbereitet,
+      // aber noch nicht umgesetzt (später: Standard-Dialoge von HA)
+      if (!VIEWS[this._view].editable) {
+        switch (action) {
+          case "cat-edit":
+            this._notSupported(`${one} bearbeiten`);
+            return;
+          case "cat-delete":
+            this._notSupported(`${one} löschen`);
+            return;
+          case "dev-unlabel":
+            this._applyLabels(id, [], [actionEl.dataset.from]);
+            return;
+          case "dev-labels": {
+            const dev = this._device(id);
+            if (dev) this._openDialog({ type: "labels", deviceId: id, selected: new Set(dev.labels || []) });
+            return;
+          }
+        }
+      }
+      switch (action) {
         case "cat-add-child":
           this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id });
           return;
@@ -483,7 +783,7 @@ class DeviceManagerPanel extends HTMLElement {
           this._toggle(id);
           return;
         case "dev-move":
-          this._openDialog({ type: "move", deviceId: id });
+          this._openDialog({ type: "move", deviceId: id, view: this._view });
           return;
         case "reload":
           this._load();
@@ -508,10 +808,13 @@ class DeviceManagerPanel extends HTMLElement {
     const head = el && el.closest(".cat-head[draggable]");
     const source = dev || head;
     if (!source) return;
+    // from: Gruppe, aus der das Gerät gezogen wird (bei Labels entscheidend,
+    // weil dasselbe Gerät unter mehreren Labels steht)
     this._drag = dev
-      ? { kind: "device", id: dev.dataset.device }
+      ? { kind: "device", id: dev.dataset.device, from: dev.closest("section.cat").dataset.cat }
       : { kind: "category", id: head.dataset.id };
-    ev.dataTransfer.effectAllowed = "move";
+    // Labels: Ziehen fügt hinzu (Kopieren), Shift+Ziehen verschiebt
+    ev.dataTransfer.effectAllowed = dev && this._view === "labels" ? "copyMove" : "move";
     ev.dataTransfer.setData("text/plain", this._drag.id);
     requestAnimationFrame(() => source.classList.add("dragging"));
   }
@@ -526,8 +829,24 @@ class DeviceManagerPanel extends HTMLElement {
 
     if (this._drag.kind === "device") {
       const dev = this._device(this._drag.id);
-      if (!dev || (dev.category_id ?? UNASSIGNED) === targetId) return null;
-      return { section, targetId, mode: "into" };
+      if (!dev) return null;
+      const nodeIds = new Set(this._nodes().map((n) => n.id));
+      const current = this._groupIds(dev, nodeIds);
+      const from = this._drag.from;
+
+      if (this._view === "labels") {
+        // Auf „Ohne Label“: das Label entfernen, aus dem gezogen wurde
+        if (targetId === UNASSIGNED) {
+          return from === UNASSIGNED ? null : { section, targetId, mode: "into", op: "unlabel" };
+        }
+        if (current.includes(targetId)) return null; // hat das Label schon
+        // Shift: verschieben (Quell-Label entfernen), sonst nur hinzufügen
+        const op = ev.shiftKey && from !== UNASSIGNED ? "move" : "add";
+        return { section, targetId, mode: "into", op };
+      }
+
+      if (current.includes(targetId) || (!current.length && targetId === UNASSIGNED)) return null;
+      return { section, targetId, mode: "into", op: "move" };
     }
 
     // Kategorie verschieben. Nicht in sich selbst oder den eigenen Unterbaum.
@@ -548,7 +867,8 @@ class DeviceManagerPanel extends HTMLElement {
     this._markDrop(info);
     if (info) {
       ev.preventDefault();
-      ev.dataTransfer.dropEffect = "move";
+      // Mauszeiger: „+“ beim Hinzufügen eines Labels, sonst Verschieben
+      ev.dataTransfer.dropEffect = info.op === "add" ? "copy" : "move";
     }
   }
 
@@ -562,7 +882,13 @@ class DeviceManagerPanel extends HTMLElement {
     this._endDrag();
     if (!info || !drag) return;
     ev.preventDefault();
-    if (drag.kind === "device") {
+    if (drag.kind === "device" && this._view === "areas") {
+      this._setArea(drag.id, info.targetId === UNASSIGNED ? null : info.targetId);
+    } else if (drag.kind === "device" && this._view === "labels") {
+      if (info.op === "add") this._applyLabels(drag.id, [info.targetId], []);
+      else if (info.op === "move") this._applyLabels(drag.id, [info.targetId], [drag.from]);
+      else this._applyLabels(drag.id, [], [drag.from]); // auf „Ohne Label“
+    } else if (drag.kind === "device") {
       this._assign(drag.id, info.targetId === UNASSIGNED ? null : info.targetId);
     } else {
       this._moveCategory(drag.id, info.targetId, info.mode);
@@ -661,12 +987,21 @@ class DeviceManagerPanel extends HTMLElement {
       }
       actions += `<button class="danger" data-action="dlg-delete">Löschen</button>`;
     } else if (d.type === "move") {
+      // Kategorien (Baum) oder Bereiche (flach) – je nach Ansicht beim Öffnen
       const dev = this._device(d.deviceId);
-      const current = dev ? dev.category_id ?? UNASSIGNED : null;
-      const targets = [
-        ...this._flatTree().map(({ cat, depth }) => ({ ...cat, depth })),
-        { id: UNASSIGNED, name: UNASSIGNED_NAME, icon: UNASSIGNED_ICON, depth: 0 },
-      ];
+      const v = VIEWS[d.view];
+      let current = null;
+      let targets;
+      if (d.view === "areas") {
+        const areas = (this._data ? this._data.areas || [] : []).slice();
+        areas.sort((a, b) => COLLATOR.compare(a.name, b.name));
+        current = dev && dev.area_id && areas.some((a) => a.id === dev.area_id) ? dev.area_id : UNASSIGNED;
+        targets = areas.map((a) => ({ ...a, icon: a.icon || v.defaultIcon, depth: 0 }));
+      } else {
+        current = dev ? dev.category_id ?? UNASSIGNED : null;
+        targets = this._flatTree().map(({ cat, depth }) => ({ ...cat, depth }));
+      }
+      targets.push({ id: UNASSIGNED, name: v.noneName, icon: v.noneIcon, depth: 0 });
       title = "Verschieben nach …";
       body = `
         <p class="hint">${e(dev ? dev.name : "")}</p>
@@ -681,6 +1016,35 @@ class DeviceManagerPanel extends HTMLElement {
             )
             .join("")}
         </div>`;
+    } else if (d.type === "labels") {
+      // Alle Labels mit Häkchen; Änderungen erst beim Übernehmen
+      const dev = this._device(d.deviceId);
+      const labels = (this._data ? this._data.labels || [] : []).slice();
+      labels.sort((a, b) => COLLATOR.compare(a.name, b.name));
+      title = "Labels bearbeiten";
+      body = `
+        <p class="hint">${e(dev ? dev.name : "")}</p>
+        ${
+          labels.length
+            ? `<div class="checks">
+                ${labels
+                  .map(
+                    (l) => `
+                  <label class="check">
+                    <input type="checkbox" data-label="${e(l.id)}" ${d.selected.has(l.id) ? "checked" : ""} />
+                    <ha-icon icon="${e(l.icon || VIEWS.labels.defaultIcon)}"
+                             ${l.color ? `style="color: ${e(this._colorCss(l.color))}"` : ""}></ha-icon>
+                    <span>${e(l.name)}</span>
+                  </label>`
+                  )
+                  .join("")}
+               </div>`
+            : `<p>In Home Assistant sind noch keine Labels angelegt.</p>`
+        }
+        <button class="text-btn inline" data-action="dlg-label-new">
+          <ha-icon icon="mdi:plus"></ha-icon> Neues Label anlegen
+        </button>`;
+      actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
     }
 
     this._dialogHost.innerHTML = `
@@ -810,12 +1174,30 @@ class DeviceManagerPanel extends HTMLElement {
         this._deleteCategory();
         return;
       case "dlg-move": {
-        const deviceId = this._dialog.deviceId;
-        const id = a.dataset.id;
+        const { deviceId, view } = this._dialog;
+        const id = a.dataset.id === UNASSIGNED ? null : a.dataset.id;
         this._closeDialog();
-        this._assign(deviceId, id === UNASSIGNED ? null : id);
+        if (view === "areas") this._setArea(deviceId, id);
+        else this._assign(deviceId, id);
         return;
       }
+      case "dlg-labels-save": {
+        const { deviceId, selected } = this._dialog;
+        const dev = this._device(deviceId);
+        this._closeDialog();
+        if (!dev) return;
+        const before = new Set(dev.labels || []);
+        this._applyLabels(
+          deviceId,
+          [...selected].filter((id) => !before.has(id)),
+          [...before].filter((id) => !selected.has(id))
+        );
+        return;
+      }
+      case "dlg-label-new":
+        // Später: Standard-Dialog von HA zum Anlegen eines Labels
+        this._notSupported("Label anlegen");
+        return;
     }
   }
 
@@ -826,6 +1208,11 @@ class DeviceManagerPanel extends HTMLElement {
   _onDialogInput(ev) {
     const d = this._dialog;
     if (!d) return;
+    if (d.type === "labels" && ev.target.dataset && ev.target.dataset.label) {
+      if (ev.target.checked) d.selected.add(ev.target.dataset.label);
+      else d.selected.delete(ev.target.dataset.label);
+      return;
+    }
     switch (ev.target.id) {
       case "dlg-name":
         d.name = ev.target.value;
@@ -902,6 +1289,24 @@ class DeviceManagerPanel extends HTMLElement {
     t.classList.add("show");
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => t.classList.remove("show"), 4000);
+  }
+
+  /** Wert aus dem Browser-Speicher (localStorage) lesen; bei Fehler `fallback`. */
+  _lsGet(key, fallback) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch (_e) {
+      return fallback;
+    }
+  }
+
+  _lsSet(key, value) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (_e) {
+      /* z. B. privater Modus: dann eben nicht merken */
+    }
   }
 
   /** Element zum Event (Textknoten → Elternelement). */
@@ -981,6 +1386,33 @@ const STYLES = `
   }
   .add:hover { background: var(--secondary-background-color); }
 
+  /* Umschalter Kategorien / Bereiche / Labels */
+  .view-wrap { position: relative; }
+  .view-switch {
+    display: flex; align-items: center; gap: 2px;
+    border: none; background: none; cursor: pointer;
+    color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit;
+    padding: 4px 4px 4px 0; border-radius: 6px;
+    --mdc-icon-size: 18px;
+  }
+  .view-switch:hover { color: var(--primary-text-color); }
+  .view-menu {
+    position: absolute; top: 100%; left: 0; z-index: 5;
+    min-width: 160px; padding: 4px 0;
+    background: var(--card-background-color);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    display: flex; flex-direction: column;
+  }
+  .view-menu[hidden] { display: none; }
+  .view-menu button {
+    border: none; background: none; cursor: pointer; text-align: left;
+    padding: 8px 16px; font-size: 14px;
+    color: var(--primary-text-color); text-transform: none; letter-spacing: 0;
+  }
+  .view-menu button:hover { background: var(--secondary-background-color); }
+  .view-menu button.current { color: var(--primary-color); font-weight: 500; }
+
   section.cat { border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
   section.cat.drop-into > .cat-head,
   section.cat.drop-into > .devices { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
@@ -1000,13 +1432,13 @@ const STYLES = `
   .cat-head:hover { background: var(--secondary-background-color); }
   .cat-head .chev { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   .cat-head .cat-icon { --mdc-icon-size: 20px; color: var(--state-icon-color, var(--primary-color)); }
-  .cat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .count {
-    font-size: 12px; font-weight: 400;
-    color: var(--secondary-text-color);
-    background: var(--secondary-background-color);
-    border-radius: 10px; padding: 0 7px; line-height: 18px;
-  }
+  /* Name und Anzahl: „Küche · 5“. Bei langen Namen wird nur der Name gekürzt,
+     die Zahl bleibt sichtbar. */
+  .cat-label { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+  .cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { flex: none; font-weight: 400; color: var(--secondary-text-color); }
+  /* Symbole zum Bearbeiten eng beieinander; das rechte bleibt am rechten Rand */
+  .tools { display: flex; flex: none; }
 
   .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
@@ -1023,7 +1455,9 @@ const STYLES = `
   ul.devices { list-style: none; margin: 0; padding: 0 0 4px 0; }
   .device {
     display: flex; align-items: center; gap: 4px;
-    padding: 2px 8px 2px calc(44px + var(--dm-indent, 0px));
+    /* rechts kein Innenabstand: zusammen mit margin-right steht das
+       Verschieben-Symbol so genau unter dem Löschen-Symbol der Kategorie */
+    padding: 2px 0 2px calc(44px + var(--dm-indent, 0px));
     min-height: 32px;
     cursor: grab;
     border-radius: 0 16px 16px 0;
@@ -1117,6 +1551,18 @@ const STYLES = `
     --mdc-icon-size: 20px;
   }
   .target:hover { background: var(--secondary-background-color); }
+  .checks { display: flex; flex-direction: column; gap: 2px; }
+  .check {
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    --mdc-icon-size: 20px;
+  }
+  .check:hover { background: var(--secondary-background-color); }
+  .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary-color); }
+  .text-btn.inline {
+    display: inline-flex; align-items: center; gap: 4px;
+    margin: 8px 0 0 0; --mdc-icon-size: 18px;
+  }
   .target.current { opacity: 0.5; cursor: default; }
   .target.current::after { content: "(aktuell)"; margin-left: auto; font-size: 12px; }
 

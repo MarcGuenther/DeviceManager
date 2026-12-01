@@ -17,7 +17,9 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -112,8 +114,27 @@ async def ws_data(
             "name": device.name_by_user or device.name or "(ohne Namen)",
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
+            # Bereich und Labels kommen aus HA selbst (nur lesend angezeigt)
+            "area_id": device.area_id,
+            "labels": sorted(device.labels),
         }
         for device in all_devices
+    ]
+
+    # Bereiche und Labels von Home Assistant. Das Panel zeigt sie als
+    # alternative Gruppierung an; geändert werden sie (noch) nicht.
+    areas = [
+        {"id": area.id, "name": area.name, "icon": area.icon}
+        for area in ar.async_get(hass).async_list_areas()
+    ]
+    labels = [
+        {
+            "id": label.label_id,
+            "name": label.name,
+            "icon": label.icon,
+            "color": label.color,
+        }
+        for label in lr.async_get(hass).async_list_labels()
     ]
 
     connection.send_result(
@@ -123,6 +144,8 @@ async def ws_data(
             "categories": store.categories,
             "unassigned_collapsed": store.unassigned_collapsed,
             "devices": devices,
+            "areas": areas,
+            "labels": labels,
         },
     )
 
