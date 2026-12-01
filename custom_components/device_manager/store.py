@@ -7,9 +7,16 @@ Datei asynchron und sicher (erst in eine Temp-Datei, dann umbenennen).
 Aufbau der Datei (Feld "data"):
 {
   "categories": [                     # Reihenfolge = Anzeige-Reihenfolge
-    {"id": "devices", "name": "Geräte", "icon": "mdi:devices", "collapsed": false},
+    {"id": "devices", "name": "Geräte", "icon": "mdi:devices",
+     "parent_id": null, "collapsed": false},
     ...
   ],
+
+Kategorien bilden einen Baum: "parent_id" zeigt auf die übergeordnete
+Kategorie (null = Hauptkategorie). Die Liste bleibt flach; die Reihenfolge
+von Geschwistern (gleiche parent_id) ergibt sich aus ihrer Reihenfolge in der
+Liste. Ältere Dateien ohne "parent_id" werden beim Laden als Hauptkategorien
+gelesen, eine Migration ist deshalb nicht nötig.
   "assignments": {"<device_id>": "<category_id>", ...},
   "unassigned_collapsed": false
 }
@@ -39,6 +46,9 @@ from .const import (
 
 UNASSIGNED_NAME = "Nicht zugeordnet"
 
+# Platzhalter für „Parameter nicht angegeben“, wo None schon eine Bedeutung hat
+UNCHANGED: Any = object()
+
 
 class StoreError(Exception):
     """Fachlicher Fehler (z. B. Kategorie nicht gefunden). Wird ans Panel gemeldet."""
@@ -65,7 +75,8 @@ class DeviceManagerStore:
         data = await self._store.async_load()
         if data is None:
             self.categories = [
-                {**category, "collapsed": False} for category in DEFAULT_CATEGORIES
+                {**category, "parent_id": None, "collapsed": False}
+                for category in DEFAULT_CATEGORIES
             ]
             self.assignments = {}
             self.unassigned_collapsed = False
@@ -77,15 +88,35 @@ class DeviceManagerStore:
                 "id": str(c["id"]),
                 "name": str(c.get("name", "")),
                 "icon": str(c.get("icon") or DEFAULT_ICON),
+                "parent_id": str(c["parent_id"]) if c.get("parent_id") else None,
                 "collapsed": bool(c.get("collapsed", False)),
             }
             for c in data.get("categories", [])
             if "id" in c
         ]
+        self._repair_tree()
         self.assignments = {
             str(k): str(v) for k, v in data.get("assignments", {}).items()
         }
         self.unassigned_collapsed = bool(data.get("unassigned_collapsed", False))
+
+    def _repair_tree(self) -> None:
+        """Kaputte Verweise reparieren (unbekannte Eltern, Kreise) → Hauptkategorie.
+
+        Sollte nie vorkommen, schützt aber vor einer endlosen Baumanzeige, falls
+        die Datei von Hand bearbeitet wurde.
+        """
+        by_id = {c["id"]: c for c in self.categories}
+        for category in self.categories:
+            seen = {category["id"]}
+            parent_id = category["parent_id"]
+            while parent_id is not None:
+                parent = by_id.get(parent_id)
+                if parent is None or parent_id in seen:
+                    category["parent_id"] = None
+                    break
+                seen.add(parent_id)
+                parent_id = parent["parent_id"]
 
     async def _async_save(self, fire_event: bool = True) -> None:
         await self._store.async_save(
@@ -107,19 +138,52 @@ class DeviceManagerStore:
                 return category
         raise StoreError("not_found", "Die Kategorie wurde nicht gefunden.")
 
-    def _clean_name(self, name: str, ignore_id: str | None = None) -> str:
+    def _clean_name(
+        self, name: str, parent_id: str | None, ignore_id: str | None = None
+    ) -> str:
+        """Name prüfen. Eindeutig muss er nur unter Geschwistern sein, d. h.
+        „Licht“ darf es unter „Küche“ und unter „Wohnzimmer“ geben."""
         name = (name or "").strip()[:MAX_NAME_LENGTH]
         if not name:
             raise StoreError("invalid_name", "Der Name darf nicht leer sein.")
         lowered = name.casefold()
-        if lowered == UNASSIGNED_NAME.casefold() or any(
-            c["name"].casefold() == lowered and c["id"] != ignore_id
+        if (parent_id is None and lowered == UNASSIGNED_NAME.casefold()) or any(
+            c["name"].casefold() == lowered
+            and c["parent_id"] == parent_id
+            and c["id"] != ignore_id
             for c in self.categories
         ):
             raise StoreError(
-                "duplicate_name", f"Eine Kategorie „{name}“ gibt es bereits."
+                "duplicate_name",
+                f"Eine Kategorie „{name}“ gibt es auf dieser Ebene bereits.",
             )
         return name
+
+    def _check_parent(self, category_id: str | None, parent_id: str | None) -> None:
+        """Prüfen, ob parent_id als Elternteil taugt: existiert und ist weder die
+        Kategorie selbst noch eine ihrer Unterkategorien (sonst entstünde ein Kreis)."""
+        if parent_id is None:
+            return
+        node: str | None = parent_id
+        while node is not None:
+            if node == category_id:
+                raise StoreError(
+                    "invalid_parent",
+                    "Eine Kategorie kann nicht in sich selbst oder eine ihrer "
+                    "Unterkategorien verschoben werden.",
+                )
+            node = self._get(node)["parent_id"]
+
+    def _insert(self, category: dict[str, Any], index: int | None) -> None:
+        """Kategorie an Position `index` unter ihren Geschwistern einfügen
+        (None oder zu groß = ans Ende)."""
+        siblings = [
+            c for c in self.categories if c["parent_id"] == category["parent_id"]
+        ]
+        if index is not None and 0 <= index < len(siblings):
+            self.categories.insert(self.categories.index(siblings[index]), category)
+        else:
+            self.categories.append(category)
 
     def category_of(self, device_id: str) -> str | None:
         """Kategorie-ID eines Geräts oder None (= „Nicht zugeordnet“)."""
@@ -141,38 +205,116 @@ class DeviceManagerStore:
 
     # ------------------------------------------------------------------ Kategorien
 
-    async def async_create_category(self, name: str, icon: str | None) -> dict[str, Any]:
+    async def async_create_category(
+        self, name: str, icon: str | None, parent_id: str | None = None
+    ) -> dict[str, Any]:
+        """Neue Kategorie anlegen, als letztes Kind von parent_id (None = Hauptkategorie)."""
+        self._check_parent(None, parent_id)
         category = {
             "id": uuid.uuid4().hex,
-            "name": self._clean_name(name),
+            "name": self._clean_name(name, parent_id),
             "icon": icon or DEFAULT_ICON,
+            "parent_id": parent_id,
             "collapsed": False,
         }
         self.categories.append(category)
+        if parent_id is not None:
+            # Elternteil aufklappen, damit man die neue Unterkategorie gleich sieht
+            self._get(parent_id)["collapsed"] = False
         await self._async_save()
         return category
 
     async def async_update_category(
-        self, category_id: str, name: str | None = None, icon: str | None = None
+        self,
+        category_id: str,
+        name: str | None = None,
+        icon: str | None = None,
+        parent_id: str | None | object = UNCHANGED,
     ) -> dict[str, Any]:
-        """Name und/oder Icon ändern. None = unverändert, "" beim Icon = Standard-Icon."""
+        """Name, Icon und/oder Elternteil ändern.
+
+        None = unverändert, "" beim Icon = Standard-Icon. Beim Elternteil steht
+        None für „Hauptkategorie“, deshalb gibt es dort den Platzhalter UNCHANGED.
+        Wechselt der Elternteil, kommt die Kategorie ans Ende der neuen Ebene.
+        """
         category = self._get(category_id)
-        if name is not None:
-            category["name"] = self._clean_name(name, ignore_id=category_id)
+        new_parent = category["parent_id"] if parent_id is UNCHANGED else parent_id
+        self._check_parent(category_id, new_parent)
+        if name is not None or new_parent != category["parent_id"]:
+            category["name"] = self._clean_name(
+                category["name"] if name is None else name,
+                new_parent,
+                ignore_id=category_id,
+            )
         if icon is not None:
             category["icon"] = icon or DEFAULT_ICON
+        if new_parent != category["parent_id"]:
+            self.categories.remove(category)
+            category["parent_id"] = new_parent
+            self._insert(category, None)
         await self._async_save()
         return category
 
     async def async_delete_category(self, category_id: str) -> None:
-        """Kategorie löschen. Ihre Geräte fallen nach „Nicht zugeordnet“."""
+        """Kategorie löschen.
+
+        Ihre Geräte fallen nach „Nicht zugeordnet“. Ihre Unterkategorien rücken
+        eine Ebene nach oben, an die Stelle der gelöschten Kategorie.
+        """
         category = self._get(category_id)
+        parent_id = category["parent_id"]
+        children = [c for c in self.categories if c["parent_id"] == category_id]
+        for child in children:
+            # Gleichnamige Geschwister auf der neuen Ebene vermeiden
+            self._clean_name_on_move(child, parent_id, ignore_id=category_id)
+            child["parent_id"] = parent_id
+        for child in children:
+            self.categories.remove(child)
+        position = self.categories.index(category)
         self.categories.remove(category)
+        self.categories[position:position] = children
         self.assignments = {
             device_id: cid
             for device_id, cid in self.assignments.items()
             if cid != category_id
         }
+        await self._async_save()
+
+    def _clean_name_on_move(
+        self, category: dict[str, Any], parent_id: str | None, ignore_id: str
+    ) -> None:
+        """Beim Hochrücken: Gibt es den Namen auf der Zielebene schon, eine
+        Nummer anhängen („Licht (2)“) statt das Löschen abzulehnen."""
+        taken = {
+            c["name"].casefold()
+            for c in self.categories
+            if c["parent_id"] == parent_id
+            and c["id"] not in (category["id"], ignore_id)
+        }
+        if parent_id is None:
+            taken.add(UNASSIGNED_NAME.casefold())
+        base = category["name"]
+        name, number = base, 2
+        while name.casefold() in taken:
+            suffix = f" ({number})"
+            name = base[: MAX_NAME_LENGTH - len(suffix)] + suffix
+            number += 1
+        category["name"] = name
+
+    async def async_move_category(
+        self, category_id: str, parent_id: str | None, index: int | None
+    ) -> None:
+        """Kategorie verschieben (Drag & Drop): neuer Elternteil und Position
+        unter den neuen Geschwistern (0 = ganz oben, None = ans Ende)."""
+        category = self._get(category_id)
+        self._check_parent(category_id, parent_id)
+        if parent_id != category["parent_id"]:
+            self._clean_name(category["name"], parent_id, ignore_id=category_id)
+        self.categories.remove(category)
+        category["parent_id"] = parent_id
+        self._insert(category, index)
+        if parent_id is not None:
+            self._get(parent_id)["collapsed"] = False
         await self._async_save()
 
     async def async_reorder_categories(self, order: list[str]) -> None:

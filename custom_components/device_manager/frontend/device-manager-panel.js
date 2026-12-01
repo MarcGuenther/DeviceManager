@@ -1,5 +1,9 @@
 /**
- * Device Manager Panel (Stufe 2a: Kategorien-Seitenleiste)
+ * Device Manager Panel (Stufe 2a: Kategorien-Seitenleiste mit Unterkategorien)
+ *
+ * Kategorien bilden einen Baum (Feld parent_id). Unterkategorien entstehen über
+ * den Ordner-Plus-Knopf einer Kategorie, über „Übergeordnete Kategorie“ im
+ * Bearbeiten-Dialog oder per Drag & Drop auf die Mitte eines Kategorie-Kopfes.
  *
  * Eine "Webkomponente": Home Assistant erzeugt dieses Element, sobald du in
  * der Seitenleiste auf "Device Manager" klickst, und übergibt ihm die Eigenschaften
@@ -56,6 +60,7 @@ class DeviceManagerPanel extends HTMLElement {
       this._renderShell();
       this._load();
       this._subscribe();
+      this._loadIconPicker(); // im Hintergrund, damit er beim ersten Dialog bereit ist
     }
   }
 
@@ -155,6 +160,41 @@ class DeviceManagerPanel extends HTMLElement {
     return this._data ? this._data.devices.find((d) => d.id === id) : undefined;
   }
 
+  /** Direkte Unterkategorien (parentId null = Hauptkategorien), in Anzeige-Reihenfolge. */
+  _children(parentId) {
+    if (!this._data) return [];
+    return this._data.categories.filter((c) => (c.parent_id ?? null) === parentId);
+  }
+
+  /** Liegt Kategorie `id` unterhalb von `ancestorId` (Kind, Enkel, …)? */
+  _isDescendant(id, ancestorId) {
+    let cat = this._cat(id);
+    const seen = new Set();
+    while (cat && cat.parent_id && !seen.has(cat.id)) {
+      if (cat.parent_id === ancestorId) return true;
+      seen.add(cat.id);
+      cat = this._cat(cat.parent_id);
+    }
+    return false;
+  }
+
+  /**
+   * Alle Kategorien in Baum-Reihenfolge mit Tiefe: [{ cat, depth }, …].
+   * skipId: diese Kategorie samt Unterbaum weglassen (für die Eltern-Auswahl).
+   */
+  _flatTree(skipId = null) {
+    const out = [];
+    const walk = (parentId, depth) => {
+      for (const c of this._children(parentId)) {
+        if (c.id === skipId) continue;
+        out.push({ cat: c, depth });
+        walk(c.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }
+
   // ------------------------------------------------------------ Aktionen
 
   _toggle(id) {
@@ -183,20 +223,40 @@ class DeviceManagerPanel extends HTMLElement {
     });
   }
 
-  /** Kategorie vor/hinter eine andere setzen (oder ans Ende bei „Nicht zugeordnet“). */
+  /**
+   * Kategorie verschieben:
+   *   mode "into"            → als letzte Unterkategorie von targetId
+   *   mode "before"/"after"  → vor/hinter targetId auf dessen Ebene
+   *   targetId UNASSIGNED    → als letzte Hauptkategorie
+   * Lokal wird genau so umsortiert wie im Backend (store.async_move_category).
+   */
   _moveCategory(id, targetId, mode) {
     const cats = this._data.categories;
-    const from = cats.findIndex((c) => c.id === id);
-    if (from < 0) return;
-    const [moved] = cats.splice(from, 1);
-    let index = cats.length;
+    const moved = this._cat(id);
+    if (!moved) return;
+    let parentId = null;
+    let index = null; // Position unter den neuen Geschwistern, null = ans Ende
     if (targetId !== UNASSIGNED) {
-      const t = cats.findIndex((c) => c.id === targetId);
-      if (t >= 0) index = t + (mode === "after" ? 1 : 0);
+      const target = this._cat(targetId);
+      if (!target) return;
+      if (mode === "into") {
+        parentId = target.id;
+        target.collapsed = false;
+      } else {
+        parentId = target.parent_id ?? null;
+        const siblings = this._children(parentId).filter((c) => c.id !== id);
+        index = siblings.indexOf(target) + (mode === "after" ? 1 : 0);
+      }
     }
-    cats.splice(index, 0, moved);
+
+    cats.splice(cats.indexOf(moved), 1);
+    moved.parent_id = parentId;
+    const siblings = this._children(parentId);
+    if (index !== null && index < siblings.length) cats.splice(cats.indexOf(siblings[index]), 0, moved);
+    else cats.push(moved);
+
     this._renderTree();
-    this._call({ type: "device_manager/category/reorder", order: cats.map((c) => c.id) });
+    this._call({ type: "device_manager/category/move", category_id: id, parent_id: parentId, index });
   }
 
   // ------------------------------------------------------------ Rendern
@@ -248,6 +308,7 @@ class DeviceManagerPanel extends HTMLElement {
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
+    this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
     this._dialogHost.addEventListener("keydown", (ev) => this._onDialogKey(ev));
   }
 
@@ -279,22 +340,44 @@ class DeviceManagerPanel extends HTMLElement {
       (groups.get(dev.category_id) || unassigned).push(dev);
     }
 
-    const html = this._data.categories
-      .map((c) => this._sectionHtml(c.id, c.name, c.icon, c.collapsed, groups.get(c.id), false))
+    // Rekursiv: Kategorie mit ihren Unterkategorien. Liefert HTML und die
+    // Anzahl Geräte im ganzen Zweig (für die Zahl im Kopf).
+    const branch = (cat, depth) => {
+      const parts = this._children(cat.id).map((child) => branch(child, depth + 1));
+      const devices = groups.get(cat.id);
+      const total = devices.length + parts.reduce((sum, p) => sum + p.total, 0);
+      const html = this._sectionHtml({
+        id: cat.id,
+        name: cat.name,
+        icon: cat.icon,
+        collapsed: cat.collapsed,
+        devices,
+        depth,
+        total,
+        childrenHtml: parts.map((p) => p.html).join(""),
+        hasChildren: parts.length > 0,
+      });
+      return { html, total };
+    };
+
+    const html = this._children(null)
+      .map((c) => branch(c, 0).html)
       .join("");
     this._tree.innerHTML =
       html +
-      this._sectionHtml(
-        UNASSIGNED,
-        UNASSIGNED_NAME,
-        UNASSIGNED_ICON,
-        this._data.unassigned_collapsed,
-        unassigned,
-        true
-      );
+      this._sectionHtml({
+        id: UNASSIGNED,
+        name: UNASSIGNED_NAME,
+        icon: UNASSIGNED_ICON,
+        collapsed: this._data.unassigned_collapsed,
+        devices: unassigned,
+        depth: 0,
+        total: unassigned.length,
+        fixed: true,
+      });
   }
 
-  _sectionHtml(id, name, icon, collapsed, devices, fixed) {
+  _sectionHtml({ id, name, icon, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
     const e = (v) => this._escape(v);
     devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
 
@@ -317,6 +400,9 @@ class DeviceManagerPanel extends HTMLElement {
     const tools = fixed
       ? ""
       : `
+        <button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
+          <ha-icon icon="mdi:folder-plus-outline"></ha-icon>
+        </button>
         <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
           <ha-icon icon="mdi:pencil"></ha-icon>
         </button>
@@ -324,16 +410,28 @@ class DeviceManagerPanel extends HTMLElement {
           <ha-icon icon="mdi:delete"></ha-icon>
         </button>`;
 
+    // Zahl im Kopf: Geräte im ganzen Zweig. Weicht sie von den direkt
+    // zugeordneten ab, steht die Aufteilung im Tooltip.
+    const countTitle =
+      total !== devices.length ? ` title="${devices.length} direkt, ${total} mit Unterkategorien"` : "";
+
+    // Unterkategorien stehen über den Geräten (wie Ordner vor Dateien).
+    // Die Geräteliste entfällt, wenn sie leer ist und es Unterkategorien gibt.
+    const body = collapsed
+      ? ""
+      : `${hasChildren ? `<div class="children">${childrenHtml}</div>` : ""}
+         ${devices.length || !hasChildren ? `<ul class="devices">${items}</ul>` : ""}`;
+
     return `
-      <section class="cat${fixed ? " fixed" : ""}" data-cat="${e(id)}">
+      <section class="cat${fixed ? " fixed" : ""}" data-cat="${e(id)}" style="--depth:${depth}">
         <div class="cat-head" data-action="cat-toggle" data-id="${e(id)}" ${fixed ? "" : 'draggable="true"'}>
           <ha-icon class="chev" icon="mdi:chevron-${collapsed ? "right" : "down"}"></ha-icon>
           <ha-icon class="cat-icon" icon="${e(icon || DEFAULT_ICON)}"></ha-icon>
           <span class="cat-name">${e(name)}</span>
-          <span class="count">${devices.length}</span>
+          <span class="count"${countTitle}>${total}</span>
           ${tools}
         </div>
-        ${collapsed ? "" : `<ul class="devices">${items}</ul>`}
+        ${body}
       </section>`;
   }
 
@@ -359,11 +457,23 @@ class DeviceManagerPanel extends HTMLElement {
       const id = actionEl.dataset.id;
       switch (actionEl.dataset.action) {
         case "cat-create":
-          this._openDialog({ type: "category", mode: "create", name: "", icon: "" });
+          this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null });
+          return;
+        case "cat-add-child":
+          this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id });
           return;
         case "cat-edit": {
           const c = this._cat(id);
-          if (c) this._openDialog({ type: "category", mode: "edit", id, name: c.name, icon: c.icon });
+          if (c) {
+            this._openDialog({
+              type: "category",
+              mode: "edit",
+              id,
+              name: c.name,
+              icon: c.icon,
+              parentId: c.parent_id ?? null,
+            });
+          }
           return;
         }
         case "cat-delete":
@@ -420,12 +530,17 @@ class DeviceManagerPanel extends HTMLElement {
       return { section, targetId, mode: "into" };
     }
 
-    // Kategorie umsortieren
-    if (targetId === this._drag.id) return null;
+    // Kategorie verschieben. Nicht in sich selbst oder den eigenen Unterbaum.
+    if (targetId === this._drag.id || this._isDescendant(targetId, this._drag.id)) return null;
     if (targetId === UNASSIGNED) return { section, targetId, mode: "before" }; // = ans Ende
+    // Oberes Viertel des Kopfes: davor; unteres Viertel: dahinter;
+    // Mitte des Kopfes oder Inhalt darunter: hinein (als Unterkategorie).
     const head = section.querySelector(".cat-head").getBoundingClientRect();
-    const before = ev.clientY < head.top + head.height / 2;
-    return { section, targetId, mode: before ? "before" : "after" };
+    const y = ev.clientY;
+    let mode = "into";
+    if (y < head.top + head.height * 0.25) mode = "before";
+    else if (y >= head.top + head.height * 0.75 && y <= head.bottom) mode = "after";
+    return { section, targetId, mode };
   }
 
   _onDragOver(ev) {
@@ -504,37 +619,53 @@ class DeviceManagerPanel extends HTMLElement {
     let actions = cancel;
 
     if (d.type === "category") {
-      title = d.mode === "create" ? "Neue Kategorie" : "Kategorie bearbeiten";
+      title = d.mode === "create" ? (d.parentId ? "Neue Unterkategorie" : "Neue Kategorie") : "Kategorie bearbeiten";
+      // Als Elternteil kommen alle Kategorien in Frage außer der eigenen und
+      // ihren Unterkategorien (sonst entstünde ein Kreis).
+      const parents = this._flatTree(d.mode === "edit" ? d.id : null);
+      const options = parents
+        .map(
+          ({ cat, depth }) =>
+            `<option value="${e(cat.id)}" ${cat.id === d.parentId ? "selected" : ""}>${"   ".repeat(depth)}${e(cat.name)}</option>`
+        )
+        .join("");
       body = `
         <label class="field">
           <span>Name</span>
           <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
         </label>
         <label class="field">
-          <span>Icon</span>
-          <div class="icon-row">
-            <ha-icon id="dlg-icon-preview" icon="${e(d.icon || DEFAULT_ICON)}"></ha-icon>
-            <input id="dlg-icon" type="text" autocomplete="off" placeholder="${DEFAULT_ICON}" value="${e(d.icon)}" />
-          </div>
+          <span>Übergeordnete Kategorie</span>
+          <select id="dlg-parent">
+            <option value="" ${d.parentId ? "" : "selected"}>— keine (Hauptkategorie) —</option>
+            ${options}
+          </select>
         </label>
-        <p class="hint">Icon-Namen findest du auf
-          <a href="https://pictogrammers.com/library/mdi/" target="_blank" rel="noopener">pictogrammers.com</a>,
-          z. B. <code>mdi:lightbulb</code>. Leer lassen für das Standard-Icon.</p>`;
+        <div class="field" id="dlg-icon-field"></div>`;
       actions += `<button data-action="dlg-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
     } else if (d.type === "delete") {
       const c = this._cat(d.id);
       const n = this._data ? this._data.devices.filter((x) => x.category_id === d.id).length : 0;
+      const kids = this._children(d.id).length;
+      const parent = c && c.parent_id ? this._cat(c.parent_id) : null;
       title = "Kategorie löschen";
       body = `<p>Soll die Kategorie <b>${e(c ? c.name : "")}</b> gelöscht werden?</p>`;
       if (n === 1) body += `<p>Das enthaltene Gerät wird nach „${UNASSIGNED_NAME}“ verschoben.</p>`;
       if (n > 1) body += `<p>Die ${n} enthaltenen Geräte werden nach „${UNASSIGNED_NAME}“ verschoben.</p>`;
+      if (kids) {
+        const where = parent ? `unter „${e(parent.name)}“` : "zu Hauptkategorien";
+        body +=
+          kids === 1
+            ? `<p>Die Unterkategorie rückt eine Ebene nach oben (${where}) und behält ihre Geräte.</p>`
+            : `<p>Die ${kids} Unterkategorien rücken eine Ebene nach oben (${where}) und behalten ihre Geräte.</p>`;
+      }
       actions += `<button class="danger" data-action="dlg-delete">Löschen</button>`;
     } else if (d.type === "move") {
       const dev = this._device(d.deviceId);
       const current = dev ? dev.category_id ?? UNASSIGNED : null;
       const targets = [
-        ...(this._data ? this._data.categories : []),
-        { id: UNASSIGNED, name: UNASSIGNED_NAME, icon: UNASSIGNED_ICON },
+        ...this._flatTree().map(({ cat, depth }) => ({ ...cat, depth })),
+        { id: UNASSIGNED, name: UNASSIGNED_NAME, icon: UNASSIGNED_ICON, depth: 0 },
       ];
       title = "Verschieben nach …";
       body = `
@@ -544,7 +675,7 @@ class DeviceManagerPanel extends HTMLElement {
             .map(
               (t) => `
             <button class="target${t.id === current ? " current" : ""}" data-action="dlg-move"
-                    data-id="${e(t.id)}" ${t.id === current ? "disabled" : ""}>
+                    data-id="${e(t.id)}" ${t.id === current ? "disabled" : ""} style="--depth:${t.depth}">
               <ha-icon icon="${e(t.icon || DEFAULT_ICON)}"></ha-icon><span>${e(t.name)}</span>
             </button>`
             )
@@ -554,13 +685,112 @@ class DeviceManagerPanel extends HTMLElement {
 
     this._dialogHost.innerHTML = `
       <div class="overlay" data-action="dlg-backdrop">
-        <div class="dialog" role="dialog" aria-modal="true">
+        <div class="dialog${d.type === "category" ? " has-picker" : ""}" role="dialog" aria-modal="true">
           <h2>${title}</h2>
           ${body}
           <p class="error" id="dlg-error"></p>
           <div class="actions">${actions}</div>
         </div>
       </div>`;
+
+    if (d.type === "category") this._renderIconField();
+  }
+
+  /**
+   * Icon-Feld im Kategorie-Dialog. Bevorzugt den Icon-Picker von Home Assistant
+   * (<ha-icon-picker>: Dropdown mit Suche, Icon und Namen). Ist der (noch) nicht
+   * geladen, gibt es vorübergehend ein Textfeld mit Vorschau.
+   */
+  _renderIconField() {
+    const field = this._dialogHost.querySelector("#dlg-icon-field");
+    if (!field) return;
+    const d = this._dialog;
+
+    if (customElements.get("ha-icon-picker")) {
+      // Properties lassen sich nicht per innerHTML setzen → Element per Code bauen
+      const picker = document.createElement("ha-icon-picker");
+      picker.id = "dlg-icon";
+      picker.hass = this._hass;
+      picker.label = "Icon";
+      picker.placeholder = DEFAULT_ICON;
+      picker.value = d.icon || "";
+      picker.addEventListener("value-changed", (ev) => {
+        if (this._dialog) this._dialog.icon = (ev.detail && ev.detail.value) || "";
+      });
+      field.appendChild(picker);
+      field.insertAdjacentHTML("beforeend", `<p class="hint">Leer lassen für das Standard-Icon.</p>`);
+      return;
+    }
+
+    field.innerHTML = `
+      <label>
+        <span>Icon</span>
+        <div class="icon-row">
+          <ha-icon id="dlg-icon-preview" icon="${this._escape(d.icon || DEFAULT_ICON)}"></ha-icon>
+          <input id="dlg-icon-text" type="text" autocomplete="off" placeholder="${DEFAULT_ICON}"
+                 value="${this._escape(d.icon)}" />
+        </div>
+      </label>
+      <p class="hint">Icon-Auswahl wird geladen … Du kannst den Namen auch direkt eingeben,
+        z. B. <code>mdi:lightbulb</code>. Leer lassen für das Standard-Icon.</p>`;
+
+    // Picker nachladen und das Feld austauschen, sobald er da ist
+    this._loadIconPicker().then((ok) => {
+      if (!ok || !this._dialog || this._dialog.type !== "category") return;
+      const f = this._dialogHost.querySelector("#dlg-icon-field");
+      if (!f) return;
+      f.innerHTML = "";
+      this._renderIconField();
+    });
+  }
+
+  /**
+   * <ha-icon-picker> laden. Home Assistant lädt seine Bausteine erst, wenn eine
+   * Seite sie braucht. Ein eigenes Panel kommt an sie nur über einen Umweg:
+   * Wir lassen HA intern die Einstellungsseite (Panel "config") und deren
+   * Automationseditor laden; der bringt <ha-selector> mit. Ein unsichtbarer
+   * Icon-Selector lädt dann <ha-icon-picker> nach.
+   * Liefert true, wenn der Picker danach verfügbar ist. Schlägt das fehl (z. B.
+   * nach einer HA-Änderung), bleibt es beim Textfeld.
+   */
+  _loadIconPicker() {
+    if (customElements.get("ha-icon-picker")) return Promise.resolve(true);
+    if (this._iconPickerLoading) return this._iconPickerLoading;
+
+    const withTimeout = (promise, ms) =>
+      Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
+    this._iconPickerLoading = (async () => {
+      try {
+        if (!customElements.get("ha-selector")) {
+          await withTimeout(customElements.whenDefined("partial-panel-resolver"), 5000);
+          const ppr = document.createElement("partial-panel-resolver");
+          ppr.hass = { panels: [{ url_path: "tmp", component_name: "config" }] };
+          ppr._updateRoutes();
+          await ppr.routerOptions.routes.tmp.load();
+          await withTimeout(customElements.whenDefined("ha-panel-config"), 5000);
+          const cpr = document.createElement("ha-panel-config");
+          await cpr.routerOptions.routes.automation.load();
+          await withTimeout(customElements.whenDefined("ha-selector"), 5000);
+        }
+        if (!customElements.get("ha-icon-picker") && customElements.get("ha-selector")) {
+          // Ein Icon-Selector importiert beim ersten Anzeigen <ha-icon-picker>
+          const sel = document.createElement("ha-selector");
+          sel.hass = this._hass;
+          sel.selector = { icon: {} };
+          sel.style.display = "none";
+          this.shadowRoot.appendChild(sel);
+          await withTimeout(customElements.whenDefined("ha-icon-picker"), 5000);
+          sel.remove();
+        }
+      } catch (err) {
+        console.warn("Device Manager: Icon-Picker konnte nicht geladen werden", err);
+      }
+      const ok = !!customElements.get("ha-icon-picker");
+      if (!ok) this._iconPickerLoading = null; // beim nächsten Dialog erneut versuchen
+      return ok;
+    })();
+    return this._iconPickerLoading;
   }
 
   _onDialogClick(ev) {
@@ -589,16 +819,37 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
+  /**
+   * Eingaben sofort in this._dialog mitschreiben. So gehen sie nicht verloren,
+   * wenn der Dialog neu gezeichnet wird (z. B. nach einem Update-Event).
+   */
   _onDialogInput(ev) {
-    if (ev.target.id === "dlg-icon") {
-      const preview = this._dialogHost.querySelector("#dlg-icon-preview");
-      if (preview) preview.setAttribute("icon", ev.target.value.trim() || DEFAULT_ICON);
+    const d = this._dialog;
+    if (!d) return;
+    switch (ev.target.id) {
+      case "dlg-name":
+        d.name = ev.target.value;
+        break;
+      case "dlg-parent":
+        d.parentId = ev.target.value || null;
+        break;
+      case "dlg-icon-text": {
+        d.icon = ev.target.value.trim();
+        const preview = this._dialogHost.querySelector("#dlg-icon-preview");
+        if (preview) preview.setAttribute("icon", d.icon || DEFAULT_ICON);
+        break;
+      }
     }
   }
 
   _onDialogKey(ev) {
+    // Tasten im Icon-Picker gehören dem Picker (Enter wählt ein Icon, Escape
+    // schließt seine Liste) und dürfen nicht den Dialog speichern/schließen.
+    if (ev.composedPath().some((n) => n.localName === "ha-icon-picker")) return;
     if (ev.key === "Escape") this._closeDialog();
-    else if (ev.key === "Enter" && this._dialog && this._dialog.type === "category") this._saveCategory();
+    else if (ev.key === "Enter" && ev.target.localName !== "select" && this._dialog && this._dialog.type === "category") {
+      this._saveCategory();
+    }
   }
 
   _dialogError(text) {
@@ -608,8 +859,9 @@ class DeviceManagerPanel extends HTMLElement {
 
   async _saveCategory() {
     const d = this._dialog;
-    const name = this._dialogHost.querySelector("#dlg-name").value.trim();
-    const icon = this._dialogHost.querySelector("#dlg-icon").value.trim();
+    const name = (d.name || "").trim();
+    const icon = (d.icon || "").trim();
+    const parent_id = d.parentId || null;
     if (!name) {
       this._dialogError("Bitte einen Namen eingeben.");
       return;
@@ -620,8 +872,8 @@ class DeviceManagerPanel extends HTMLElement {
     }
     const msg =
       d.mode === "create"
-        ? { type: "device_manager/category/create", name, icon }
-        : { type: "device_manager/category/update", category_id: d.id, name, icon };
+        ? { type: "device_manager/category/create", name, icon, parent_id }
+        : { type: "device_manager/category/update", category_id: d.id, name, icon, parent_id };
     try {
       await this._hass.callWS(msg);
       this._closeDialog();
@@ -736,9 +988,12 @@ const STYLES = `
   section.cat.drop-after { border-bottom-color: var(--primary-color); }
   section.cat.fixed { margin-top: 8px; }
 
+  /* Einrückung je Baumebene: --depth wird an jeder section gesetzt */
+  section.cat { --dm-indent: calc(var(--depth, 0) * 18px); }
+
   .cat-head {
     display: flex; align-items: center; gap: 6px;
-    padding: 6px 8px 6px 8px;
+    padding: 6px 8px 6px calc(8px + var(--dm-indent));
     cursor: pointer; user-select: none;
     font-weight: 500;
   }
@@ -768,7 +1023,7 @@ const STYLES = `
   ul.devices { list-style: none; margin: 0; padding: 0 0 4px 0; }
   .device {
     display: flex; align-items: center; gap: 4px;
-    padding: 2px 8px 2px 44px;
+    padding: 2px 8px 2px calc(44px + var(--dm-indent, 0px));
     min-height: 32px;
     cursor: grab;
     border-radius: 0 16px 16px 0;
@@ -783,7 +1038,7 @@ const STYLES = `
   .device.dragging, .cat-head.dragging { opacity: 0.4; }
   .dev-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty {
-    padding: 6px 8px 8px 44px;
+    padding: 6px 8px 8px calc(44px + var(--dm-indent, 0px));
     font-size: 13px; font-style: italic;
     color: var(--secondary-text-color);
   }
@@ -829,14 +1084,19 @@ const STYLES = `
   .dialog h2 { margin: 0 0 16px 0; font-size: 20px; font-weight: 400; }
   .field { display: block; margin-bottom: 12px; }
   .field > span { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
-  .field input {
+  .field input, .field select {
     width: 100%; box-sizing: border-box;
     padding: 8px 10px; font: inherit;
     color: var(--primary-text-color);
     background: var(--secondary-background-color);
     border: 1px solid var(--divider-color); border-radius: 8px;
   }
-  .field input:focus { outline: 2px solid var(--primary-color); outline-offset: -1px; }
+  .field input:focus, .field select:focus { outline: 2px solid var(--primary-color); outline-offset: -1px; }
+  .field label > span { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
+  .field ha-icon-picker { display: block; width: 100%; }
+  .field .hint { margin: 4px 0 0 0; font-size: 12px; }
+  /* Die Icon-Liste des Pickers darf über den Dialog hinausragen */
+  .dialog.has-picker { overflow: visible; }
   .icon-row { display: flex; align-items: center; gap: 8px; }
   .icon-row ha-icon { --mdc-icon-size: 28px; color: var(--state-icon-color, var(--primary-color)); }
   .dialog .hint { font-size: 13px; }
@@ -851,7 +1111,7 @@ const STYLES = `
   .targets { display: flex; flex-direction: column; gap: 4px; }
   .target {
     display: flex; align-items: center; gap: 10px;
-    padding: 8px 10px; text-align: left;
+    padding: 8px 10px 8px calc(10px + var(--depth, 0) * 18px); text-align: left;
     border: none; border-radius: 8px; cursor: pointer;
     background: none; color: var(--primary-text-color);
     --mdc-icon-size: 20px;

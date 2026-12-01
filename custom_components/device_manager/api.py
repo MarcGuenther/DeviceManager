@@ -22,11 +22,13 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, MAX_NAME_LENGTH
-from .store import DeviceManagerStore, StoreError
+from .store import UNCHANGED, DeviceManagerStore, StoreError
 
 # Name: Text, 1–50 Zeichen. Icon: leer (= Standard) oder "prefix:name", z. B. mdi:lightbulb
 NAME_SCHEMA = vol.All(cv.string, vol.Length(min=1, max=MAX_NAME_LENGTH))
 ICON_SCHEMA = vol.Any(None, "", cv.icon)
+# Übergeordnete Kategorie: null (= Hauptkategorie) oder eine Kategorie-ID
+PARENT_SCHEMA = vol.Any(None, cv.string)
 
 
 @callback
@@ -39,6 +41,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_category_update,
         ws_category_delete,
         ws_category_reorder,
+        ws_category_move,
         ws_category_collapse,
         ws_device_assign,
     ):
@@ -132,6 +135,7 @@ async def ws_data(
         vol.Required("type"): f"{DOMAIN}/category/create",
         vol.Required("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("parent_id"): PARENT_SCHEMA,
     }
 )
 @websocket_api.require_admin
@@ -144,7 +148,9 @@ async def ws_category_create(
     if (store := _get_store(hass, connection, msg)) is None:
         return
     try:
-        category = await store.async_create_category(msg["name"], msg.get("icon"))
+        category = await store.async_create_category(
+            msg["name"], msg.get("icon"), msg.get("parent_id")
+        )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
@@ -157,6 +163,8 @@ async def ws_category_create(
         vol.Required("category_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
+        # Fehlt der Schlüssel, bleibt der Elternteil; null = Hauptkategorie
+        vol.Optional("parent_id"): PARENT_SCHEMA,
     }
 )
 @websocket_api.require_admin
@@ -170,7 +178,10 @@ async def ws_category_update(
         return
     try:
         category = await store.async_update_category(
-            msg["category_id"], name=msg.get("name"), icon=msg.get("icon")
+            msg["category_id"],
+            name=msg.get("name"),
+            icon=msg.get("icon"),
+            parent_id=msg.get("parent_id", UNCHANGED),
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -217,6 +228,34 @@ async def ws_category_reorder(
     if (store := _get_store(hass, connection, msg)) is None:
         return
     await store.async_reorder_categories(msg["order"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/category/move",
+        vol.Required("category_id"): cv.string,
+        vol.Required("parent_id"): PARENT_SCHEMA,  # null = Hauptkategorie
+        # Position unter den neuen Geschwistern; fehlt/null = ans Ende
+        vol.Optional("index"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0))),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_category_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    try:
+        await store.async_move_category(
+            msg["category_id"], msg["parent_id"], msg.get("index")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
     connection.send_result(msg["id"])
 
 
