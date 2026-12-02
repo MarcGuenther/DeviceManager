@@ -14,6 +14,13 @@ Aufbau der Datei (Feld "data"):
   ],
   "assignments": {"<device_id>": "<category_id>", ...},
   "person_assignments": {"<device_id>": "<person_id>", ...},   # HA-Personen
+  # Label in HA, das eine Person spiegelt; created = von uns angelegt
+  "person_labels": {"<person_id>": {"label_id": "...", "created": true}, ...},
+  # Farbe je Person (HA-Farbname oder #rrggbb); wird aufs Personen-Label übertragen
+  "person_colors": {"<person_id>": "light-blue", ...},
+  # Unterbereiche: HA-Bereich → Hauptbereich und Kurzname („Bett links“).
+  # In HA heißt der Bereich „<Hauptbereich> · <Kurzname>“.
+  "sub_areas": {"<area_id>": {"parent_id": "<area_id>", "name": "Bett links"}, ...},
   "unassigned_collapsed": false
 }
 
@@ -87,6 +94,9 @@ class DeviceManagerStore:
         self.assignments: dict[str, str] = {}
         # Gerät → Person (ID der HA-Person). HA selbst kennt diese Zuordnung nicht.
         self.person_assignments: dict[str, str] = {}
+        self.person_labels: dict[str, dict[str, Any]] = {}
+        self.person_colors: dict[str, str] = {}
+        self.sub_areas: dict[str, dict[str, str]] = {}
         self.unassigned_collapsed: bool = False
 
     # ------------------------------------------------------------------ Laden/Speichern
@@ -101,6 +111,9 @@ class DeviceManagerStore:
             ]
             self.assignments = {}
             self.person_assignments = {}
+            self.person_labels = {}
+            self.person_colors = {}
+            self.sub_areas = {}
             self.unassigned_collapsed = False
             await self._async_save(fire_event=False)
             return
@@ -125,6 +138,19 @@ class DeviceManagerStore:
         self.person_assignments = {
             str(k): str(v) for k, v in data.get("person_assignments", {}).items()
         }
+        self.person_labels = {
+            str(k): {"label_id": str(v["label_id"]), "created": bool(v.get("created", False))}
+            for k, v in data.get("person_labels", {}).items()
+            if isinstance(v, dict) and v.get("label_id")
+        }
+        self.person_colors = {
+            str(k): str(v) for k, v in data.get("person_colors", {}).items() if v
+        }
+        self.sub_areas = {
+            str(k): {"parent_id": str(v["parent_id"]), "name": str(v.get("name", ""))}
+            for k, v in data.get("sub_areas", {}).items()
+            if isinstance(v, dict) and v.get("parent_id")
+        }
         self.unassigned_collapsed = bool(data.get("unassigned_collapsed", False))
 
     def _repair_tree(self) -> None:
@@ -145,12 +171,19 @@ class DeviceManagerStore:
                 seen.add(parent_id)
                 parent_id = parent["parent_id"]
 
+    async def async_save(self, fire_event: bool = True) -> None:
+        """Speichern von außen (ha_sync.py ändert person_labels/sub_areas direkt)."""
+        await self._async_save(fire_event)
+
     async def _async_save(self, fire_event: bool = True) -> None:
         await self._store.async_save(
             {
                 "categories": self.categories,
                 "assignments": self.assignments,
                 "person_assignments": self.person_assignments,
+                "person_labels": self.person_labels,
+                "person_colors": self.person_colors,
+                "sub_areas": self.sub_areas,
                 "unassigned_collapsed": self.unassigned_collapsed,
             }
         )
@@ -229,10 +262,9 @@ class DeviceManagerStore:
             for device_id, category_id in self.assignments.items()
             if device_id not in valid_device_ids or category_id not in category_ids
         ]
-        # Personen-Zuordnungen nur für gelöschte Geräte entfernen. Unbekannte
-        # Personen bleiben stehen: Die Personenliste kommt aus HA und kann z. B.
-        # direkt nach dem Start noch leer sein. Das Panel zeigt solche Geräte
-        # einfach unter „Ohne Person“.
+        # Hier nur Personen-Zuordnungen gelöschter Geräte entfernen. Gelöschte
+        # Personen räumt ha_sync.py auf (bei gemeldeter Löschung und beim
+        # Start), weil die Personenliste aus HA kurz unvollständig sein kann.
         stale_persons = [
             device_id
             for device_id in self.person_assignments
@@ -369,14 +401,6 @@ class DeviceManagerStore:
             self._get(parent_id)["collapsed"] = False
         await self._async_save()
 
-    async def async_reorder_categories(self, order: list[str]) -> None:
-        """Neue Reihenfolge setzen. Unbekannte IDs werden ignoriert, fehlende hinten angehängt."""
-        by_id = {c["id"]: c for c in self.categories}
-        new_list = [by_id.pop(cid) for cid in order if cid in by_id]
-        new_list.extend(c for c in self.categories if c["id"] in by_id)
-        self.categories = new_list
-        await self._async_save()
-
     async def async_set_collapsed(self, category_id: str, collapsed: bool) -> None:
         if category_id == UNASSIGNED_ID:
             self.unassigned_collapsed = collapsed
@@ -393,13 +417,26 @@ class DeviceManagerStore:
 
     # ------------------------------------------------------------------ Geräte
 
-    async def async_assign_device(self, device_id: str, category_id: str | None) -> None:
-        """Gerät einer Kategorie zuordnen. None oder "unassigned" = Zuordnung entfernen."""
-        if category_id is None or category_id == UNASSIGNED_ID:
-            self.assignments.pop(device_id, None)
-        else:
+    async def async_assign_devices(self, device_ids: list[str], category_id: str | None) -> None:
+        """Geräte einer Kategorie zuordnen (einmal speichern, ein Event).
+
+        None oder "unassigned" = Zuordnung entfernen.
+        """
+        if category_id is not None and category_id != UNASSIGNED_ID:
             self._get(category_id)  # prüft, ob es die Kategorie gibt
-            self.assignments[device_id] = category_id
+        for device_id in device_ids:
+            if category_id is None or category_id == UNASSIGNED_ID:
+                self.assignments.pop(device_id, None)
+            else:
+                self.assignments[device_id] = category_id
+        await self._async_save()
+
+    async def async_set_person_color(self, person_id: str, color: str | None) -> None:
+        """Farbe einer Person setzen (None/"" = keine)."""
+        if color:
+            self.person_colors[person_id] = color
+        else:
+            self.person_colors.pop(person_id, None)
         await self._async_save()
 
     async def async_assign_person(self, device_ids: list[str], person_id: str | None) -> None:

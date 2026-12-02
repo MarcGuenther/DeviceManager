@@ -1,17 +1,34 @@
-# Device Manager – Stufe 1 (Gerüst)
+# Device Manager – Anleitung
 
-Dieses Paket enthält eine lauffähige Home-Assistant-Integration, die einen
-Eintrag **Device Manager** in der Seitenleiste anlegt. Das Panel zeigt, dass die
-Verbindung zwischen Oberfläche und Python-Backend funktioniert.
+Home-Assistant-Integration mit einem eigenen Eintrag **Device Manager** in der
+Seitenleiste. Links stehen alle Geräte, gruppiert nach Kategorien, Bereichen,
+Labels oder Personen (Umschalter oben links). Rechts erscheint die Geräteseite
+von Home Assistant für das angeklickte Gerät.
+
+## Was wird wo gespeichert?
+
+| Was | Wo |
+|---|---|
+| Kategorien, Gerät → Kategorie, Gerät → Person, Farben der Personen, welche Bereiche Unterbereiche sind | eigene Datei `config/.storage/device_manager` (im HA-Backup enthalten) |
+| Bereiche, Unterbereiche, Etage, Gerät → Bereich | direkt in Home Assistant |
+| Labels, Gerät → Label | direkt in Home Assistant |
+| Personen-Labels (je Person mit Geräten ein Label in ihrer Farbe) | direkt in Home Assistant, vom Device Manager automatisch gepflegt |
+
+**Vor dem ersten Einsatz ein Backup von Home Assistant anlegen**, da Bereiche
+und Labels direkt geändert werden.
 
 ## Inhalt
 
 ```
 custom_components/device_manager/
 ├── manifest.json            Name, Version, Abhängigkeiten
-├── const.py                 Konstanten (Name, Icon, URLs)
-├── __init__.py              Einstieg: Panel anlegen, Backend-Befehl bereitstellen
+├── const.py                 Konstanten (Name, Icon, URLs, Speicher)
+├── __init__.py              Einstieg: Daten laden, Panel anlegen, Abgleich starten
 ├── config_flow.py           Einrichtungsdialog in der Oberfläche
+├── store.py                 Eigene Daten (Kategorien, Zuordnungen)
+├── ha_sync.py               Alles, was in Home Assistant schreibt
+├── api.py                   WebSocket-Befehle für das Panel
+├── brand/                   Logo
 ├── frontend/
 │   └── device-manager-panel.js  Die Oberfläche in der Seitenleiste
 └── translations/
@@ -44,8 +61,10 @@ custom_components/device_manager/
 2. Öffne den Ordner dieses Pakets in VS Code. So bekommst du
    Syntaxhervorhebung und Fehlermarkierung.
 3. Nach jeder Änderung:
+   - Version in `manifest.json` erhöhen. Das Panel wird mit `?v=<Version>`
+     geladen; ohne neue Version kann der Browser die alte Datei aus dem Cache nehmen.
    - Änderungen an `device-manager-panel.js`: Datei auf die VM kopieren und im
-     Browser Strg+F5 drücken. Ein Neustart ist nicht nötig.
+     Browser Strg+F5 drücken.
    - Änderungen an `.py`-Dateien: Datei kopieren und Home Assistant neu
      starten (oder unter Entwicklerwerkzeuge → YAML → „Neu laden“ der
      Integration, falls verfügbar).
@@ -55,13 +74,40 @@ custom_components/device_manager/
 
 - **Integration taucht nicht in der Suche auf:** Ordnername und Pfad prüfen,
   Home Assistant neu starten, Browser-Cache leeren.
-- **Panel zeigt „Fehler bei der Verbindung zum Backend“:** Protokolle
-  ansehen und die Meldung an mich weitergeben.
+- **Panel zeigt „Fehler beim Laden“:** Protokolle ansehen und die Meldung
+  weitergeben.
+- **Icon-Auswahl oder Geräteseite erscheinen nicht:** Beide werden über interne
+  Wege von Home Assistant nachgeladen. Klappt das nach einem HA-Update nicht
+  mehr, erscheint ein Textfeld für das Icon bzw. die Geräteseite als iframe.
 - **Du bist kein Administrator:** Das Panel ist bewusst nur für Admins
   sichtbar.
 
+## Bedienung in Kürze
+
+- **Mehrfachauswahl:** Strg-Klick markiert einzelne Geräte, Shift-Klick einen
+  Bereich. Markierte Geräte zieht man gemeinsam; Escape hebt die Markierung auf.
+- **Bereiche umhängen:** Bereichskopf auf einen Hauptbereich ziehen (wird
+  Unterbereich), auf eine Etage oder „Ohne Etage“ (wird Hauptbereich dort).
+  Alternativ im Bearbeiten-Dialog das Feld „Hauptbereich“.
+- **Rückgängig:** Nach jeder Zuordnung (Kategorie, Bereich, Label, Person)
+  bietet die Meldung unten einige Sekunden lang „Rückgängig“.
+
+## Bekannte Grenzen
+
+- Personen löschen geht nur in Home Assistant (Einstellungen → Personen).
+  Anlegen geht im Device Manager (ohne Benutzerkonto und Geräte-Tracker).
+  Wird eine Person gelöscht, entfernt der Device Manager automatisch ihre
+  Geräte-Zuordnungen und ihre Farbe; die Geräte stehen dann unter „Ohne Person“.
+- Gibt es schon ein Label mit dem Namen einer Person, wird es deren
+  Personen-Label. Geräte, die es tragen und noch keiner Person gehören, werden
+  der Person zugeordnet; bei Geräten einer anderen Person entfällt das Label.
+- Personen-Labels pflegt der Device Manager: Von Hand in HA vergebene oder
+  entfernte Personen-Labels setzt er beim nächsten Abgleich zurück.
+- Links auf der eingebetteten Geräteseite (z. B. zu Automationen) führen aus
+  dem Device Manager heraus; der Zurück-Pfeil schließt nur die Geräteseite.
+- Abweichende Bereiche einzelner Entitäten werden nicht angezeigt.
+
 ## Wie es weitergeht
 
-- **Stufe 2:** Eigene Geräte anlegen, Entitäten zuordnen, Bilder zuweisen,
-  alles rückgängig machbar.
-- **Stufe 3:** Entity-IDs umbenennen mit Suche, Vorschau und Backup.
+- Eigene Geräte anlegen, Entitäten zuordnen, Bilder zuweisen.
+- Entity-IDs umbenennen mit Suche, Vorschau und Backup.

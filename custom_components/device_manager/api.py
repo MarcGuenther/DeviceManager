@@ -19,11 +19,12 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
+from .ha_sync import HaSync, get_persons
 from .store import UNCHANGED, DeviceManagerStore, StoreError
 
 # Name: Text, 1–50 Zeichen. Icon: leer (= Standard) oder "prefix:name", z. B. mdi:lightbulb
@@ -39,17 +40,28 @@ OFFER_SCHEMA = vol.Schema({vol.Optional(view): vol.Any(None, cv.boolean) for vie
 def async_register_api(hass: HomeAssistant) -> None:
     """Alle Befehle bei Home Assistant anmelden (einmal in async_setup)."""
     for command in (
-        ws_info,
         ws_data,
         ws_category_create,
         ws_category_update,
         ws_category_delete,
-        ws_category_reorder,
         ws_category_move,
         ws_category_collapse,
         ws_category_collapse_all,
         ws_device_assign,
         ws_device_assign_person,
+        ws_device_set_area,
+        ws_area_create_sub,
+        ws_area_update_sub,
+        ws_area_delete_sub,
+        ws_area_create,
+        ws_area_update,
+        ws_area_delete,
+        ws_area_move,
+        ws_device_set_labels,
+        ws_label_create,
+        ws_label_update,
+        ws_label_delete,
+        ws_person_update,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -66,26 +78,9 @@ def _get_store(
     return store
 
 
-# ---------------------------------------------------------------------- Info
-
-
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/info"})
-@websocket_api.require_admin
-@callback
-def ws_info(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Grunddaten (Version, Anzahl Geräte/Entitäten)."""
-    connection.send_result(
-        msg["id"],
-        {
-            "version": hass.data.get(DOMAIN, {}).get("version"),
-            "device_count": len(dr.async_get(hass).devices),
-            "entity_count": len(er.async_get(hass).entities),
-        },
-    )
+def _get_sync(hass: HomeAssistant) -> HaSync:
+    """Abgleich mit HA (wird zusammen mit dem Store angelegt, siehe __init__.py)."""
+    return hass.data[DOMAIN]["sync"]
 
 
 # ---------------------------------------------------------------------- Gesamtdaten
@@ -111,6 +106,10 @@ async def ws_data(
     # liefert in neueren HA-Versionen nicht die Schlüssel (anders als bei dict).
     await store.async_cleanup({device.id for device in all_devices})
 
+    # Labels, die Personen spiegeln, gehören zur Personen-Ansicht und werden
+    # in der Label-Ansicht ausgeblendet (auch an den Geräten)
+    person_label_ids = _get_sync(hass).person_label_ids()
+
     devices = [
         {
             "id": device.id,
@@ -118,29 +117,48 @@ async def ws_data(
             "name": device.name_by_user or device.name or "(ohne Namen)",
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
-            # Bereich und Labels kommen aus HA selbst (nur lesend angezeigt)
+            # Bereich und Labels kommen aus HA selbst
             "area_id": device.area_id,
-            "labels": sorted(device.labels),
+            "labels": sorted(device.labels - person_label_ids),
             # Person kommt aus unserem eigenen Store
             "person_id": store.person_of(device.id),
         }
         for device in all_devices
     ]
 
-    # Bereiche und Labels von Home Assistant. Das Panel zeigt sie als
-    # alternative Gruppierung an; geändert werden sie (noch) nicht.
-    areas = [
-        {"id": area.id, "name": area.name, "icon": area.icon}
-        for area in ar.async_get(hass).async_list_areas()
-    ]
+    # Bereiche von HA. Unterbereiche (store.sub_areas) bekommen ihren
+    # Hauptbereich und Kurznamen mit, damit das Panel sie als Baum zeigt.
+    area_list = ar.async_get(hass).async_list_areas()
+    area_ids = {area.id for area in area_list}
+    areas = []
+    for area in area_list:
+        sub = store.sub_areas.get(area.id)
+        is_sub = sub is not None and sub["parent_id"] in area_ids
+        areas.append(
+            {
+                "id": area.id,
+                "name": area.name,  # voller Name, z. B. „Schlafzimmer · Bett links“
+                "icon": area.icon,
+                "floor_id": area.floor_id,
+                "parent_id": sub["parent_id"] if is_sub else None,
+                "short_name": sub["name"] if is_sub else None,
+            }
+        )
+    # Etagen für die Auswahl im Bereich-Dialog (in HA-Reihenfolge: nach Ebene)
+    floors = sorted(
+        fr.async_get(hass).async_list_floors(),
+        key=lambda f: (f.level if f.level is not None else 0, f.name.casefold()),
+    )
     labels = [
         {
             "id": label.label_id,
             "name": label.name,
             "icon": label.icon,
             "color": label.color,
+            "description": label.description,
         }
         for label in lr.async_get(hass).async_list_labels()
+        if label.label_id not in person_label_ids
     ]
 
     connection.send_result(
@@ -152,29 +170,13 @@ async def ws_data(
             "devices": devices,
             "areas": areas,
             "labels": labels,
-            "persons": _persons(hass),
+            # Personen von HA, ergänzt um die bei uns gespeicherte Farbe
+            "persons": [
+                {**p, "color": store.person_colors.get(p["id"])} for p in get_persons(hass)
+            ],
+            "floors": [{"id": f.floor_id, "name": f.name, "icon": f.icon} for f in floors],
         },
     )
-
-
-def _persons(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Personen von Home Assistant (Einstellungen → Personen).
-
-    Gelesen über die person.*-Entitäten: Deren Attribut "id" ist die feste ID
-    der Person (bleibt gleich, auch wenn die Entity-ID umbenannt wird).
-    """
-    persons = []
-    for state in hass.states.async_all("person"):
-        person_id = state.attributes.get("id") or state.entity_id
-        persons.append(
-            {
-                "id": str(person_id),
-                "name": state.attributes.get("friendly_name") or state.entity_id,
-                "icon": state.attributes.get("icon"),
-                "picture": state.attributes.get("entity_picture"),
-            }
-        )
-    return persons
 
 
 # ---------------------------------------------------------------------- Kategorien
@@ -267,25 +269,6 @@ async def ws_category_delete(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): f"{DOMAIN}/category/reorder",
-        vol.Required("order"): [cv.string],
-    }
-)
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_category_reorder(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    if (store := _get_store(hass, connection, msg)) is None:
-        return
-    await store.async_reorder_categories(msg["order"])
-    connection.send_result(msg["id"])
-
-
-@websocket_api.websocket_command(
-    {
         vol.Required("type"): f"{DOMAIN}/category/move",
         vol.Required("category_id"): cv.string,
         vol.Required("parent_id"): PARENT_SCHEMA,  # null = Hauptkategorie
@@ -362,7 +345,8 @@ async def ws_category_collapse_all(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/device/assign",
-        vol.Required("device_id"): cv.string,
+        # Ein oder mehrere Geräte (Mehrfachauswahl) – ein Speichervorgang
+        vol.Required("device_ids"): vol.All([cv.string], vol.Length(min=1)),
         # None oder "unassigned" = nach „Nicht zugeordnet“
         vol.Required("category_id"): vol.Any(None, cv.string),
     }
@@ -374,13 +358,15 @@ async def ws_device_assign(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
+    """Geräte einer Kategorie zuordnen."""
     if (store := _get_store(hass, connection, msg)) is None:
         return
-    if dr.async_get(hass).async_get(msg["device_id"]) is None:
-        connection.send_error(msg["id"], "not_found", "Das Gerät wurde nicht gefunden.")
+    registry = dr.async_get(hass)
+    if any(registry.async_get(device_id) is None for device_id in msg["device_ids"]):
+        connection.send_error(msg["id"], "not_found", "Ein Gerät wurde nicht gefunden.")
         return
     try:
-        await store.async_assign_device(msg["device_id"], msg["category_id"])
+        await store.async_assign_devices(msg["device_ids"], msg["category_id"])
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
@@ -412,9 +398,381 @@ async def ws_device_assign_person(
         return
     person_id = msg["person_id"]
     if person_id not in (None, UNASSIGNED_ID) and person_id not in {
-        p["id"] for p in _persons(hass)
+        p["id"] for p in get_persons(hass)
     }:
         connection.send_error(msg["id"], "not_found", "Die Person wurde nicht gefunden.")
         return
     await store.async_assign_person(msg["device_ids"], person_id)
+    # Personen-Label in HA nachziehen (anlegen, an Geräte hängen, ggf. löschen)
+    await _get_sync(hass).async_sync_person_labels()
+    connection.send_result(msg["id"])
+
+
+# ---------------------------------------------------------------------- Bereiche (schreiben in HA)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/set_area",
+        vol.Required("device_ids"): vol.All([cv.string], vol.Length(min=1)),
+        # None oder "unassigned" = kein Bereich
+        vol.Required("area_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_set_area(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Bereich von Geräten in HA setzen."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    area_id = None if msg["area_id"] in (None, UNASSIGNED_ID) else msg["area_id"]
+    try:
+        await _get_sync(hass).async_set_device_area(msg["device_ids"], area_id)
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/create_sub",
+        vol.Required("parent_id"): cv.string,
+        vol.Required("name"): NAME_SCHEMA,  # Kurzname, z. B. „Bett links“
+        vol.Optional("icon"): ICON_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_create_sub(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Unterbereich anlegen (wird in HA als „Haupt · Kurz“ angelegt)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        area_id = await _get_sync(hass).async_create_sub_area(
+            msg["parent_id"], msg["name"], msg.get("icon")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"area_id": area_id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/update_sub",
+        vol.Required("area_id"): cv.string,
+        vol.Optional("name"): NAME_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_update_sub(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Kurzname/Icon eines Unterbereichs ändern."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_update_sub_area(
+            msg["area_id"], msg.get("name"), msg.get("icon")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/delete_sub",
+        vol.Required("area_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_delete_sub(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Unterbereich in HA löschen; seine Geräte kommen in den Hauptbereich."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_delete_sub_area(msg["area_id"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/create",
+        vol.Required("name"): NAME_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("floor_id"): vol.Any(None, cv.string),  # null/"" = keine Etage
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Hauptbereich in HA anlegen."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        area_id = await _get_sync(hass).async_create_area(
+            msg["name"], msg.get("icon"), msg.get("floor_id")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"area_id": area_id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/update",
+        vol.Required("area_id"): cv.string,
+        vol.Optional("name"): NAME_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
+        # Fehlt der Schlüssel, bleibt die Etage; null/"" = keine Etage
+        vol.Optional("floor_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Hauptbereich ändern (Unterbereiche werden mit umbenannt)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_update_area(
+            msg["area_id"], msg.get("name"), msg.get("icon"), msg.get("floor_id", UNCHANGED)
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/move",
+        vol.Required("area_id"): cv.string,
+        # Hauptbereich (→ wird Unterbereich) oder null (→ wird Hauptbereich)
+        vol.Required("parent_id"): vol.Any(None, cv.string),
+        # nur bei parent_id null: Etage setzen (null/"" = keine); fehlt = unverändert
+        vol.Optional("floor_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Bereich umhängen: zum Unterbereich, zum Hauptbereich, auf eine andere Etage."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_move_area(
+            msg["area_id"], msg["parent_id"], msg.get("floor_id", UNCHANGED)
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/area/delete",
+        vol.Required("area_id"): cv.string,
+        vol.Optional("delete_subs", default=True): cv.boolean,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_area_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Hauptbereich in HA löschen, wahlweise samt Unterbereichen."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_delete_area(msg["area_id"], msg["delete_subs"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+# ---------------------------------------------------------------------- Labels (schreiben in HA)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/set_labels",
+        vol.Required("device_ids"): vol.All([cv.string], vol.Length(min=1)),
+        vol.Optional("add", default=[]): [cv.string],
+        vol.Optional("remove", default=[]): [cv.string],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_set_labels(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Normale Labels an Geräten hinzufügen/entfernen (Personen-Labels nicht)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_set_device_labels(msg["device_ids"], msg["add"], msg["remove"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+# Label-Farbe: Name aus der HA-Farbpalette (z. B. "red", "light-blue") oder
+# "#rrggbb"; "" = keine Farbe
+COLOR_SCHEMA = vol.Any(None, "", vol.All(cv.string, vol.Match(r"^(#[0-9a-fA-F]{6}|[a-z-]+)$")))
+# Label-Beschreibung: freier Text, "" = keine
+DESCRIPTION_SCHEMA = vol.Any(None, vol.All(cv.string, vol.Length(max=500)))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/label/create",
+        vol.Required("name"): NAME_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("color"): COLOR_SCHEMA,
+        vol.Optional("description"): DESCRIPTION_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_label_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Label in HA anlegen."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        label_id = await _get_sync(hass).async_create_label(
+            msg["name"], msg.get("icon"), msg.get("color"), msg.get("description")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"label_id": label_id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/label/update",
+        vol.Required("label_id"): cv.string,
+        vol.Optional("name"): NAME_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("color"): COLOR_SCHEMA,
+        vol.Optional("description"): DESCRIPTION_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_label_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Label umbenennen bzw. Icon/Farbe ändern."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_update_label(
+            msg["label_id"], msg.get("name"), msg.get("icon"), msg.get("color"), msg.get("description")
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/label/delete",
+        vol.Required("label_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_label_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Label in HA löschen (wird auch von allen Geräten und Entitäten entfernt)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_delete_label(msg["label_id"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+# ---------------------------------------------------------------------- Personen
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/person/update",
+        vol.Required("person_id"): cv.string,
+        vol.Required("color"): COLOR_SCHEMA,  # "" / null = keine Farbe
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_person_update(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Farbe einer Person setzen (bei uns gespeichert, aufs Personen-Label übertragen)."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    # Keine Prüfung, ob es die Person gibt: Direkt nach dem Anlegen (person/create
+    # von HA) existiert ihre Entität evtl. noch nicht. Eine Farbe für eine
+    # unbekannte ID schadet nicht.
+    await store.async_set_person_color(msg["person_id"], msg["color"])
+    await _get_sync(hass).async_sync_person_labels()
     connection.send_result(msg["id"])

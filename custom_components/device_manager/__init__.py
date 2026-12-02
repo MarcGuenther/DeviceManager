@@ -24,6 +24,7 @@ from .const import (
     PANEL_URL_PATH,
     STATIC_URL,
 )
+from .ha_sync import HaSync
 from .store import DeviceManagerStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,7 +61,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = DeviceManagerStore(hass)
     await store.async_load()
 
-    hass.data[DOMAIN] = {"version": version, "store": store}
+    # Abgleich mit HA (Personen-Labels, Unterbereiche), siehe ha_sync.py
+    sync = HaSync(hass, store)
+    for unsub in sync.async_start():
+        entry.async_on_unload(unsub)
+
+    hass.data[DOMAIN] = {"version": version, "store": store, "sync": sync}
 
     await panel_custom.async_register_panel(
         hass,

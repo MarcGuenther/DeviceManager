@@ -36,6 +36,10 @@ DEFAULT_ICON = "mdi:devices"
 # anbieten kann. Je Ansicht: True (ja), False (nein), None (wie übergeordnete
 # Kategorie; bei Hauptkategorien = nein).
 OFFER_VIEWS = ("areas", "labels", "persons")
+
+# Unterbereiche heißen in HA „<Hauptbereich><Trenner><Kurzname>“,
+# z. B. „Schlafzimmer · Bett links“ (Punkt auf halber Höhe).
+SUB_AREA_SEPARATOR = " · "
 MAX_NAME_LENGTH = 50
 
 # Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).

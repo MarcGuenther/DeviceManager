@@ -1,8 +1,11 @@
 /**
- * Device Manager Panel (Stufe 2a: Kategorien-Seitenleiste mit Unterkategorien)
+ * Device Manager Panel
+ *
+ * Links eine Seitenleiste mit allen Geräten, gruppiert nach Kategorien,
+ * Bereichen, Labels oder Personen; rechts die Geräteseite von Home Assistant.
  *
  * Kategorien bilden einen Baum (Feld parent_id). Unterkategorien entstehen über
- * den Ordner-Plus-Knopf einer Kategorie, über „Übergeordnete Kategorie“ im
+ * den Plus-Knopf einer Kategorie, über „Übergeordnete Kategorie“ im
  * Bearbeiten-Dialog oder per Drag & Drop auf die Mitte eines Kategorie-Kopfes.
  *
  * Eine "Webkomponente": Home Assistant erzeugt dieses Element, sobald du in
@@ -14,9 +17,11 @@
  * Aufbau:
  *   _renderShell()   einmalig: Styles, Kopfzeile, linke Leiste, rechter Bereich
  *   _renderTree()    linke Leiste: Gruppen mit Geräten (bei jeder Änderung neu).
- *                    Gruppiert wird nach Kategorien, Bereichen oder Labels (VIEWS).
- *   _renderMain()    rechter Bereich (vorerst Platzhalter)
- *   _renderDialog()  Dialoge (Kategorie anlegen/bearbeiten/löschen, Verschieben)
+ *                    Gruppiert wird nach Kategorien, Bereichen, Labels oder
+ *                    Personen (VIEWS).
+ *   _renderMain()    rechter Bereich: eingebettete Geräteseite von HA
+ *   _renderDialog()  alle Dialoge (Kategorie, Bereich, Unterbereich, Label,
+ *                    Person, Löschen, Verschieben, Geräte hinzufügen)
  *
  * Änderungen werden sofort lokal angezeigt ("optimistisch") und dann ans Backend
  * geschickt. Schlägt das fehl, wird neu geladen. Nach jeder Änderung feuert das
@@ -30,16 +35,22 @@ const DEFAULT_ICON = "mdi:folder";
 const EVENT_UPDATED = "device_manager_updated";
 
 /**
- * Die Seitenleiste kann Geräte auf drei Arten gruppieren (Umschalter oben links):
+ * Die Seitenleiste kann Geräte auf vier Arten gruppieren (Umschalter oben links):
  *   categories  eigene Kategorien des Device Managers (Baum, voll bearbeitbar)
- *   areas       Bereiche von Home Assistant  (vorerst nur Anzeige)
- *   labels      Labels von Home Assistant    (vorerst nur Anzeige; ein Gerät kann
- *               mehrere Labels haben und erscheint dann mehrfach)
+ *   areas       Bereiche von Home Assistant. Bereiche anlegen/ändern/löschen,
+ *               Unterbereiche („Schlafzimmer · Bett links“, eine Ebene) und
+ *               Geräte zuordnen schreiben in HA.
+ *   labels      Labels von Home Assistant. Anlegen, ändern, löschen und
+ *               zuordnen schreiben in HA. Ein Gerät kann mehrere Labels haben
+ *               und erscheint dann mehrfach.
  *   persons     Personen von Home Assistant; die Zuordnung (eine Person je
- *               Gerät) speichert der Device Manager selbst
- * `editable: false` heißt: Anlegen, Bearbeiten, Löschen und Zuordnen sind als
- * Knöpfe/Gesten schon vorhanden, zeigen aber nur einen Hinweis. Später sollen
- * dort die Standard-Dialoge von HA zum Anlegen von Bereichen/Labels erscheinen.
+ *               Gerät) speichert der Device Manager selbst und spiegelt sie
+ *               als Label in HA (diese Labels fehlen in der Label-Ansicht)
+ *               Personen selbst anlegen/löschen geht nicht (gehören zu HA),
+ *               bearbeiten lässt sich nur ihre Farbe.
+ * `editable: true` gibt es nur bei Kategorien: Die Gruppenköpfe lassen sich
+ * ziehen (umsortieren/umhängen) und haben den Knopf „Unterkategorie anlegen“.
+ * Bei den übrigen Ansichten hat der Kopf stattdessen „Geräte hinzufügen …“.
  */
 const VIEWS = {
   categories: {
@@ -77,6 +88,18 @@ const VIEWS = {
     editable: false,
   },
 };
+// Farbpalette für Labels – dieselben Farbnamen wie in HA (CSS-Variable --<name>-color)
+const LABEL_COLORS = [
+  "red", "pink", "purple", "deep-purple", "indigo", "blue", "light-blue", "cyan",
+  "teal", "green", "light-green", "lime", "yellow", "amber", "orange", "deep-orange",
+  "brown", "light-grey", "grey", "dark-grey", "blue-grey", "black", "white",
+];
+
+// Etagen in der Bereichs-Ansicht: eigene Knoten-IDs, damit sie nicht mit
+// Bereichs-IDs kollidieren. FLOOR_NONE = „Ohne Etage“.
+const FLOOR_NONE = "floor:none";
+const floorNodeId = (floorId) => (floorId ? `floor:${floorId}` : FLOOR_NONE);
+
 // Ansichten, für die eine Kategorie Geräte anbieten kann (wie OFFER_VIEWS in const.py)
 const OFFER_VIEWS = ["areas", "labels", "persons"];
 
@@ -95,7 +118,9 @@ class DeviceManagerPanel extends HTMLElement {
     this._narrow = false;
     this._data = null; // Antwort von device_manager/data
     this._error = null;
-    this._selected = null; // ID des markierten Geräts
+    this._selected = null; // ID des Geräts, dessen Seite rechts angezeigt wird
+    this._multi = new Set(); // Mehrfachauswahl (Strg-/Shift-Klick)
+    this._anchor = null; // Ausgangspunkt für Shift-Klick
     this._drag = null; // { kind: "device" | "category", id }
     this._dialog = null; // aktuell offener Dialog
     this._subscribed = false;
@@ -122,6 +147,8 @@ class DeviceManagerPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    // Eingebettete Geräteseite braucht jeden neuen Zustand (live Werte)
+    if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
     if (first) {
       this._renderShell();
       this._load();
@@ -133,6 +160,7 @@ class DeviceManagerPanel extends HTMLElement {
   set narrow(narrow) {
     this._narrow = narrow;
     if (this._menu) this._menu.narrow = narrow;
+    if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.narrow = narrow;
   }
 
   set panel(_panel) {}
@@ -174,6 +202,7 @@ class DeviceManagerPanel extends HTMLElement {
         conn.subscribeEvents(onChange, "device_registry_updated"),
         conn.subscribeEvents(onChange, "area_registry_updated"),
         conn.subscribeEvents(onChange, "label_registry_updated"),
+        conn.subscribeEvents(onChange, "floor_registry_updated"),
       ]);
       if (!this._subscribed) {
         // Panel wurde inzwischen wieder ausgehängt
@@ -245,9 +274,46 @@ class DeviceManagerPanel extends HTMLElement {
     if (!this._data) return [];
     if (this._view === "categories") return this._data.categories;
     const collapsed = this._localCollapsed[this._view];
-    return (this._data[this._view] || [])
-      .map((g) => ({ ...g, parent_id: null, collapsed: collapsed.has(g.id) }))
+    const floors = this._view === "areas" ? this._data.floors || [] : [];
+    const useFloors = floors.length > 0; // ohne Etagen in HA keine Etagen-Ebene
+
+    const nodes = (this._data[this._view] || [])
+      // Unterbereiche hängen unter ihrem Hauptbereich und zeigen den Kurznamen
+      // („Bett links“); in HA heißen sie „Schlafzimmer · Bett links“.
+      // Hauptbereiche hängen (wenn es Etagen gibt) unter ihrer Etage.
+      .map((g) => ({
+        ...g,
+        kind: this._view === "areas" ? "area" : this._view,
+        name: g.short_name || g.name,
+        parent_id: g.parent_id ?? (useFloors ? floorNodeId(g.floor_id) : null),
+        collapsed: collapsed.has(g.id),
+      }))
       .sort((a, b) => COLLATOR.compare(a.name, b.name));
+
+    if (!useFloors) return nodes;
+    // Etagen als oberste Ebene, in HA-Reihenfolge; „Ohne Etage“ immer zuletzt
+    const floorNodes = floors.map((f, i) => ({
+      id: floorNodeId(f.id),
+      floor_id: f.id,
+      kind: "floor",
+      name: f.name,
+      icon: f.icon || "mdi:home-floor-1",
+      parent_id: null,
+      order: i,
+      collapsed: collapsed.has(floorNodeId(f.id)),
+    }));
+    floorNodes.push({
+      id: FLOOR_NONE,
+      floor_id: null,
+      kind: "floor",
+      name: "Ohne Etage",
+      icon: "mdi:home-off-outline",
+      parent_id: null,
+      order: floors.length,
+      last: true,
+      collapsed: collapsed.has(FLOOR_NONE),
+    });
+    return [...floorNodes, ...nodes];
   }
 
   /** IDs der Gruppen, in denen ein Gerät in der aktuellen Ansicht steht ([] = keine). */
@@ -316,8 +382,8 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Platzhalter für Funktionen, die in Bereichs-/Label-Ansicht noch nicht
-   * umgesetzt sind. Die Aktion wird ignoriert, es erscheint nur ein Hinweis.
+   * Hinweis für Aktionen, die es (noch) nicht gibt – derzeit nur Personen
+   * anlegen/löschen. Die Aktion wird ignoriert.
    */
   _notSupported(what) {
     this._toast(`Noch nicht unterstützt: ${what}`);
@@ -327,9 +393,13 @@ class DeviceManagerPanel extends HTMLElement {
   _createGroup() {
     if (this._view === "categories") {
       this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null, offer: {} });
+    } else if (this._view === "areas") {
+      this._openDialog({ type: "area", mode: "create", name: "", icon: "", floorId: "" });
+    } else if (this._view === "labels") {
+      this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "" });
     } else {
-      // Später: Standard-Dialog von HA zum Anlegen eines Bereichs bzw. Labels
-      this._notSupported(`${VIEWS[this._view].one} anlegen`);
+      // Person wird in HA angelegt (wie unter Einstellungen → Personen)
+      this._openDialog({ type: "person", mode: "create", name: "", color: "" });
     }
   }
 
@@ -429,68 +499,175 @@ class DeviceManagerPanel extends HTMLElement {
 
   /** Mehrere Geräte einer Person zuordnen (ein Aufruf, einmal speichern). */
   _assignPersonMany(deviceIds, personId) {
-    const ids = deviceIds.filter((id) => {
-      const dev = this._device(id);
-      return dev && (dev.person_id ?? null) !== personId;
-    });
-    if (!ids.length) return;
-    ids.forEach((id) => (this._device(id).person_id = personId));
-    this._renderTree();
-    this._call({ type: "device_manager/device/assign_person", device_ids: ids, person_id: personId });
+    this._reassign("person_id", deviceIds, personId);
   }
 
   /** Gerät verschieben. categoryId = null bedeutet „Nicht zugeordnet“. */
   _assign(deviceId, categoryId) {
-    const dev = this._device(deviceId);
-    if (!dev || (dev.category_id ?? null) === categoryId) return;
-    dev.category_id = categoryId;
-    this._renderTree();
-    this._call({
-      type: "device_manager/device/assign",
-      device_id: deviceId,
-      category_id: categoryId,
-    });
+    this._reassign("category_id", [deviceId], categoryId);
+  }
+
+  _assignMany(deviceIds, categoryId) {
+    this._reassign("category_id", deviceIds, categoryId);
   }
 
   /**
-   * Bereich eines Geräts setzen (areaId null = „Ohne Bereich“).
-   * Alle Wege (Drag & Drop, „Verschieben nach …“) laufen hier zusammen.
-   * Vorerst nur ein Hinweis – später: config/device_registry/update mit area_id.
+   * Gemeinsamer Weg für Zuordnungen mit genau einem Wert je Gerät:
+   * field = "category_id" | "area_id" | "person_id", value null = keine.
+   * Zeigt sofort an, speichert, und bietet „Rückgängig“ (stellt je Gerät
+   * den vorherigen Wert wieder her).
+   */
+  _reassign(field, deviceIds, value, undoable = true) {
+    const prev = new Map(); // Gerät → vorheriger Wert
+    for (const id of deviceIds) {
+      const dev = this._device(id);
+      if (dev && (dev[field] ?? null) !== value) prev.set(id, dev[field] ?? null);
+    }
+    if (!prev.size) return;
+    const ids = [...prev.keys()];
+    ids.forEach((id) => (this._device(id)[field] = value));
+    this._renderTree();
+
+    if (field === "category_id") {
+      this._call({ type: "device_manager/device/assign", device_ids: ids, category_id: value });
+    } else if (field === "area_id") {
+      this._call({ type: "device_manager/device/set_area", device_ids: ids, area_id: value });
+    } else {
+      this._call({ type: "device_manager/device/assign_person", device_ids: ids, person_id: value });
+    }
+
+    if (!undoable) return;
+    const who = ids.length === 1 ? `„${this._device(ids[0]).name}“` : `${ids.length} Geräte`;
+    this._toast(`${who} nach „${this._targetName(field, value)}“ verschoben`, {
+      label: "Rückgängig",
+      run: () => {
+        const byPrev = new Map();
+        for (const [id, v] of prev) {
+          if (!byPrev.has(v)) byPrev.set(v, []);
+          byPrev.get(v).push(id);
+        }
+        for (const [v, group] of byPrev) this._reassign(field, group, v, false);
+      },
+    });
+  }
+
+  /** Anzeigename eines Zuordnungsziels für Meldungen. */
+  _targetName(field, value) {
+    if (field === "category_id") return value ? (this._cat(value) || {}).name || "?" : UNASSIGNED_NAME;
+    if (field === "area_id") return value ? (this._area(value) || {}).name || "?" : VIEWS.areas.noneName;
+    const p = value && (this._data.persons || []).find((x) => x.id === value);
+    return value ? (p ? p.name : "?") : VIEWS.persons.noneName;
+  }
+
+  /**
+   * Bereich eines Geräts setzen (areaId null = „Ohne Bereich“). Wird in HA
+   * gespeichert. Alle Wege (Drag & Drop, „Verschieben nach …“, Plus-Fenster)
+   * laufen hier zusammen.
    */
   _setArea(deviceId, areaId) {
-    const dev = this._device(deviceId);
-    if (!dev || (dev.area_id ?? null) === areaId) return;
-    const target = areaId ? `Bereich „${this._areaName(areaId)}“` : "„Ohne Bereich“";
-    this._notSupported(`„${dev.name}“ nach ${target} verschieben`);
+    this._setAreaMany([deviceId], areaId);
+  }
+
+  _setAreaMany(deviceIds, areaId) {
+    this._reassign("area_id", deviceIds, areaId);
+  }
+
+  /**
+   * Alle Bereiche als Liste in Baum-Reihenfolge: Hauptbereich (alphabetisch),
+   * direkt danach seine Unterbereiche (Kurzname, depth 1).
+   */
+  _areaTree() {
+    const areas = this._data ? this._data.areas || [] : [];
+    const floors = this._data ? this._data.floors || [] : [];
+    const byName = (a, b) => COLLATOR.compare(a.short_name || a.name, b.short_name || b.name);
+    const out = [];
+    const addMains = (mains, depth) => {
+      for (const main of mains.sort(byName)) {
+        out.push({ ...main, depth });
+        for (const sub of areas.filter((a) => a.parent_id === main.id).sort(byName)) {
+          out.push({ ...sub, name: sub.short_name || sub.name, depth: depth + 1 });
+        }
+      }
+    };
+    const mains = areas.filter((a) => !a.parent_id);
+    if (!floors.length) {
+      addMains(mains, 0);
+      return out;
+    }
+    // Wie in der Seitenleiste: Etage (nur Überschrift) → Bereich → Unterbereich
+    const known = new Set(floors.map((f) => f.id));
+    const groups = [
+      ...floors.map((f) => ({ name: f.name, icon: f.icon || "mdi:home-floor-1", items: mains.filter((a) => a.floor_id === f.id) })),
+      { name: "Ohne Etage", icon: "mdi:home-off-outline", items: mains.filter((a) => !known.has(a.floor_id)) },
+    ];
+    for (const g of groups) {
+      if (!g.items.length) continue;
+      out.push({ id: null, heading: true, name: g.name, icon: g.icon, depth: 0 });
+      addMains(g.items, 1);
+    }
+    return out;
+  }
+
+  /** Bereich (Rohdaten vom Backend) nach ID. */
+  _area(id) {
+    return this._data ? (this._data.areas || []).find((a) => a.id === id) : undefined;
   }
 
   /**
    * Labels eines Geräts ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
-   * Alle Wege (Drag & Drop, Entfernen-Symbol, Dialog) laufen hier zusammen.
-   * Vorerst nur ein Hinweis – später: config/device_registry/update mit labels,
-   * danach Meldung mit „Rückgängig“.
+   * Alle Wege (Drag & Drop, Minus-Symbol, Dialog, Plus-Fenster) laufen hier
+   * zusammen. Wird in HA gespeichert; die Meldung bietet „Rückgängig“.
    */
   _applyLabels(deviceId, add, remove) {
-    const dev = this._device(deviceId);
-    if (!dev) return;
-    const has = new Set(dev.labels || []);
-    add = add.filter((id) => id && id !== UNASSIGNED && !has.has(id));
-    remove = remove.filter((id) => id && id !== UNASSIGNED && has.has(id));
-    if (!add.length && !remove.length) return;
+    this._applyLabelsMany([deviceId], add, remove);
+  }
 
-    const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
-    let what;
-    if (add.length && remove.length) {
-      what =
-        add.length === 1 && remove.length === 1
-          ? `„${dev.name}“ von Label ${names(remove)} nach ${names(add)} verschieben`
-          : `Labels von „${dev.name}“ ändern (hinzufügen: ${names(add)}; entfernen: ${names(remove)})`;
-    } else if (add.length) {
-      what = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu „${dev.name}“ hinzufügen`;
-    } else {
-      what = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von „${dev.name}“ entfernen`;
+  _applyLabelsMany(deviceIds, add, remove, undoable = true) {
+    // Je Gerät festhalten, was sich wirklich ändert (für Rückgängig)
+    const changes = [];
+    for (const id of deviceIds) {
+      const dev = this._device(id);
+      if (!dev) continue;
+      const has = new Set(dev.labels || []);
+      const a = add.filter((l) => l && l !== UNASSIGNED && !has.has(l));
+      const r = remove.filter((l) => l && l !== UNASSIGNED && has.has(l));
+      if (a.length || r.length) changes.push({ dev, add: a, remove: r });
     }
-    this._notSupported(what);
+    if (!changes.length) return;
+
+    // Sofort anzeigen, dann speichern
+    for (const c of changes) {
+      c.dev.labels = [...new Set([...(c.dev.labels || []).filter((l) => !c.remove.includes(l)), ...c.add])];
+    }
+    this._renderTree();
+    this._call({
+      type: "device_manager/device/set_labels",
+      device_ids: changes.map((c) => c.dev.id),
+      add,
+      remove,
+    });
+
+    if (!undoable) return;
+    const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
+    const who = changes.length === 1 ? `„${changes[0].dev.name}“` : `${changes.length} Geräte`;
+    let text;
+    if (add.length && remove.length) {
+      text =
+        add.length === 1 && remove.length === 1
+          ? `${who} von Label ${names(remove)} nach ${names(add)} verschoben`
+          : `Labels von ${who} geändert`;
+    } else if (add.length) {
+      text = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu ${who} hinzugefügt`;
+    } else {
+      text = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von ${who} entfernt`;
+    }
+    this._toast(text, {
+      label: "Rückgängig",
+      run: () => {
+        // Genau das Gegenteil je Gerät (ohne neue Rückgängig-Meldung)
+        for (const c of changes) this._applyLabelsMany([c.dev.id], c.remove, c.add, false);
+      },
+    });
   }
 
   /**
@@ -609,7 +786,10 @@ class DeviceManagerPanel extends HTMLElement {
       }
     });
     root.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") this._showViewMenu(false);
+      if (ev.key === "Escape") {
+        this._showViewMenu(false);
+        if (!this._dialog) this._clearMulti();
+      }
     });
 
     this._renderHead();
@@ -654,9 +834,11 @@ class DeviceManagerPanel extends HTMLElement {
     // Leere Gruppen (keine Geräte im ganzen Zweig) ans Ende ihrer Ebene,
     // untereinander alphabetisch. Die übrigen behalten ihre Reihenfolge
     // (Kategorien: selbst festgelegt, sonst alphabetisch).
+    // „Ohne Etage“ (last) steht immer ganz am Ende.
     const emptyLast = (parts) => [
-      ...parts.filter((p) => p.total > 0),
-      ...parts.filter((p) => p.total === 0).sort((a, b) => COLLATOR.compare(a.name, b.name)),
+      ...parts.filter((p) => p.total > 0 && !p.last),
+      ...parts.filter((p) => p.total === 0 && !p.last).sort((a, b) => COLLATOR.compare(a.name, b.name)),
+      ...parts.filter((p) => p.last),
     ];
 
     const branch = (node, depth) => {
@@ -665,6 +847,7 @@ class DeviceManagerPanel extends HTMLElement {
       const total = devices.length + parts.reduce((sum, p) => sum + p.total, 0);
       const html = this._sectionHtml({
         id: node.id,
+        kind: node.kind,
         name: node.name,
         icon: node.icon || view.defaultIcon,
         picture: node.picture,
@@ -676,7 +859,7 @@ class DeviceManagerPanel extends HTMLElement {
         childrenHtml: parts.map((p) => p.html).join(""),
         hasChildren: parts.length > 0,
       });
-      return { html, total, name: node.name };
+      return { html, total, name: node.name, last: !!node.last };
     };
 
     const html = emptyLast(this._children(null, nodes).map((n) => branch(n, 0)))
@@ -690,7 +873,16 @@ class DeviceManagerPanel extends HTMLElement {
       nodes.length || this._view === "categories"
         ? ""
         : `<p class="hint pad">In Home Assistant sind noch keine ${view.title} angelegt.</p>`;
+    // Hinweis auf die Mehrfachauswahl (unbekannte IDs vorher entfernen)
+    for (const id of [...this._multi]) if (!this._device(id)) this._multi.delete(id);
+    const multiBar = this._multi.size
+      ? `<div class="multi-bar">
+           <span>${this._multi.size === 1 ? "1 Gerät" : `${this._multi.size} Geräte`} markiert – zum Verschieben ziehen</span>
+           <button class="text-btn" data-action="multi-clear">Aufheben</button>
+         </div>`
+      : "";
     this._tree.innerHTML =
+      multiBar +
       empty +
       html +
       this._sectionHtml({
@@ -735,11 +927,6 @@ class DeviceManagerPanel extends HTMLElement {
     return l ? l.name : id;
   }
 
-  _areaName(id) {
-    const a = this._data && (this._data.areas || []).find((x) => x.id === id);
-    return a ? a.name : id;
-  }
-
   /**
    * Plus im Kopf eines Bereichs/Labels/einer Person: „Geräte hinzufügen …“.
    * Bietet keine Kategorie Geräte für diese Ansicht an, ist es ausgegraut und
@@ -768,10 +955,17 @@ class DeviceManagerPanel extends HTMLElement {
       : `<ha-icon class="${cls}" icon="${e(icon)}"></ha-icon>`;
   }
 
-  _sectionHtml({ id, name, icon, picture, color, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
+  _sectionHtml({ id, kind, name, icon, picture, color, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
     const editable = VIEWS[this._view].editable;
+    // Etagen (Bereichs-Ansicht) sind reine Überschriften: keine Knöpfe; ihre
+    // Bereiche lassen sich aber auf sie ziehen
+    if (kind === "floor") fixed = true;
+    const areaEntry = kind === "area" ? this._area(id) : null;
+    const isMainArea = !!areaEntry && !areaEntry.parent_id;
+    const draggable = !fixed && (editable || kind === "area");
     // Labels erscheinen wie in HA als Pille in ihrer Farbe („Ohne Label“ nicht)
-    const pill = this._view === "labels" && !fixed;
+    // Personen ebenso, denn sie erscheinen in HA als Label in ihrer Farbe
+    const pill = (this._view === "labels" || this._view === "persons") && !fixed;
     const e = (v) => this._escape(v);
     devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
 
@@ -779,7 +973,7 @@ class DeviceManagerPanel extends HTMLElement {
       ? devices
           .map(
             (d) => `
-        <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}"
+        <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
             draggable="true" data-device="${e(d.id)}" ${d.disabled ? 'title="Deaktiviert"' : ""}>
           <span class="dev-name">${e(d.name)}</span>
           ${this._deviceToolsHtml(d, id)}
@@ -797,14 +991,23 @@ class DeviceManagerPanel extends HTMLElement {
               ? `<button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
                    <ha-icon icon="mdi:plus"></ha-icon>
                  </button>`
-              : this._addDevicesBtnHtml(id)
+              : this._addDevicesBtnHtml(id) +
+                (isMainArea // nur eine Ebene Unterbereiche
+                  ? `<button class="icon-btn" data-action="area-add-sub" data-id="${e(id)}" title="Unterbereich anlegen" aria-label="Unterbereich anlegen">
+                       <ha-icon icon="mdi:subdirectory-arrow-right"></ha-icon>
+                     </button>`
+                  : "")
           }
           <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
             <ha-icon icon="mdi:pencil"></ha-icon>
           </button>
-          <button class="icon-btn" data-action="cat-delete" data-id="${e(id)}" title="Löschen" aria-label="Löschen">
-            <ha-icon icon="mdi:delete"></ha-icon>
-          </button>
+          ${
+            this._view === "persons" // Personen löscht man in HA (Einstellungen → Personen)
+              ? ""
+              : `<button class="icon-btn" data-action="cat-delete" data-id="${e(id)}" title="Löschen" aria-label="Löschen">
+                   <ha-icon icon="mdi:delete"></ha-icon>
+                 </button>`
+          }
         </span>`;
 
     // Zahl im Kopf: Geräte im ganzen Zweig. Weicht sie von den direkt
@@ -814,14 +1017,23 @@ class DeviceManagerPanel extends HTMLElement {
 
     // Unterkategorien stehen über den Geräten (wie Ordner vor Dateien).
     // Die Geräteliste entfällt, wenn sie leer ist und es Unterkategorien gibt.
+    // Etagen enthalten nur Bereiche, nie direkt Geräte
+    const deviceList =
+      kind === "floor"
+        ? hasChildren
+          ? ""
+          : `<ul class="devices"><li class="empty">Keine Bereiche – Bereiche hierher ziehen</li></ul>`
+        : devices.length || !hasChildren
+          ? `<ul class="devices">${items}</ul>`
+          : "";
     const body = collapsed
       ? ""
-      : `${hasChildren ? `<div class="children">${childrenHtml}</div>` : ""}
-         ${devices.length || !hasChildren ? `<ul class="devices">${items}</ul>` : ""}`;
+      : `${hasChildren ? `<div class="children">${childrenHtml}</div>` : ""}${deviceList}`;
 
     return `
-      <section class="cat${fixed ? " fixed" : ""}" data-cat="${e(id)}" style="--depth:${depth}">
-        <div class="cat-head" data-action="cat-toggle" data-id="${e(id)}" ${fixed || !editable ? "" : 'draggable="true"'}>
+      <section class="cat${kind === "floor" ? " floor" : fixed ? " fixed" : ""}" data-cat="${e(id)}"
+               data-kind="${e(kind || "")}" style="--depth:${depth}">
+        <div class="cat-head${kind === "floor" ? " floor" : ""}" data-action="cat-toggle" data-id="${e(id)}" ${draggable ? 'draggable="true"' : ""}>
           <ha-icon class="chev" icon="mdi:chevron-${collapsed ? "right" : "down"}"></ha-icon>
           <span class="cat-main">
             <span class="${pill ? "pill" : "plain"}"${pill ? ` style="${e(this._pillStyle(color))}"` : ""}>
@@ -838,18 +1050,124 @@ class DeviceManagerPanel extends HTMLElement {
       </section>`;
   }
 
+  /**
+   * Rechter Bereich: die Geräteseite von Home Assistant für das markierte Gerät.
+   *
+   * Eingebettet wird <ha-config-devices> – derselbe Baustein, der in HA unter
+   * Einstellungen → Geräte die Seiten anzeigt. Er bekommt eine „Route“, als
+   * stünde /config/devices/device/<id> in der Adresszeile, und zeigt dann die
+   * Geräteseite samt Entitäten, Automationen usw. Das Element bleibt erhalten,
+   * beim Gerätewechsel ändert sich nur die Route (kein Flackern bei Updates).
+   *
+   * Klappt das Laden nicht (interne HA-Wege können sich ändern), wird die
+   * Seite ersatzweise per iframe angezeigt (dann mit HA-Seitenleiste).
+   */
   _renderMain() {
     if (!this._main) return;
     const dev = this._selected ? this._device(this._selected) : null;
-    this._main.innerHTML = dev
-      ? `<div class="card">
-           <h2>${this._escape(dev.name)}</h2>
-           <p class="hint">Die Detailansicht für Geräte folgt in einem späteren Schritt.</p>
-         </div>`
-      : `<div class="placeholder">
-           <ha-icon icon="mdi:gesture-tap"></ha-icon>
-           <p>Wähle links ein Gerät aus.</p>
-         </div>`;
+    if (!dev) {
+      this._deviceEl = null;
+      this._main.classList.remove("device-mode");
+      this._main.innerHTML = `
+        <div class="placeholder">
+          <ha-icon icon="mdi:gesture-tap"></ha-icon>
+          <p>Wähle links ein Gerät aus.</p>
+        </div>`;
+      return;
+    }
+    this._main.classList.add("device-mode");
+    if (this._deviceEl && this._main.contains(this._deviceEl)) {
+      this._showDevice(dev.id);
+      return;
+    }
+    if (this._deviceLoadingShown) return; // lädt schon
+    this._deviceLoadingShown = true;
+    this._main.innerHTML = `<p class="hint pad loading">Geräteseite wird geladen …</p>`;
+    this._loadDevicePage().then((ok) => {
+      this._deviceLoadingShown = false;
+      const current = this._selected ? this._device(this._selected) : null;
+      if (!current) return; // inzwischen abgewählt
+      let el;
+      if (ok) {
+        el = document.createElement("ha-config-devices");
+        el.hass = this._hass;
+        el.narrow = this._narrow;
+        el.isWide = window.matchMedia("(min-width: 1040px)").matches;
+        el.showAdvanced = !!(this._hass.userData && this._hass.userData.showAdvanced);
+      } else {
+        el = document.createElement("iframe");
+        el.className = "device-frame";
+        el.title = "Geräteseite";
+      }
+      this._deviceEl = el;
+      this._main.innerHTML = "";
+      this._main.appendChild(el);
+      this._showDevice(current.id);
+    });
+  }
+
+  /** Eingebettete Geräteseite auf ein anderes Gerät umschalten. */
+  _showDevice(deviceId) {
+    const el = this._deviceEl;
+    if (!el) return;
+    if (el.localName === "iframe") {
+      const src = `/config/devices/device/${encodeURIComponent(deviceId)}`;
+      if (el.getAttribute("src") !== src) el.setAttribute("src", src);
+      return;
+    }
+    const path = `/device/${deviceId}`;
+    if (!el.route || el.route.path !== path) el.route = { prefix: "/config/devices", path };
+    this._hookBackArrow();
+  }
+
+  /**
+   * Zurück-Pfeil der eingebetteten Geräteseite umbiegen: Er soll die
+   * Geräteseite schließen statt zur Geräteliste von HA zu springen.
+   * Der Pfeil sitzt in <hass-subpage> (tief in Shadow-DOMs); dieses Element
+   * ruft backCallback auf, wenn gesetzt. Die Seite baut sich nach dem Laden
+   * erst auf, deshalb einige Sekunden lang wiederholt suchen.
+   */
+  _hookBackArrow() {
+    clearInterval(this._backHookTimer);
+    let tries = 0;
+    this._backHookTimer = setInterval(() => {
+      tries += 1;
+      const el = this._deviceEl;
+      if (!el || el.localName === "iframe" || tries > 40) {
+        clearInterval(this._backHookTimer);
+        return;
+      }
+      for (const sub of this._findDeep(el, "hass-subpage", 5)) {
+        if (!sub._dmHooked) {
+          sub.backCallback = () => this._closeDevicePage();
+          sub._dmHooked = true;
+        }
+      }
+    }, 250);
+  }
+
+  /** Elemente mit Tag `tag` unterhalb von `root` suchen, auch in Shadow-DOMs. */
+  _findDeep(root, tag, depth) {
+    const found = [];
+    const walk = (node, d) => {
+      if (!node || d < 0) return;
+      const scopes = [node, node.shadowRoot].filter(Boolean);
+      for (const scope of scopes) {
+        for (const child of scope.children || []) {
+          if (child.localName === tag) found.push(child);
+          walk(child, d - 1);
+        }
+      }
+    };
+    walk(root, depth);
+    return found;
+  }
+
+  /** Geräteseite schließen (Zurück-Pfeil): Auswahl aufheben. */
+  _closeDevicePage() {
+    this._selected = null;
+    this._renderTree();
+    this._renderMain();
   }
 
   // ------------------------------------------------------------ Klicks in der Leiste
@@ -878,16 +1196,46 @@ class DeviceManagerPanel extends HTMLElement {
         case "collapse-all":
           this._setAllCollapsed(true);
           return;
+        case "multi-clear":
+          this._clearMulti();
+          return;
       }
-      // Bereiche/Labels: Bearbeiten, Löschen und Zuordnen sind vorbereitet,
-      // aber noch nicht umgesetzt (später: Standard-Dialoge von HA)
+      // Bereiche, Labels, Personen: eigene Dialoge je Art. Nur Personen
+      // anlegen/löschen ist nicht möglich (die gehören zu HA).
       if (!VIEWS[this._view].editable) {
+        const sub = this._view === "areas" ? this._area(id) : null;
         switch (action) {
+          case "area-add-sub":
+            this._openDialog({ type: "subarea", mode: "create", parentId: id, name: "", icon: "" });
+            return;
           case "cat-edit":
-            this._notSupported(`${one} bearbeiten`);
+            if (sub && sub.parent_id) {
+              this._openDialog({ type: "subarea", mode: "edit", id, parentId: sub.parent_id, name: sub.short_name, icon: sub.icon || "" });
+            } else if (sub) {
+              this._openDialog({ type: "area", mode: "edit", id, name: sub.name, icon: sub.icon || "", floorId: sub.floor_id || "" });
+            } else if (this._view === "labels" && this._label(id)) {
+              const l = this._label(id);
+              this._openDialog({
+                type: "label",
+                mode: "edit",
+                id,
+                name: l.name,
+                icon: l.icon || "",
+                color: l.color || "",
+                description: l.description || "",
+              });
+            } else if (this._view === "persons") {
+              const p = (this._data.persons || []).find((x) => x.id === id);
+              if (p) this._openDialog({ type: "person", id, color: p.color || "" });
+            } else {
+              this._notSupported(`${one} bearbeiten`);
+            }
             return;
           case "cat-delete":
-            this._notSupported(`${one} löschen`);
+            if (sub && sub.parent_id) this._openDialog({ type: "subarea-delete", id });
+            else if (sub) this._openDialog({ type: "area-delete", id, deleteSubs: true });
+            else if (this._view === "labels" && this._label(id)) this._openDialog({ type: "label-delete", id });
+            else this._notSupported(`${one} löschen`);
             return;
           case "group-add-devices":
             if (actionEl.getAttribute("aria-disabled") === "true") return; // Grund steht im Tooltip
@@ -937,11 +1285,47 @@ class DeviceManagerPanel extends HTMLElement {
       }
     }
     const devEl = ev.target.closest("[data-device]");
-    if (devEl) {
-      this._selected = devEl.dataset.device;
+    if (devEl) this._onDeviceClick(devEl.dataset.device, ev);
+  }
+
+  /**
+   * Klick auf ein Gerät:
+   *   normal       → nur dieses Gerät, rechts seine Seite
+   *   Strg/Cmd     → zur Mehrfachauswahl hinzufügen bzw. daraus entfernen
+   *   Shift        → alle Geräte zwischen dem zuletzt geklickten und diesem
+   * Markierte Geräte zieht man gemeinsam (siehe _onDragStart).
+   */
+  _onDeviceClick(id, ev) {
+    if (ev.ctrlKey || ev.metaKey) {
+      if (!this._multi.size && this._selected) this._multi.add(this._selected);
+      if (this._multi.has(id)) this._multi.delete(id);
+      else this._multi.add(id);
+      this._anchor = id;
       this._renderTree();
-      this._renderMain();
+      return;
     }
+    if (ev.shiftKey && (this._anchor || this._selected)) {
+      // Reihenfolge wie angezeigt (jedes Gerät nur einmal, auch bei Labels)
+      const order = [...new Set([...this._tree.querySelectorAll("[data-device]")].map((n) => n.dataset.device))];
+      const a = order.indexOf(this._anchor || this._selected);
+      const b = order.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        this._multi = new Set(order.slice(Math.min(a, b), Math.max(a, b) + 1));
+        this._renderTree();
+        return;
+      }
+    }
+    this._multi.clear();
+    this._anchor = id;
+    this._selected = id;
+    this._renderTree();
+    this._renderMain();
+  }
+
+  _clearMulti() {
+    if (!this._multi.size) return;
+    this._multi.clear();
+    this._renderTree();
   }
 
   // ------------------------------------------------------------ Drag & Drop
@@ -955,10 +1339,16 @@ class DeviceManagerPanel extends HTMLElement {
     const source = dev || head;
     if (!source) return;
     // from: Gruppe, aus der das Gerät gezogen wird (bei Labels entscheidend,
-    // weil dasselbe Gerät unter mehreren Labels steht)
-    this._drag = dev
-      ? { kind: "device", id: dev.dataset.device, from: dev.closest("section.cat").dataset.cat }
-      : { kind: "category", id: head.dataset.id };
+    // weil dasselbe Gerät unter mehreren Labels steht).
+    // ids: Ist das Gerät Teil der Mehrfachauswahl, werden alle markierten gezogen.
+    if (dev) {
+      const id = dev.dataset.device;
+      const ids = this._multi.has(id) && this._multi.size > 1 ? [...this._multi] : [id];
+      this._drag = { kind: "device", id, ids, from: dev.closest("section.cat").dataset.cat };
+    } else {
+      // In der Bereichs-Ansicht zieht man Bereiche, sonst Kategorien
+      this._drag = { kind: this._view === "areas" ? "area" : "category", id: head.dataset.id };
+    }
     // Labels: Ziehen fügt hinzu (Kopieren), Shift+Ziehen verschiebt
     ev.dataTransfer.effectAllowed = dev && this._view === "labels" ? "copyMove" : "move";
     ev.dataTransfer.setData("text/plain", this._drag.id);
@@ -973,27 +1363,37 @@ class DeviceManagerPanel extends HTMLElement {
     if (!section) return null;
     const targetId = section.dataset.cat;
 
+    const targetKind = section.dataset.kind;
+
     if (this._drag.kind === "device") {
-      const dev = this._device(this._drag.id);
-      if (!dev) return null;
+      if (targetKind === "floor") return null; // Geräte gehören in Bereiche, nicht Etagen
+      const devs = this._drag.ids.map((id) => this._device(id)).filter(Boolean);
+      if (!devs.length) return null;
       const nodeIds = new Set(this._nodes().map((n) => n.id));
-      const current = this._groupIds(dev, nodeIds);
       const from = this._drag.from;
+      // Bei Mehrfachauswahl gilt: erlaubt, wenn sich für mindestens ein Gerät etwas ändert
+      const any = (fn) => devs.some((d) => fn(this._groupIds(d, nodeIds)));
 
       if (this._view === "labels") {
         // Auf „Ohne Label“: das Label entfernen, aus dem gezogen wurde
         if (targetId === UNASSIGNED) {
-          return from === UNASSIGNED ? null : { section, targetId, mode: "into", op: "unlabel" };
+          return from === UNASSIGNED || !any((cur) => cur.includes(from))
+            ? null
+            : { section, targetId, mode: "into", op: "unlabel" };
         }
-        if (current.includes(targetId)) return null; // hat das Label schon
+        if (!any((cur) => !cur.includes(targetId))) return null; // haben das Label alle schon
         // Shift: verschieben (Quell-Label entfernen), sonst nur hinzufügen
         const op = ev.shiftKey && from !== UNASSIGNED ? "move" : "add";
         return { section, targetId, mode: "into", op };
       }
 
-      if (current.includes(targetId) || (!current.length && targetId === UNASSIGNED)) return null;
-      return { section, targetId, mode: "into", op: "move" };
+      const changes = any((cur) =>
+        targetId === UNASSIGNED ? cur.length > 0 : !cur.includes(targetId)
+      );
+      return changes ? { section, targetId, mode: "into", op: "move" } : null;
     }
+
+    if (this._drag.kind === "area") return this._areaDropInfo(section, targetId, targetKind);
 
     // Kategorie verschieben. Nicht in sich selbst oder den eigenen Unterbaum.
     if (targetId === this._drag.id || this._isDescendant(targetId, this._drag.id)) return null;
@@ -1009,6 +1409,47 @@ class DeviceManagerPanel extends HTMLElement {
     if (y < head.top + head.height * 0.25) mode = "before";
     else if (y >= head.top + head.height * 0.75 && y <= head.bottom) mode = "after";
     return { section, targetId, mode };
+  }
+
+  /**
+   * Bereichskopf gezogen. Erlaubte Ziele:
+   *   Hauptbereich      → wird dessen Unterbereich (nur ohne eigene Unterbereiche)
+   *   Etage             → wird Hauptbereich auf dieser Etage
+   *   „Ohne Etage“      → wird Hauptbereich ohne Etage
+   *   „Ohne Bereich“    → wird Hauptbereich (nur wenn es in HA keine Etagen gibt)
+   */
+  _areaDropInfo(section, targetId, targetKind) {
+    const area = this._area(this._drag.id);
+    if (!area || targetId === area.id) return null;
+    const hasSubs = (this._data.areas || []).some((a) => a.parent_id === area.id);
+
+    if (targetKind === "floor") {
+      // Hauptbereich schon auf dieser Etage → nichts zu tun
+      if (!area.parent_id && floorNodeId(area.floor_id) === targetId) return null;
+      return { section, targetId, mode: "into", op: "floor" };
+    }
+    if (targetKind === "area") {
+      const target = this._area(targetId);
+      if (!target || target.parent_id || hasSubs || area.parent_id === targetId) return null;
+      return { section, targetId, mode: "into", op: "sub" };
+    }
+    if (targetId === UNASSIGNED && area.parent_id && !(this._data.floors || []).length) {
+      return { section, targetId, mode: "into", op: "main" };
+    }
+    return null;
+  }
+
+  /** Bereich nach dem Ablegen umhängen (schreibt in HA). */
+  async _moveArea(areaId, info) {
+    const msg = { type: "device_manager/area/move", area_id: areaId, parent_id: null };
+    if (info.op === "sub") msg.parent_id = info.targetId;
+    if (info.op === "floor") msg.floor_id = info.targetId === FLOOR_NONE ? null : info.targetId.slice("floor:".length);
+    if (info.op === "sub") {
+      this._localCollapsed.areas.delete(info.targetId); // Ziel aufklappen
+      this._saveLocalCollapsed();
+    }
+    await this._call(msg);
+    this._load();
   }
 
   _onDragOver(ev) {
@@ -1031,16 +1472,19 @@ class DeviceManagerPanel extends HTMLElement {
     this._endDrag();
     if (!info || !drag) return;
     ev.preventDefault();
-    if (drag.kind === "device" && this._view === "areas") {
-      this._setArea(drag.id, info.targetId === UNASSIGNED ? null : info.targetId);
+    const target = info.targetId === UNASSIGNED ? null : info.targetId;
+    if (drag.kind === "area") {
+      this._moveArea(drag.id, info);
+    } else if (drag.kind === "device" && this._view === "areas") {
+      this._setAreaMany(drag.ids, target);
     } else if (drag.kind === "device" && this._view === "persons") {
-      this._assignPerson(drag.id, info.targetId === UNASSIGNED ? null : info.targetId);
+      this._assignPersonMany(drag.ids, target);
     } else if (drag.kind === "device" && this._view === "labels") {
-      if (info.op === "add") this._applyLabels(drag.id, [info.targetId], []);
-      else if (info.op === "move") this._applyLabels(drag.id, [info.targetId], [drag.from]);
-      else this._applyLabels(drag.id, [], [drag.from]); // auf „Ohne Label“
+      if (info.op === "add") this._applyLabelsMany(drag.ids, [info.targetId], []);
+      else if (info.op === "move") this._applyLabelsMany(drag.ids, [info.targetId], [drag.from]);
+      else this._applyLabelsMany(drag.ids, [], [drag.from]); // auf „Ohne Label“
     } else if (drag.kind === "device") {
-      this._assign(drag.id, info.targetId === UNASSIGNED ? null : info.targetId);
+      this._assignMany(drag.ids, target);
     } else {
       this._moveCategory(drag.id, info.targetId, info.mode);
     }
@@ -1144,12 +1588,16 @@ class DeviceManagerPanel extends HTMLElement {
       const v = VIEWS[d.view];
       let current = null;
       let targets;
-      if (d.view === "areas" || d.view === "persons") {
-        // Flache Liste: Bereiche bzw. Personen
-        const field = d.view === "areas" ? "area_id" : "person_id";
-        const groups = (this._data ? this._data[d.view] || [] : []).slice();
+      if (d.view === "areas") {
+        // Bereiche mit eingerückten Unterbereichen (Kurzname)
+        const tree = this._areaTree();
+        const value = dev ? dev.area_id : null;
+        current = value && tree.some((t) => !t.heading && t.id === value) ? value : UNASSIGNED;
+        targets = tree.map((t) => ({ ...t, icon: t.icon || v.defaultIcon }));
+      } else if (d.view === "persons") {
+        const groups = (this._data ? this._data.persons || [] : []).slice();
         groups.sort((a, b) => COLLATOR.compare(a.name, b.name));
-        const value = dev ? dev[field] : null;
+        const value = dev ? dev.person_id : null;
         current = value && groups.some((g) => g.id === value) ? value : UNASSIGNED;
         targets = groups.map((g) => ({ ...g, icon: g.icon || v.defaultIcon, depth: 0 }));
       } else {
@@ -1162,8 +1610,12 @@ class DeviceManagerPanel extends HTMLElement {
         <p class="hint">${e(dev ? dev.name : "")}</p>
         <div class="targets">
           ${targets
-            .map(
-              (t) => `
+            .map((t) =>
+              t.heading // Etage: nur Zwischenüberschrift, nicht anklickbar
+                ? `<div class="target-head" style="--depth:${t.depth}">
+                     <ha-icon icon="${e(t.icon)}"></ha-icon><span>${e(t.name)}</span>
+                   </div>`
+                : `
             <button class="target${t.id === current ? " current" : ""}" data-action="dlg-move"
                     data-id="${e(t.id)}" ${t.id === current ? "disabled" : ""} style="--depth:${t.depth}">
               ${this._iconHtml(t.icon || DEFAULT_ICON, t.picture)}<span>${e(t.name)}</span>
@@ -1211,11 +1663,138 @@ class DeviceManagerPanel extends HTMLElement {
                autocomplete="off" value="${e(d.query)}" />
         <div class="add-list" id="add-list">${this._addListHtml(d)}</div>`;
       actions += `<button id="dlg-add-btn" data-action="dlg-add-devices" ${d.selected.size ? "" : "disabled"}>${this._addBtnText(d)}</button>`;
+    } else if (d.type === "subarea") {
+      // Unterbereich: Kurzname + Icon; in HA heißt er „<Haupt> · <Kurz>“
+      const parent = this._area(d.parentId);
+      const parentName = parent ? parent.name : "";
+      title = d.mode === "create" ? "Neuer Unterbereich" : "Unterbereich bearbeiten";
+      body = `
+        ${d.mode === "create" ? `<p class="hint">in Bereich „${e(parentName)}“</p>` : ""}
+        <label class="field">
+          <span>Name</span>
+          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+        </label>
+        <p class="hint small" id="dlg-fullname">In Home Assistant: „${e(this._subAreaFullName(parentName, d.name))}“</p>
+        ${d.mode === "edit" ? this._areaParentFieldHtml(d.id, d.newParent ?? d.parentId, false) : ""}
+        <div class="field" id="dlg-icon-field"></div>`;
+      actions += `<button data-action="dlg-subarea-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
+    } else if (d.type === "area") {
+      // Hauptbereich: Name, Etage, Icon – wird direkt in HA angelegt/geändert
+      const floors = this._data ? this._data.floors || [] : [];
+      const subs = d.mode === "edit" && this._data ? (this._data.areas || []).filter((a) => a.parent_id === d.id) : [];
+      title = d.mode === "create" ? "Neuer Bereich" : "Bereich bearbeiten";
+      body = `
+        <label class="field">
+          <span>Name</span>
+          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+        </label>
+        ${subs.length ? `<p class="hint small">${subs.length === 1 ? "Der Unterbereich wird" : `Die ${subs.length} Unterbereiche werden`} mit umbenannt.</p>` : ""}
+        ${d.mode === "edit" ? this._areaParentFieldHtml(d.id, d.newParent ?? null, subs.length > 0) : ""}
+        <label class="field">
+          <span>Etage</span>
+          <select id="dlg-floor">
+            <option value="" ${d.floorId ? "" : "selected"}>— keine —</option>
+            ${floors.map((f) => `<option value="${e(f.id)}" ${f.id === d.floorId ? "selected" : ""}>${e(f.name)}</option>`).join("")}
+          </select>
+        </label>
+        <div class="field" id="dlg-icon-field"></div>`;
+      actions += `<button data-action="dlg-area-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
+    } else if (d.type === "label") {
+      // Label: Name, Farbe (Palette wie in HA), Icon – direkt in HA
+      title = d.mode === "create" ? "Neues Label" : "Label bearbeiten";
+      body = `
+        <label class="field">
+          <span>Name</span>
+          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+        </label>
+        <div class="field">
+          <span class="field-title">Farbe</span>
+          ${this._swatchesHtml(d.color)}
+        </div>
+        <div class="field" id="dlg-icon-field"></div>
+        <label class="field">
+          <span>Beschreibung</span>
+          <textarea id="dlg-description" rows="3" maxlength="500">${e(d.description || "")}</textarea>
+        </label>`;
+      actions += `<button data-action="dlg-label-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
+    } else if (d.type === "person") {
+      // Person: Name/Bild gehören HA, die Farbe speichert der Device Manager
+      // und überträgt sie aufs Personen-Label
+      const p = (this._data ? this._data.persons || [] : []).find((x) => x.id === d.id);
+      const creating = d.mode === "create";
+      title = creating ? "Neue Person" : "Person bearbeiten";
+      body = creating
+        ? `
+        <label class="field">
+          <span>Name</span>
+          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+        </label>
+        <p class="hint small">Die Person wird in Home Assistant angelegt (ohne Benutzerkonto und
+          ohne Geräte-Tracker; beides lässt sich dort unter Einstellungen → Personen ergänzen).</p>`
+        : `
+        <div class="person-head">
+          ${this._iconHtml((p && p.icon) || VIEWS.persons.defaultIcon, p && p.picture)}
+          <span>${e(p ? p.name : "")}</span>
+        </div>
+        <p class="hint small">Name und Bild änderst du in Home Assistant unter Einstellungen → Personen.</p>`;
+      body += `
+        <div class="field">
+          <div class="field-title-row">
+            <span class="field-title">Farbe</span>
+            <ha-icon class="info" icon="mdi:information-outline"
+                     title="Die Farbe erhält auch das Label dieser Person in Home Assistant."></ha-icon>
+          </div>
+          ${this._swatchesHtml(d.color)}
+        </div>`;
+      actions += `<button data-action="dlg-person-save">${creating ? "Anlegen" : "Speichern"}</button>`;
+    } else if (d.type === "label-delete") {
+      const l = this._label(d.id);
+      const n = this._data ? this._data.devices.filter((x) => (x.labels || []).includes(d.id)).length : 0;
+      title = "Label löschen";
+      body = `<p>Soll das Label <b>${e(l ? l.name : "")}</b> gelöscht werden?
+                Es wird auch in Home Assistant gelöscht.</p>`;
+      if (n) body += `<p>${n === 1 ? "Ein Gerät verliert" : `${n} Geräte verlieren`} dadurch dieses Label.</p>`;
+      body += `<p class="hint small">Home Assistant entfernt das Label auch von Entitäten, Automationen usw.</p>`;
+      actions += `<button class="danger" data-action="dlg-label-delete">Löschen</button>`;
+    } else if (d.type === "area-delete") {
+      const area = this._area(d.id);
+      const subs = this._data ? (this._data.areas || []).filter((a) => a.parent_id === d.id) : [];
+      const n = this._data ? this._data.devices.filter((x) => x.area_id === d.id).length : 0;
+      title = "Bereich löschen";
+      body = `<p>Soll der Bereich <b>${e(area ? area.name : "")}</b> gelöscht werden?
+                Er wird auch in Home Assistant gelöscht.</p>`;
+      if (n) {
+        body += `<p>${n === 1 ? "Das enthaltene Gerät hat" : `Die ${n} enthaltenen Geräte haben`} danach keinen Bereich mehr.</p>`;
+      }
+      if (subs.length) {
+        body += `
+          <label class="offer-row">
+            <input type="checkbox" id="dlg-del-subs" ${d.deleteSubs ? "checked" : ""} />
+            <span>${subs.length === 1 ? "Den Unterbereich" : `Die ${subs.length} Unterbereiche`} ebenfalls löschen</span>
+          </label>
+          <p class="hint small">Mit Haken haben auch die Geräte der Unterbereiche danach keinen
+            Bereich mehr. Ohne Haken bleiben die Unterbereiche als eigenständige Bereiche
+            bestehen (z. B. „${e(subs[0].name)}“).</p>`;
+      }
+      actions += `<button class="danger" data-action="dlg-area-delete">Löschen</button>`;
+    } else if (d.type === "subarea-delete") {
+      const area = this._area(d.id);
+      const parent = area ? this._area(area.parent_id) : null;
+      const n = this._data ? this._data.devices.filter((x) => x.area_id === d.id).length : 0;
+      title = "Unterbereich löschen";
+      body = `<p>Soll der Unterbereich <b>${e(area ? area.short_name || area.name : "")}</b> gelöscht werden?
+                Er wird auch in Home Assistant gelöscht.</p>`;
+      if (n) {
+        body += `<p>${n === 1 ? "Das enthaltene Gerät kommt" : `Die ${n} enthaltenen Geräte kommen`}
+                 in den Bereich „${e(parent ? parent.name : "")}“.</p>`;
+      }
+      actions += `<button class="danger" data-action="dlg-subarea-delete">Löschen</button>`;
     }
 
+    const hasPicker = ["category", "subarea", "area", "label"].includes(d.type);
     this._dialogHost.innerHTML = `
       <div class="overlay" data-action="dlg-backdrop">
-        <div class="dialog${d.type === "category" ? " has-picker" : ""}${d.type === "add-devices" ? " wide" : ""}" role="dialog" aria-modal="true">
+        <div class="dialog${hasPicker ? " has-picker" : ""}${d.type === "add-devices" ? " wide" : ""}" role="dialog" aria-modal="true">
           <h2>${title}</h2>
           ${body}
           <p class="error" id="dlg-error"></p>
@@ -1223,8 +1802,200 @@ class DeviceManagerPanel extends HTMLElement {
         </div>
       </div>`;
 
-    if (d.type === "category") this._renderIconField();
+    if (hasPicker) this._renderIconField();
     if (d.type === "add-devices") this._updateAddDialog();
+  }
+
+  /**
+   * Auswahl „Hauptbereich“ im Bereich-/Unterbereich-Dialog: keiner (= eigenständiger
+   * Bereich) oder ein anderer Hauptbereich (= wird dessen Unterbereich).
+   * locked: Bereich hat selbst Unterbereiche → kann kein Unterbereich werden.
+   */
+  _areaParentFieldHtml(areaId, selected, locked) {
+    const e = (v) => this._escape(v);
+    const mains = (this._data ? this._data.areas || [] : [])
+      .filter((a) => !a.parent_id && a.id !== areaId)
+      .sort((a, b) => COLLATOR.compare(a.name, b.name));
+    return `
+      <label class="field">
+        <span>Hauptbereich</span>
+        <select id="dlg-area-parent" ${locked ? "disabled" : ""}>
+          <option value="" ${selected ? "" : "selected"}>— keiner (eigenständiger Bereich) —</option>
+          ${mains.map((a) => `<option value="${e(a.id)}" ${a.id === selected ? "selected" : ""}>${e(a.name)}</option>`).join("")}
+        </select>
+      </label>
+      ${locked ? `<p class="hint small">Ein Bereich mit Unterbereichen kann selbst kein Unterbereich werden.</p>` : ""}`;
+  }
+
+  /** Name eines Unterbereichs in HA (wie SUB_AREA_SEPARATOR in const.py). */
+  _subAreaFullName(parentName, shortName) {
+    return `${parentName} · ${(shortName || "").trim() || "…"}`;
+  }
+
+  async _saveSubArea() {
+    const d = this._dialog;
+    const name = (d.name || "").trim();
+    const icon = (d.icon || "").trim();
+    if (!name) {
+      this._dialogError("Bitte einen Namen eingeben.");
+      return;
+    }
+    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
+      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
+      return;
+    }
+    const msg =
+      d.mode === "create"
+        ? { type: "device_manager/area/create_sub", parent_id: d.parentId, name, icon }
+        : { type: "device_manager/area/update_sub", area_id: d.id, name, icon };
+    try {
+      await this._hass.callWS(msg);
+      // Hauptbereich geändert → umhängen (null = eigenständiger Bereich)
+      if (d.mode === "edit" && d.newParent !== undefined && d.newParent !== d.parentId) {
+        await this._hass.callWS({ type: "device_manager/area/move", area_id: d.id, parent_id: d.newParent });
+      }
+      // Hauptbereich aufklappen, damit man den Unterbereich sieht
+      this._localCollapsed.areas.delete(d.newParent ?? d.parentId);
+      this._saveLocalCollapsed();
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  async _saveArea() {
+    const d = this._dialog;
+    const name = (d.name || "").trim();
+    const icon = (d.icon || "").trim();
+    if (!name) {
+      this._dialogError("Bitte einen Namen eingeben.");
+      return;
+    }
+    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
+      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
+      return;
+    }
+    const floor_id = d.floorId || null;
+    const msg =
+      d.mode === "create"
+        ? { type: "device_manager/area/create", name, icon, floor_id }
+        : { type: "device_manager/area/update", area_id: d.id, name, icon, floor_id };
+    try {
+      await this._hass.callWS(msg);
+      // Hauptbereich gewählt → wird dessen Unterbereich (Name „Haupt · <Name>“)
+      if (d.mode === "edit" && d.newParent) {
+        await this._hass.callWS({ type: "device_manager/area/move", area_id: d.id, parent_id: d.newParent });
+        this._localCollapsed.areas.delete(d.newParent);
+        this._saveLocalCollapsed();
+      }
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  /** Runde Farbfelder (HA-Palette + „keine Farbe“; eine eigene #rrggbb-Farbe bleibt wählbar). */
+  _swatchesHtml(current) {
+    const e = (v) => this._escape(v);
+    const custom = current && !LABEL_COLORS.includes(current) ? [current] : [];
+    const swatch = (c) => `
+      <button class="swatch${(current || "") === c ? " selected" : ""}" data-action="dlg-color" data-color="${e(c)}"
+              title="${c ? e(c) : "Keine Farbe"}" aria-label="${c ? e(c) : "Keine Farbe"}"
+              style="${c ? `background: ${e(this._colorCss(c))}` : ""}">${c ? "" : '<ha-icon icon="mdi:cancel"></ha-icon>'}</button>`;
+    return `<div class="swatches">${["", ...LABEL_COLORS, ...custom].map(swatch).join("")}</div>`;
+  }
+
+  async _savePerson() {
+    const d = this._dialog;
+    try {
+      let personId = d.id;
+      if (d.mode === "create") {
+        const name = (d.name || "").trim();
+        if (!name) {
+          this._dialogError("Bitte einen Namen eingeben.");
+          return;
+        }
+        // Offizieller Befehl von HA (derselbe wie unter Einstellungen → Personen)
+        const person = await this._hass.callWS({ type: "person/create", name, device_trackers: [] });
+        personId = person.id;
+      }
+      await this._hass.callWS({ type: "device_manager/person/update", person_id: personId, color: d.color || "" });
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  async _saveLabel() {
+    const d = this._dialog;
+    const name = (d.name || "").trim();
+    const icon = (d.icon || "").trim();
+    if (!name) {
+      this._dialogError("Bitte einen Namen eingeben.");
+      return;
+    }
+    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
+      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
+      return;
+    }
+    const color = d.color || "";
+    const description = (d.description || "").trim();
+    const msg =
+      d.mode === "create"
+        ? { type: "device_manager/label/create", name, icon, color, description }
+        : { type: "device_manager/label/update", label_id: d.id, name, icon, color, description };
+    try {
+      const res = await this._hass.callWS(msg);
+      const back = d.returnTo;
+      this._closeDialog();
+      await this._load();
+      if (back && res && res.label_id) {
+        // Zurück zu „Labels hinzufügen …“, das neue Label schon abgehakt
+        back.selected.add(res.label_id);
+        this._openDialog(back);
+      }
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  async _deleteLabel() {
+    try {
+      await this._hass.callWS({ type: "device_manager/label/delete", label_id: this._dialog.id });
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  /** Label (Rohdaten vom Backend) nach ID; Personen-Labels sind dort nicht enthalten. */
+  _label(id) {
+    return this._data ? (this._data.labels || []).find((l) => l.id === id) : undefined;
+  }
+
+  async _deleteArea() {
+    const d = this._dialog;
+    try {
+      await this._hass.callWS({ type: "device_manager/area/delete", area_id: d.id, delete_subs: !!d.deleteSubs });
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  async _deleteSubArea() {
+    try {
+      await this._hass.callWS({ type: "device_manager/area/delete_sub", area_id: this._dialog.id });
+      this._closeDialog();
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
   }
 
   // ------------------------------------------------------------ Fenster „Geräte hinzufügen“
@@ -1331,23 +2102,18 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
-  /** „Hinzufügen“ im Fenster: Personen werden gespeichert, Bereiche/Labels noch nicht. */
+  /** „Hinzufügen“ im Fenster: Personen, Bereiche und Labels werden gespeichert. */
   _addSelectedDevices() {
     const d = this._dialog;
     const ids = [...d.selected];
-    const group = (this._data[d.view] || []).find((g) => g.id === d.groupId);
-    const name = group ? group.name : "";
-    const count = ids.length === 1 ? `„${(this._device(ids[0]) || {}).name}“` : `${ids.length} Geräte`;
     this._closeDialog();
     if (!ids.length) return;
     if (d.view === "persons") {
       this._assignPersonMany(ids, d.groupId);
     } else if (d.view === "areas") {
-      // Später: Bereich der Geräte setzen
-      this._notSupported(`${count} zu Bereich „${name}“ hinzufügen`);
+      this._setAreaMany(ids, d.groupId);
     } else {
-      // Später: Label zu den Geräten hinzufügen
-      this._notSupported(`Label „${name}“ zu ${count} hinzufügen`);
+      this._applyLabelsMany(ids, [d.groupId], []);
     }
   }
 
@@ -1421,7 +2187,8 @@ class DeviceManagerPanel extends HTMLElement {
       picker.id = "dlg-icon";
       picker.hass = this._hass;
       picker.label = "Icon";
-      picker.placeholder = DEFAULT_ICON;
+      picker.placeholder =
+        d.type === "label" ? VIEWS.labels.defaultIcon : d.type === "category" ? DEFAULT_ICON : VIEWS.areas.defaultIcon;
       picker.value = d.icon || "";
       picker.addEventListener("value-changed", (ev) => {
         if (this._dialog) this._dialog.icon = (ev.detail && ev.detail.value) || "";
@@ -1444,12 +2211,50 @@ class DeviceManagerPanel extends HTMLElement {
 
     // Picker nachladen und das Feld austauschen, sobald er da ist
     this._loadIconPicker().then((ok) => {
-      if (!ok || !this._dialog || this._dialog.type !== "category") return;
+      if (!ok || !this._dialog || !["category", "subarea", "area", "label"].includes(this._dialog.type)) return;
       const f = this._dialogHost.querySelector("#dlg-icon-field");
       if (!f) return;
       f.innerHTML = "";
       this._renderIconField();
     });
+  }
+
+  /**
+   * Eine Unterseite der HA-Einstellungen laden (z. B. "automation", "devices"),
+   * damit ihre Bausteine (Custom Elements) definiert sind. Wartet, bis `tag`
+   * verfügbar ist (max. 5 s). Nutzt interne Wege von HA (wie viele
+   * Community-Panels); wirft bei Fehlern, der Aufrufer fängt das ab.
+   */
+  async _loadConfigRoute(route, tag) {
+    if (customElements.get(tag)) return;
+    const withTimeout = (promise, ms) =>
+      Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+    if (!customElements.get("ha-panel-config")) {
+      await withTimeout(customElements.whenDefined("partial-panel-resolver"), 5000);
+      const ppr = document.createElement("partial-panel-resolver");
+      ppr.hass = { panels: [{ url_path: "tmp", component_name: "config" }] };
+      ppr._updateRoutes();
+      await ppr.routerOptions.routes.tmp.load();
+      await withTimeout(customElements.whenDefined("ha-panel-config"), 5000);
+    }
+    const cpr = document.createElement("ha-panel-config");
+    await cpr.routerOptions.routes[route].load();
+    await withTimeout(customElements.whenDefined(tag), 5000);
+  }
+
+  /** Geräteseite von HA (<ha-config-devices>) laden. true = verfügbar. */
+  _loadDevicePage() {
+    if (customElements.get("ha-config-devices")) return Promise.resolve(true);
+    if (!this._devicePageLoading) {
+      this._devicePageLoading = this._loadConfigRoute("devices", "ha-config-devices")
+        .catch((err) => console.warn("Device Manager: Geräteseite konnte nicht geladen werden", err))
+        .then(() => {
+          const ok = !!customElements.get("ha-config-devices");
+          if (!ok) this._devicePageLoading = null;
+          return ok;
+        });
+    }
+    return this._devicePageLoading;
   }
 
   /**
@@ -1471,15 +2276,7 @@ class DeviceManagerPanel extends HTMLElement {
     this._iconPickerLoading = (async () => {
       try {
         if (!customElements.get("ha-selector")) {
-          await withTimeout(customElements.whenDefined("partial-panel-resolver"), 5000);
-          const ppr = document.createElement("partial-panel-resolver");
-          ppr.hass = { panels: [{ url_path: "tmp", component_name: "config" }] };
-          ppr._updateRoutes();
-          await ppr.routerOptions.routes.tmp.load();
-          await withTimeout(customElements.whenDefined("ha-panel-config"), 5000);
-          const cpr = document.createElement("ha-panel-config");
-          await cpr.routerOptions.routes.automation.load();
-          await withTimeout(customElements.whenDefined("ha-selector"), 5000);
+          await this._loadConfigRoute("automation", "ha-selector");
         }
         if (!customElements.get("ha-icon-picker") && customElements.get("ha-selector")) {
           // Ein Icon-Selector importiert beim ersten Anzeigen <ha-icon-picker>
@@ -1508,9 +2305,13 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-backdrop":
         if (ev.target === a) this._closeDialog(); // nur Klick neben den Dialog
         return;
-      case "dlg-cancel":
+      case "dlg-cancel": {
+        // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
+        const back = this._dialog.returnTo;
         this._closeDialog();
+        if (back) this._openDialog(back);
         return;
+      }
       case "dlg-save":
         this._saveCategory();
         return;
@@ -1542,9 +2343,34 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-add-devices":
         this._addSelectedDevices();
         return;
+      case "dlg-subarea-save":
+        this._saveSubArea();
+        return;
+      case "dlg-subarea-delete":
+        this._deleteSubArea();
+        return;
+      case "dlg-area-save":
+        this._saveArea();
+        return;
+      case "dlg-area-delete":
+        this._deleteArea();
+        return;
       case "dlg-label-new":
-        // Später: Standard-Dialog von HA zum Anlegen eines Labels
-        this._notSupported("Label anlegen");
+        // Aus „Labels hinzufügen …“ heraus: danach dorthin zurück, neues Label abgehakt
+        this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "", returnTo: this._dialog });
+        return;
+      case "dlg-color":
+        this._dialog.color = a.dataset.color;
+        this._dialogHost.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
+        return;
+      case "dlg-label-save":
+        this._saveLabel();
+        return;
+      case "dlg-person-save":
+        this._savePerson();
+        return;
+      case "dlg-label-delete":
+        this._deleteLabel();
         return;
     }
   }
@@ -1597,8 +2423,36 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     switch (ev.target.id) {
-      case "dlg-name":
+      case "dlg-name": {
         d.name = ev.target.value;
+        // Unterbereich: Vorschau des Namens in HA mitführen
+        const full = this._dialogHost.querySelector("#dlg-fullname");
+        if (full && d.type === "subarea") {
+          const parent = this._area(d.parentId);
+          full.textContent = `In Home Assistant: „${this._subAreaFullName(parent ? parent.name : "", d.name)}“`;
+        }
+        break;
+      }
+      case "dlg-floor":
+        d.floorId = ev.target.value;
+        break;
+      case "dlg-description":
+        d.description = ev.target.value;
+        break;
+      case "dlg-area-parent": {
+        d.newParent = ev.target.value || null;
+        // Unterbereich-Dialog: Vorschau des HA-Namens anpassen
+        const full = this._dialogHost.querySelector("#dlg-fullname");
+        if (full && d.type === "subarea") {
+          const p = d.newParent ? this._area(d.newParent) : null;
+          full.textContent = p
+            ? `In Home Assistant: „${this._subAreaFullName(p.name, d.name)}“`
+            : `In Home Assistant: „${(d.name || "").trim() || "…"}“ (eigenständiger Bereich)`;
+        }
+        break;
+      }
+      case "dlg-del-subs":
+        d.deleteSubs = ev.target.checked;
         break;
       case "dlg-parent": {
         d.parentId = ev.target.value || null;
@@ -1621,8 +2475,12 @@ class DeviceManagerPanel extends HTMLElement {
     // schließt seine Liste) und dürfen nicht den Dialog speichern/schließen.
     if (ev.composedPath().some((n) => n.localName === "ha-icon-picker")) return;
     if (ev.key === "Escape") this._closeDialog();
-    else if (ev.key === "Enter" && ev.target.localName !== "select" && this._dialog && this._dialog.type === "category") {
-      this._saveCategory();
+    else if (ev.key === "Enter" && !["select", "textarea"].includes(ev.target.localName) && this._dialog) {
+      if (this._dialog.type === "category") this._saveCategory();
+      else if (this._dialog.type === "subarea") this._saveSubArea();
+      else if (this._dialog.type === "area") this._saveArea();
+      else if (this._dialog.type === "label") this._saveLabel();
+      else if (this._dialog.type === "person" && this._dialog.mode === "create") this._savePerson();
     }
   }
 
@@ -1676,13 +2534,25 @@ class DeviceManagerPanel extends HTMLElement {
 
   // ------------------------------------------------------------ Hilfen
 
-  _toast(text) {
+  /** Kurze Meldung unten. action = { label, run } zeigt zusätzlich einen Knopf (z. B. Rückgängig). */
+  _toast(text, action = null) {
     const t = this.shadowRoot.getElementById("toast");
     if (!t) return;
     t.textContent = text;
+    if (action) {
+      const btn = document.createElement("button");
+      btn.className = "toast-btn";
+      btn.textContent = action.label;
+      btn.addEventListener("click", () => {
+        t.classList.remove("show");
+        clearTimeout(this._toastTimer);
+        action.run();
+      });
+      t.appendChild(btn);
+    }
     t.classList.add("show");
     clearTimeout(this._toastTimer);
-    this._toastTimer = setTimeout(() => t.classList.remove("show"), 4000);
+    this._toastTimer = setTimeout(() => t.classList.remove("show"), action ? 7000 : 4000);
   }
 
   /** Wert aus dem Browser-Speicher (localStorage) lesen; bei Fehler `fallback`. */
@@ -1753,6 +2623,15 @@ const STYLES = `
     border-right: 1px solid var(--divider-color);
   }
   main { flex: 1; overflow-y: auto; padding: 16px; }
+  /* Eingebettete Geräteseite: füllt den Bereich, scrollt selbst */
+  main.device-mode { padding: 0; overflow: hidden; position: relative; min-width: 0; }
+  main.device-mode > ha-config-devices { display: block; height: 100%; }
+  main.device-mode > .device-frame { display: block; width: 100%; height: 100%; border: 0; }
+  main.device-mode > .loading { padding: 16px; }
+  @media (max-width: 700px) {
+    /* Handy: Leiste oben, Geräteseite darunter mit fester Höhe */
+    main.device-mode { height: calc(100vh - 56px); }
+  }
   @media (max-width: 700px) {
     .layout { flex-direction: column; height: auto; }
     aside { width: auto; border-right: none; border-bottom: 1px solid var(--divider-color); }
@@ -1824,6 +2703,19 @@ const STYLES = `
   section.cat.drop-before { border-top-color: var(--primary-color); }
   section.cat.drop-after { border-bottom-color: var(--primary-color); }
   section.cat.fixed { margin-top: 8px; }
+  /* Etagen-Überschrift in der Bereichs-Ansicht */
+  .cat-head.floor { color: var(--secondary-text-color); text-transform: uppercase; font-size: 12px; letter-spacing: 0.04em; }
+  .cat-head.floor .cat-icon { color: var(--secondary-text-color); }
+  /* Markierte Geräte (Mehrfachauswahl) */
+  .device { user-select: none; } /* Shift-Klick soll keinen Text markieren */
+  .device.multi { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22); }
+  .multi-bar {
+    display: flex; align-items: center; gap: 8px;
+    margin: 0 8px 6px 8px; padding: 4px 10px; border-radius: 8px;
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+    font-size: 13px;
+  }
+  .multi-bar span { flex: 1; }
 
   /* Einrückung je Baumebene: --depth wird an jeder section gesetzt */
   section.cat { --dm-indent: calc(var(--depth, 0) * 18px); }
@@ -1939,7 +2831,8 @@ const STYLES = `
   .dialog h2 { margin: 0 0 16px 0; font-size: 20px; font-weight: 400; }
   .field { display: block; margin-bottom: 12px; }
   .field > span { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
-  .field input, .field select {
+  .field textarea { resize: vertical; font: inherit; }
+  .field input, .field select, .field textarea {
     width: 100%; box-sizing: border-box;
     padding: 8px 10px; font: inherit;
     color: var(--primary-text-color);
@@ -1973,6 +2866,12 @@ const STYLES = `
     --mdc-icon-size: 20px;
   }
   .target:hover { background: var(--secondary-background-color); }
+  .target-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 10px 4px 10px; --mdc-icon-size: 18px;
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--secondary-text-color);
+  }
   .checks { display: flex; flex-direction: column; gap: 2px; }
   .check {
     display: flex; align-items: center; gap: 10px;
@@ -1987,6 +2886,18 @@ const STYLES = `
 
   /* Kategorie-Dialog: „Geräte anbieten für …“ */
   .field-title { display: block; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 4px; }
+  .dialog .hint.small { font-size: 12px; margin: -6px 0 12px 0; }
+  /* Farbauswahl im Label-Dialog */
+  .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+  .swatch {
+    width: 26px; height: 26px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid var(--divider-color); background: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--secondary-text-color); --mdc-icon-size: 16px;
+  }
+  .person-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 16px; --mdc-icon-size: 28px; }
+  .person-head .avatar { width: 32px; height: 32px; }
+  .swatch.selected { outline: 2px solid var(--primary-text-color); outline-offset: 2px; }
   .field-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .field-title-row .field-title { margin-bottom: 0; }
   .field-title-row .info { --mdc-icon-size: 18px; color: var(--secondary-text-color); cursor: help; }
@@ -2025,6 +2936,10 @@ const STYLES = `
     transition: transform 0.2s; z-index: 20; max-width: 90vw;
   }
   .toast.show { transform: translate(-50%, 0); }
+  .toast-btn {
+    margin-left: 16px; padding: 2px 6px; border: none; background: none; cursor: pointer;
+    color: var(--primary-color); font-weight: 500; text-transform: uppercase; font-size: 13px;
+  }
 `;
 
 customElements.define("device-manager-panel", DeviceManagerPanel);
