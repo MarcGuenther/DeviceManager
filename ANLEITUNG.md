@@ -9,10 +9,10 @@ von Home Assistant für das angeklickte Gerät.
 
 | Was | Wo |
 |---|---|
-| Kategorien, Gerät → Kategorie, Gerät → Person, Farben der Personen, welche Bereiche Unterbereiche sind | eigene Datei `config/.storage/device_manager` (im HA-Backup enthalten) |
+| Kategorien, Gerät → Kategorie, Gerät → Person, Farben und Icons der Personen, welche Bereiche Unterbereiche sind | eigene Datei `config/.storage/device_manager` (im HA-Backup enthalten) |
 | Bereiche, Unterbereiche, Etage, Gerät → Bereich | direkt in Home Assistant |
 | Labels, Gerät → Label | direkt in Home Assistant |
-| Personen-Labels (je Person mit Geräten ein Label in ihrer Farbe) | direkt in Home Assistant, vom Device Manager automatisch gepflegt |
+| Personen-Labels (je Person mit Geräten ein Label in ihrer Farbe und mit ihrem Icon) | direkt in Home Assistant, vom Device Manager automatisch gepflegt |
 
 **Vor dem ersten Einsatz ein Backup von Home Assistant anlegen**, da Bereiche
 und Labels direkt geändert werden.

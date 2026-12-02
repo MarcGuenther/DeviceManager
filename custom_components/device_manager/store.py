@@ -18,6 +18,8 @@ Aufbau der Datei (Feld "data"):
   "person_labels": {"<person_id>": {"label_id": "...", "created": true}, ...},
   # Farbe je Person (HA-Farbname oder #rrggbb); wird aufs Personen-Label übertragen
   "person_colors": {"<person_id>": "light-blue", ...},
+  # Icon je Person; wird aufs Personen-Label übertragen (sonst mdi:account)
+  "person_icons": {"<person_id>": "mdi:face-woman", ...},
   # Unterbereiche: HA-Bereich → Hauptbereich und Kurzname („Bett links“).
   # In HA heißt der Bereich „<Hauptbereich> · <Kurzname>“.
   "sub_areas": {"<area_id>": {"parent_id": "<area_id>", "name": "Bett links"}, ...},
@@ -96,6 +98,7 @@ class DeviceManagerStore:
         self.person_assignments: dict[str, str] = {}
         self.person_labels: dict[str, dict[str, Any]] = {}
         self.person_colors: dict[str, str] = {}
+        self.person_icons: dict[str, str] = {}
         self.sub_areas: dict[str, dict[str, str]] = {}
         self.unassigned_collapsed: bool = False
 
@@ -113,6 +116,7 @@ class DeviceManagerStore:
             self.person_assignments = {}
             self.person_labels = {}
             self.person_colors = {}
+            self.person_icons = {}
             self.sub_areas = {}
             self.unassigned_collapsed = False
             await self._async_save(fire_event=False)
@@ -145,6 +149,9 @@ class DeviceManagerStore:
         }
         self.person_colors = {
             str(k): str(v) for k, v in data.get("person_colors", {}).items() if v
+        }
+        self.person_icons = {
+            str(k): str(v) for k, v in data.get("person_icons", {}).items() if v
         }
         self.sub_areas = {
             str(k): {"parent_id": str(v["parent_id"]), "name": str(v.get("name", ""))}
@@ -183,6 +190,7 @@ class DeviceManagerStore:
                 "person_assignments": self.person_assignments,
                 "person_labels": self.person_labels,
                 "person_colors": self.person_colors,
+                "person_icons": self.person_icons,
                 "sub_areas": self.sub_areas,
                 "unassigned_collapsed": self.unassigned_collapsed,
             }
@@ -431,12 +439,17 @@ class DeviceManagerStore:
                 self.assignments[device_id] = category_id
         await self._async_save()
 
-    async def async_set_person_color(self, person_id: str, color: str | None) -> None:
-        """Farbe einer Person setzen (None/"" = keine)."""
-        if color:
-            self.person_colors[person_id] = color
-        else:
-            self.person_colors.pop(person_id, None)
+    async def async_set_person_style(
+        self, person_id: str, color: str | None | object = UNCHANGED, icon: str | None | object = UNCHANGED
+    ) -> None:
+        """Farbe und/oder Icon einer Person setzen. None/"" = keins, UNCHANGED = nicht ändern."""
+        for value, target in ((color, self.person_colors), (icon, self.person_icons)):
+            if value is UNCHANGED:
+                continue
+            if value:
+                target[person_id] = value
+            else:
+                target.pop(person_id, None)
         await self._async_save()
 
     async def async_assign_person(self, device_ids: list[str], person_id: str | None) -> None:

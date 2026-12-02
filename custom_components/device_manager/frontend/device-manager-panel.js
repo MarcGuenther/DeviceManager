@@ -336,7 +336,42 @@ class DeviceManagerPanel extends HTMLElement {
 
   /** Inline-Style für eine Label-Pille (ohne Farbe: neutrales Grau wie in HA). */
   _pillStyle(color) {
-    return `--pill-color: ${this._colorCss(color) || "var(--secondary-text-color)"}`;
+    // Deckend in der echten Label-Farbe (ohne Transparenz). Die Schrift wird
+    // je nach Helligkeit der Farbe schwarz oder weiß, damit sie lesbar bleibt.
+    if (!color) return "--pill-bg: var(--secondary-background-color); --pill-fg: var(--primary-text-color)";
+    const css = this._colorCss(color);
+    return `--pill-bg: ${css}; --pill-fg: ${this._textColorOn(css)}`;
+  }
+
+  /**
+   * Schriftfarbe für eine Hintergrundfarbe (CSS-Wert, auch var(--red-color)).
+   * Die Farbe wird über ein unsichtbares Element aufgelöst, dann zählt ihre
+   * Helligkeit (relative Luminanz nach WCAG). Ergebnis je Farbe gemerkt.
+   */
+  _textColorOn(css) {
+    this._textColorCache = this._textColorCache || new Map();
+    if (this._textColorCache.has(css)) return this._textColorCache.get(css);
+    let result = "#fff";
+    try {
+      const probe = document.createElement("span");
+      probe.style.color = css;
+      probe.style.display = "none";
+      this.shadowRoot.appendChild(probe);
+      const rgb = getComputedStyle(probe).color.match(/[\d.]+/g);
+      probe.remove();
+      if (rgb && rgb.length >= 3) {
+        const lin = (c) => {
+          const v = Number(c) / 255;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
+        const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+        if (lum > 0.4) result = "rgba(0, 0, 0, 0.87)";
+      }
+    } catch (_e) {
+      /* dann eben weiß */
+    }
+    this._textColorCache.set(css, result);
+    return result;
   }
 
   // ------------------------------------------------------------ Ansicht umschalten
@@ -399,7 +434,7 @@ class DeviceManagerPanel extends HTMLElement {
       this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "" });
     } else {
       // Person wird in HA angelegt (wie unter Einstellungen → Personen)
-      this._openDialog({ type: "person", mode: "create", name: "", color: "" });
+      this._openDialog({ type: "person", mode: "create", name: "", color: "", icon: "" });
     }
   }
 
@@ -947,6 +982,33 @@ class DeviceManagerPanel extends HTMLElement {
       </button>`;
   }
 
+  /**
+   * Plus an einem Hauptbereich: Beim Überfahren mit der Maus (oder Klick,
+   * z. B. auf dem Tablet) öffnet sich ein kleines Menü mit
+   * „Geräte hinzufügen …“ und „Unterbereich anlegen …“. Reines CSS
+   * (:hover / :focus-within), die Einträge sind normale data-action-Knöpfe.
+   */
+  _areaPlusMenuHtml(areaId) {
+    const e = (v) => this._escape(v);
+    const ok = this._anyOffers("areas");
+    const why = `Keine Kategorie bietet Geräte für Bereiche an. Das lässt sich im Dialog „Kategorie bearbeiten“ unter „Geräte anbieten für …“ einstellen.`;
+    return `
+      <span class="plus-wrap">
+        <button class="icon-btn" data-action="plus-menu" aria-haspopup="menu" aria-label="Hinzufügen …">
+          <ha-icon icon="mdi:plus"></ha-icon>
+        </button>
+        <span class="plus-menu" role="menu">
+          <button role="menuitem" data-action="group-add-devices" data-id="${e(areaId)}"
+                  ${ok ? "" : `class="is-disabled" aria-disabled="true" title="${e(why)}"`}>
+            <ha-icon icon="mdi:devices"></ha-icon><span>Geräte hinzufügen …</span>
+          </button>
+          <button role="menuitem" data-action="area-add-sub" data-id="${e(areaId)}">
+            <ha-icon icon="mdi:subdirectory-arrow-right"></ha-icon><span>Unterbereich anlegen …</span>
+          </button>
+        </span>
+      </span>`;
+  }
+
   /** Icon – oder, falls vorhanden, ein rundes Bild (Profilbild einer Person). */
   _iconHtml(icon, picture, cls = "") {
     const e = (v) => this._escape(v);
@@ -991,12 +1053,9 @@ class DeviceManagerPanel extends HTMLElement {
               ? `<button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
                    <ha-icon icon="mdi:plus"></ha-icon>
                  </button>`
-              : this._addDevicesBtnHtml(id) +
-                (isMainArea // nur eine Ebene Unterbereiche
-                  ? `<button class="icon-btn" data-action="area-add-sub" data-id="${e(id)}" title="Unterbereich anlegen" aria-label="Unterbereich anlegen">
-                       <ha-icon icon="mdi:subdirectory-arrow-right"></ha-icon>
-                     </button>`
-                  : "")
+              : isMainArea // Hauptbereich: ein Plus mit Menü (Geräte / Unterbereich)
+                ? this._areaPlusMenuHtml(id)
+                : this._addDevicesBtnHtml(id)
           }
           <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
             <ha-icon icon="mdi:pencil"></ha-icon>
@@ -1199,6 +1258,12 @@ class DeviceManagerPanel extends HTMLElement {
         case "multi-clear":
           this._clearMulti();
           return;
+        case "plus-menu":
+          return; // öffnet nur das Menü (per CSS), sonst nichts
+      }
+      // Eintrag im Plus-Menü gewählt → Menü schließen (Fokus weg, sonst bleibt es offen)
+      if (actionEl.closest(".plus-menu") && this.shadowRoot.activeElement) {
+        this.shadowRoot.activeElement.blur();
       }
       // Bereiche, Labels, Personen: eigene Dialoge je Art. Nur Personen
       // anlegen/löschen ist nicht möglich (die gehören zu HA).
@@ -1226,7 +1291,7 @@ class DeviceManagerPanel extends HTMLElement {
               });
             } else if (this._view === "persons") {
               const p = (this._data.persons || []).find((x) => x.id === id);
-              if (p) this._openDialog({ type: "person", id, color: p.color || "" });
+              if (p) this._openDialog({ type: "person", id, color: p.color || "", icon: p.own_icon || "" });
             } else {
               this._notSupported(`${one} bearbeiten`);
             }
@@ -1742,10 +1807,11 @@ class DeviceManagerPanel extends HTMLElement {
           <div class="field-title-row">
             <span class="field-title">Farbe</span>
             <ha-icon class="info" icon="mdi:information-outline"
-                     title="Die Farbe erhält auch das Label dieser Person in Home Assistant."></ha-icon>
+                     title="Farbe und Icon erhält auch das Label dieser Person in Home Assistant. Ohne eigenes Icon: mdi:account."></ha-icon>
           </div>
           ${this._swatchesHtml(d.color)}
-        </div>`;
+        </div>
+        <div class="field" id="dlg-icon-field"></div>`;
       actions += `<button data-action="dlg-person-save">${creating ? "Anlegen" : "Speichern"}</button>`;
     } else if (d.type === "label-delete") {
       const l = this._label(d.id);
@@ -1791,7 +1857,7 @@ class DeviceManagerPanel extends HTMLElement {
       actions += `<button class="danger" data-action="dlg-subarea-delete">Löschen</button>`;
     }
 
-    const hasPicker = ["category", "subarea", "area", "label"].includes(d.type);
+    const hasPicker = ["category", "subarea", "area", "label", "person"].includes(d.type);
     this._dialogHost.innerHTML = `
       <div class="overlay" data-action="dlg-backdrop">
         <div class="dialog${hasPicker ? " has-picker" : ""}${d.type === "add-devices" ? " wide" : ""}" role="dialog" aria-modal="true">
@@ -1909,6 +1975,11 @@ class DeviceManagerPanel extends HTMLElement {
 
   async _savePerson() {
     const d = this._dialog;
+    const icon = (d.icon || "").trim();
+    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
+      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
+      return;
+    }
     try {
       let personId = d.id;
       if (d.mode === "create") {
@@ -1921,7 +1992,12 @@ class DeviceManagerPanel extends HTMLElement {
         const person = await this._hass.callWS({ type: "person/create", name, device_trackers: [] });
         personId = person.id;
       }
-      await this._hass.callWS({ type: "device_manager/person/update", person_id: personId, color: d.color || "" });
+      await this._hass.callWS({
+        type: "device_manager/person/update",
+        person_id: personId,
+        color: d.color || "",
+        icon,
+      });
       this._closeDialog();
       this._load();
     } catch (err) {
@@ -2188,7 +2264,13 @@ class DeviceManagerPanel extends HTMLElement {
       picker.hass = this._hass;
       picker.label = "Icon";
       picker.placeholder =
-        d.type === "label" ? VIEWS.labels.defaultIcon : d.type === "category" ? DEFAULT_ICON : VIEWS.areas.defaultIcon;
+        d.type === "label"
+          ? VIEWS.labels.defaultIcon
+          : d.type === "person"
+            ? VIEWS.persons.defaultIcon
+            : d.type === "category"
+              ? DEFAULT_ICON
+              : VIEWS.areas.defaultIcon;
       picker.value = d.icon || "";
       picker.addEventListener("value-changed", (ev) => {
         if (this._dialog) this._dialog.icon = (ev.detail && ev.detail.value) || "";
@@ -2211,7 +2293,7 @@ class DeviceManagerPanel extends HTMLElement {
 
     // Picker nachladen und das Feld austauschen, sobald er da ist
     this._loadIconPicker().then((ok) => {
-      if (!ok || !this._dialog || !["category", "subarea", "area", "label"].includes(this._dialog.type)) return;
+      if (!ok || !this._dialog || !["category", "subarea", "area", "label", "person"].includes(this._dialog.type)) return;
       const f = this._dialogHost.querySelector("#dlg-icon-field");
       if (!f) return;
       f.innerHTML = "";
@@ -2739,19 +2821,39 @@ const STYLES = `
     display: inline-flex; align-items: center; gap: 6px;
     min-width: 0; max-width: 100%; box-sizing: border-box;
     padding: 2px 12px 2px 8px; border-radius: 16px;
-    background: color-mix(in srgb, var(--pill-color) 30%, transparent);
-    color: var(--primary-text-color);
+    background: var(--pill-bg);
+    color: var(--pill-fg);
     --mdc-icon-size: 18px;
   }
   .pill .cat-label { flex: 0 1 auto; }
   .avatar { width: 20px; height: 20px; flex: none; border-radius: 50%; object-fit: cover; }
   .target .avatar { width: 20px; height: 20px; }
   .cat-head .pill .cat-icon { --mdc-icon-size: 18px; color: inherit; }
-  .pill .count { color: inherit; opacity: 0.7; }
+  .pill .count { color: inherit; opacity: 0.8; }
   .cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { flex: none; font-weight: 400; color: var(--secondary-text-color); }
   /* Symbole zum Bearbeiten eng beieinander; das rechte bleibt am rechten Rand */
   .tools { display: flex; flex: none; }
+  /* Plus mit Menü an Hauptbereichen: öffnet bei Mausberührung oder Klick */
+  .plus-wrap { position: relative; display: inline-flex; }
+  .plus-menu {
+    display: none; position: absolute; top: 100%; right: 0; z-index: 6;
+    flex-direction: column; min-width: 210px; padding: 4px 0;
+    background: var(--card-background-color);
+    border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+  .plus-wrap:hover .plus-menu, .plus-wrap:focus-within .plus-menu { display: flex; }
+  .plus-wrap:hover > .icon-btn, .plus-wrap:focus-within > .icon-btn { opacity: 1; background: var(--divider-color); }
+  .plus-menu button {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px; border: none; background: none; cursor: pointer; text-align: left;
+    font-size: 14px; font-weight: 400; color: var(--primary-text-color);
+    --mdc-icon-size: 18px; white-space: nowrap;
+  }
+  .plus-menu button:hover { background: var(--secondary-background-color); }
+  .plus-menu button ha-icon { color: var(--secondary-text-color); }
+  .plus-menu button.is-disabled { opacity: 0.45; cursor: default; }
+  .plus-menu button.is-disabled:hover { background: none; }
 
   .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;

@@ -172,7 +172,14 @@ async def ws_data(
             "labels": labels,
             # Personen von HA, ergänzt um die bei uns gespeicherte Farbe
             "persons": [
-                {**p, "color": store.person_colors.get(p["id"])} for p in get_persons(hass)
+                {
+                    **p,
+                    "color": store.person_colors.get(p["id"]),
+                    # eigenes Icon (bei uns gespeichert) vor dem Icon aus HA
+                    "icon": store.person_icons.get(p["id"]) or p["icon"],
+                    "own_icon": store.person_icons.get(p["id"]),
+                }
+                for p in get_persons(hass)
             ],
             "floors": [{"id": f.floor_id, "name": f.name, "icon": f.icon} for f in floors],
         },
@@ -757,7 +764,9 @@ async def ws_label_delete(
     {
         vol.Required("type"): f"{DOMAIN}/person/update",
         vol.Required("person_id"): cv.string,
-        vol.Required("color"): COLOR_SCHEMA,  # "" / null = keine Farbe
+        # Jeweils: fehlt = unverändert, "" / null = keins
+        vol.Optional("color"): COLOR_SCHEMA,
+        vol.Optional("icon"): ICON_SCHEMA,
     }
 )
 @websocket_api.require_admin
@@ -767,12 +776,14 @@ async def ws_person_update(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Farbe einer Person setzen (bei uns gespeichert, aufs Personen-Label übertragen)."""
+    """Farbe/Icon einer Person setzen (bei uns gespeichert, aufs Personen-Label übertragen)."""
     if (store := _get_store(hass, connection, msg)) is None:
         return
     # Keine Prüfung, ob es die Person gibt: Direkt nach dem Anlegen (person/create
     # von HA) existiert ihre Entität evtl. noch nicht. Eine Farbe für eine
     # unbekannte ID schadet nicht.
-    await store.async_set_person_color(msg["person_id"], msg["color"])
+    await store.async_set_person_style(
+        msg["person_id"], msg.get("color", UNCHANGED), msg.get("icon", UNCHANGED)
+    )
     await _get_sync(hass).async_sync_person_labels()
     connection.send_result(msg["id"])

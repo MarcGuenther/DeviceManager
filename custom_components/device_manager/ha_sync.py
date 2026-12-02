@@ -216,7 +216,11 @@ class HaSync:
             return False
         store = self._store
         if purge_unknown:
-            candidates = set(store.person_assignments.values()) | set(store.person_colors)
+            candidates = (
+                set(store.person_assignments.values())
+                | set(store.person_colors)
+                | set(store.person_icons)
+            )
         else:
             candidates = set(self._removed_persons)
         # Nur, wer jetzt immer noch fehlt (z. B. nicht bei „Personen neu laden“)
@@ -228,6 +232,7 @@ class HaSync:
             del store.person_assignments[device_id]
         for person_id in gone:
             store.person_colors.pop(person_id, None)
+            store.person_icons.pop(person_id, None)
         _LOGGER.debug("Device Manager: Daten gelöschter Personen entfernt: %s", gone)
         return True
 
@@ -254,10 +259,11 @@ class HaSync:
         for person_id in counts:
             name = persons[person_id]["name"]
             color = store.person_colors.get(person_id)
+            icon = store.person_icons.get(person_id)
             entry = store.person_labels.get(person_id)
             label = labels.async_get_label(entry["label_id"]) if entry else None
             if label is None:
-                label, created = self._find_or_create_label(name, color)
+                label, created = self._find_or_create_label(name, color, icon)
                 if label is None:
                     continue
                 store.person_labels[person_id] = {"label_id": label.label_id, "created": created}
@@ -281,6 +287,11 @@ class HaSync:
                 labels.async_update(label.label_id, color=color)
             elif not color and label.color and store.person_labels[person_id]["created"]:
                 labels.async_update(label.label_id, color=None)
+            # Icon genauso; ohne eigenes Icon bekommt unser Label mdi:account
+            if icon and label.icon != icon:
+                labels.async_update(label.label_id, icon=icon)
+            elif not icon and store.person_labels[person_id]["created"] and label.icon != PERSON_LABEL_ICON:
+                labels.async_update(label.label_id, icon=PERSON_LABEL_ICON)
 
         # 2) Personen ohne Geräte (oder gelöscht): Label von den Geräten nehmen,
         #    selbst angelegte Labels löschen
@@ -307,7 +318,9 @@ class HaSync:
 
         return changed
 
-    def _find_or_create_label(self, name: str, color: str | None = None) -> tuple[Any, bool]:
+    def _find_or_create_label(
+        self, name: str, color: str | None = None, icon: str | None = None
+    ) -> tuple[Any, bool]:
         """Label mit diesem Namen übernehmen oder neu anlegen. → (Label, selbst angelegt?)
 
         Gesucht wird wie HA selbst vergleicht (async_get_label_by_name:
@@ -325,7 +338,9 @@ class HaSync:
                 return None, False
             return existing, False
         try:
-            return labels.async_create(name, icon=PERSON_LABEL_ICON, color=color or None), True
+            return labels.async_create(
+                name, icon=icon or PERSON_LABEL_ICON, color=color or None
+            ), True
         except ValueError:
             _LOGGER.warning("Device Manager: Label „%s“ konnte nicht angelegt werden", name)
             return None, False
