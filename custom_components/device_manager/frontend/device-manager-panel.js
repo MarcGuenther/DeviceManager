@@ -365,7 +365,13 @@ class DeviceManagerPanel extends HTMLElement {
           return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
         };
         const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
-        if (lum > 0.4) result = "rgba(0, 0, 0, 0.87)";
+        // Schwarz oder Weiß – je nachdem, was mehr Kontrast hat (WCAG). Die
+        // Grenze liegt bei Luminanz ≈ 0,18: Mittleres Grün, Blau, Rot, Orange
+        // und Grau bekommen schwarze Schrift (wie in HA), nur dunkle Farben
+        // wie Lila, Indigo, Braun oder Dunkelgrau weiße.
+        const contrastBlack = (lum + 0.05) / 0.05;
+        const contrastWhite = 1.05 / (lum + 0.05);
+        if (contrastBlack >= contrastWhite) result = "rgba(0, 0, 0, 0.87)";
       }
     } catch (_e) {
       /* dann eben weiß */

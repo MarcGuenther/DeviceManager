@@ -48,6 +48,25 @@ _LOGGER = logging.getLogger(__name__)
 
 PERSON_LABEL_ICON = "mdi:account"
 
+# Beschreibung der Personen-Labels in HA. Beginnt immer mit diesem Kennzeichen,
+# damit wir unseren eigenen Text erkennen (und nie eine Beschreibung des
+# Nutzers überschreiben).
+PERSON_LABEL_DESC_MARK = "Device Manager:"
+
+
+def person_label_description(person_name: str, created: bool) -> str:
+    """Hinweistext für ein Personen-Label (sichtbar in HA unter Einstellungen → Labels)."""
+    how = "automatisch angelegt" if created else "übernommen"
+    return (
+        f"{PERSON_LABEL_DESC_MARK} Label der Person „{person_name}“, {how} und "
+        "gepflegt von der Integration Device Manager. Bitte nicht löschen oder "
+        "umbenennen – Geräte, Farbe und Icon der Person bitte im Device Manager ändern."
+    )
+
+
+def _is_own_description(description: str | None) -> bool:
+    return bool(description) and description.startswith(PERSON_LABEL_DESC_MARK)
+
 
 def get_persons(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Personen von Home Assistant (Einstellungen → Personen).
@@ -292,6 +311,15 @@ class HaSync:
                 labels.async_update(label.label_id, icon=icon)
             elif not icon and store.person_labels[person_id]["created"] and label.icon != PERSON_LABEL_ICON:
                 labels.async_update(label.label_id, icon=PERSON_LABEL_ICON)
+            # Hinweistext: bei eigenen Labels immer; bei übernommenen nur, wenn
+            # dort noch keine (fremde) Beschreibung steht
+            created = store.person_labels[person_id]["created"]
+            wanted_desc = person_label_description(name, created)
+            current_desc = labels.async_get_label(label.label_id).description
+            if current_desc != wanted_desc and (
+                created or not current_desc or _is_own_description(current_desc)
+            ):
+                labels.async_update(label.label_id, description=wanted_desc)
 
         # 2) Personen ohne Geräte (oder gelöscht): Label von den Geräten nehmen,
         #    selbst angelegte Labels löschen
@@ -302,8 +330,12 @@ class HaSync:
             for device in list(devices.devices.values()):
                 if label_id in device.labels:
                     devices.async_update_device(device.id, labels=set(device.labels) - {label_id})
-            if entry["created"] and labels.async_get_label(label_id) is not None:
+            existing = labels.async_get_label(label_id)
+            if entry["created"] and existing is not None:
                 labels.async_delete(label_id)
+            elif existing is not None and _is_own_description(existing.description):
+                # Übernommenes Label ist wieder ein normales Label: unseren Hinweis entfernen
+                labels.async_update(label_id, description=None)
 
         # 3) Jedes Gerät trägt genau das Label seiner Person (andere Labels bleiben)
         label_of = {pid: e["label_id"] for pid, e in store.person_labels.items()}
@@ -339,7 +371,10 @@ class HaSync:
             return existing, False
         try:
             return labels.async_create(
-                name, icon=icon or PERSON_LABEL_ICON, color=color or None
+                name,
+                icon=icon or PERSON_LABEL_ICON,
+                color=color or None,
+                description=person_label_description(name, True),
             ), True
         except ValueError:
             _LOGGER.warning("Device Manager: Label „%s“ konnte nicht angelegt werden", name)

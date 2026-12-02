@@ -102,7 +102,8 @@ custom_components/device_manager/
   Personen-Label. Geräte, die es tragen und noch keiner Person gehören, werden
   der Person zugeordnet; bei Geräten einer anderen Person entfällt das Label.
 - Personen-Labels pflegt der Device Manager: Von Hand in HA vergebene oder
-  entfernte Personen-Labels setzt er beim nächsten Abgleich zurück.
+  entfernte Personen-Labels setzt er beim nächsten Abgleich zurück. In HA
+  tragen sie eine Beschreibung, die darauf hinweist und vom Löschen abrät.
 - Links auf der eingebetteten Geräteseite (z. B. zu Automationen) führen aus
   dem Device Manager heraus; der Zurück-Pfeil schließt nur die Geräteseite.
 - Abweichende Bereiche einzelner Entitäten werden nicht angezeigt.
