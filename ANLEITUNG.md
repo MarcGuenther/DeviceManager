@@ -9,7 +9,7 @@ von Home Assistant für das angeklickte Gerät.
 
 | Was | Wo |
 |---|---|
-| Kategorien, Gerät → Kategorie, Gerät → Person, Farben und Icons der Personen, welche Bereiche Unterbereiche sind | eigene Datei `config/.storage/device_manager` (im HA-Backup enthalten) |
+| Kategorien, Gerät → Kategorie, Gerät → Person, Farben und Icons der Personen, Unterbereiche, Einstellungen | eigene Datei `config/.storage/device_manager` (im HA-Backup enthalten) |
 | Bereiche, Unterbereiche, Etage, Gerät → Bereich | direkt in Home Assistant |
 | Labels, Gerät → Label | direkt in Home Assistant |
 | Personen-Labels (je Person mit Geräten ein Label in ihrer Farbe und mit ihrem Icon) | direkt in Home Assistant, vom Device Manager automatisch gepflegt |
@@ -82,6 +82,30 @@ custom_components/device_manager/
 - **Du bist kein Administrator:** Das Panel ist bewusst nur für Admins
   sichtbar.
 
+## Einstellungen (Zahnrad oben rechts)
+
+Hier legst du fest, wie der Device Manager seine Festlegungen in Home
+Assistant abbildet:
+
+- **Unterbereiche:** als eigener Bereich „Schlafzimmer · Bett links“, als
+  eigener Bereich „Bett links“ oder als Label „Bett links“ (das Gerät steht
+  dann im Bereich „Schlafzimmer“). Für Labels gibt es eine Standardfarbe;
+  jeder Unterbereich kann eine eigene haben. Beim Umstellen werden vorhandene
+  Unterbereiche umgewandelt – vorher zeigt eine Vorschau, was sich ändert.
+- **Personen als Labels:** ein/aus. Aus entfernt die Personen-Labels.
+- **Kategorien als Labels:** ein/aus, dazu je Kategorie das Häkchen „Als
+  Label in Home Assistant“ (Unterkategorien erben es). Ein Gerät trägt die
+  Labels seiner ganzen Kategorie-Kette. Standardfarbe + eigene Farbe je
+  Kategorie.
+
+Labels des Device Managers erscheinen nicht in der Label-Ansicht, tragen in
+HA eine Beschreibung „Device Manager: … bitte nicht löschen“ und existieren
+nur, solange mindestens ein Gerät sie trägt.
+
+**Gleiche Namen:** Der erste behält seinen Namen, weitere bekommen „ 2“, „ 3“.
+Löst sich ein Konflikt auf, rücken die Zähler nach. Fremde Bereiche und
+Labels werden nie umbenannt oder übernommen.
+
 ## Bedienung in Kürze
 
 - **Mehrfachauswahl:** Strg-Klick markiert einzelne Geräte, Shift-Klick einen
@@ -98,12 +122,9 @@ custom_components/device_manager/
   Anlegen geht im Device Manager (ohne Benutzerkonto und Geräte-Tracker).
   Wird eine Person gelöscht, entfernt der Device Manager automatisch ihre
   Geräte-Zuordnungen und ihre Farbe; die Geräte stehen dann unter „Ohne Person“.
-- Gibt es schon ein Label mit dem Namen einer Person, wird es deren
-  Personen-Label. Geräte, die es tragen und noch keiner Person gehören, werden
-  der Person zugeordnet; bei Geräten einer anderen Person entfällt das Label.
-- Personen-Labels pflegt der Device Manager: Von Hand in HA vergebene oder
-  entfernte Personen-Labels setzt er beim nächsten Abgleich zurück. In HA
-  tragen sie eine Beschreibung, die darauf hinweist und vom Löschen abrät.
+- Labels des Device Managers (Personen, Kategorien, Unterbereiche) pflegt er
+  selbst: Von Hand in HA vergebene, entfernte oder umbenannte setzt er beim
+  nächsten Abgleich zurück.
 - Links auf der eingebetteten Geräteseite (z. B. zu Automationen) führen aus
   dem Device Manager heraus; der Zurück-Pfeil schließt nur die Geräteseite.
 - Abweichende Bereiche einzelner Entitäten werden nicht angezeigt.

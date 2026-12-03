@@ -433,7 +433,7 @@ class DeviceManagerPanel extends HTMLElement {
   /** „+“-Knopf oben: neue Gruppe in der aktuellen Ansicht anlegen. */
   _createGroup() {
     if (this._view === "categories") {
-      this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null, offer: {} });
+      this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: null, offer: {}, haLabel: null, color: "" });
     } else if (this._view === "areas") {
       this._openDialog({ type: "area", mode: "create", name: "", icon: "", floorId: "" });
     } else if (this._view === "labels") {
@@ -760,6 +760,9 @@ class DeviceManagerPanel extends HTMLElement {
           <span>Device Manager</span>
           <span class="version" id="version"></span>
         </span>
+        <button class="header-btn" id="settings-btn" title="Einstellungen" aria-label="Einstellungen">
+          <ha-icon icon="mdi:cog"></ha-icon>
+        </button>
       </header>
       <div class="layout">
         <aside id="aside">
@@ -816,6 +819,7 @@ class DeviceManagerPanel extends HTMLElement {
     this._aside.addEventListener("dragend", () => this._endDrag());
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
+    root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
     this._dialogHost.addEventListener("keydown", (ev) => this._onDialogKey(ev));
@@ -1277,11 +1281,19 @@ class DeviceManagerPanel extends HTMLElement {
         const sub = this._view === "areas" ? this._area(id) : null;
         switch (action) {
           case "area-add-sub":
-            this._openDialog({ type: "subarea", mode: "create", parentId: id, name: "", icon: "" });
+            this._openDialog({ type: "subarea", mode: "create", parentId: id, name: "", icon: "", color: "" });
             return;
           case "cat-edit":
             if (sub && sub.parent_id) {
-              this._openDialog({ type: "subarea", mode: "edit", id, parentId: sub.parent_id, name: sub.short_name, icon: sub.icon || "" });
+              this._openDialog({
+                type: "subarea",
+                mode: "edit",
+                id,
+                parentId: sub.parent_id,
+                name: sub.short_name,
+                icon: sub.icon || "",
+                color: sub.color || "",
+              });
             } else if (sub) {
               this._openDialog({ type: "area", mode: "edit", id, name: sub.name, icon: sub.icon || "", floorId: sub.floor_id || "" });
             } else if (this._view === "labels" && this._label(id)) {
@@ -1324,7 +1336,7 @@ class DeviceManagerPanel extends HTMLElement {
       }
       switch (action) {
         case "cat-add-child":
-          this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id, offer: {} });
+          this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id, offer: {}, haLabel: null, color: "" });
           return;
         case "cat-edit": {
           const c = this._cat(id);
@@ -1337,6 +1349,8 @@ class DeviceManagerPanel extends HTMLElement {
               icon: c.icon,
               parentId: c.parent_id ?? null,
               offer: { ...(c.offer || {}) },
+              haLabel: c.ha_label ?? null,
+              color: c.color || "",
             });
           }
           return;
@@ -1634,7 +1648,8 @@ class DeviceManagerPanel extends HTMLElement {
           </select>
         </label>
         <div class="field" id="dlg-icon-field"></div>
-        <div class="field" id="dlg-offer">${this._offerFieldsHtml(d)}</div>`;
+        <div class="field" id="dlg-offer">${this._offerFieldsHtml(d)}</div>
+        ${this._settings().category_labels ? `<div class="field" id="dlg-catlabel">${this._categoryLabelFieldsHtml(d)}</div>` : ""}`;
       actions += `<button data-action="dlg-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
     } else if (d.type === "delete") {
       const c = this._cat(d.id);
@@ -1724,6 +1739,8 @@ class DeviceManagerPanel extends HTMLElement {
           <ha-icon icon="mdi:plus"></ha-icon> Neues Label anlegen
         </button>`;
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
+    } else if (d.type === "settings") {
+      ({ title, body, actions } = this._settingsDialogParts(d, cancel));
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -1745,9 +1762,17 @@ class DeviceManagerPanel extends HTMLElement {
           <span>Name</span>
           <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
         </label>
-        <p class="hint small" id="dlg-fullname">In Home Assistant: „${e(this._subAreaFullName(parentName, d.name))}“</p>
+        <p class="hint small" id="dlg-fullname">${e(this._subAreaHaText(parentName, d.name))}</p>
         ${d.mode === "edit" ? this._areaParentFieldHtml(d.id, d.newParent ?? d.parentId, false) : ""}
-        <div class="field" id="dlg-icon-field"></div>`;
+        <div class="field" id="dlg-icon-field"></div>
+        ${
+          this._settings().subarea_mode === "label"
+            ? `<div class="field">
+                 <span class="field-title">Label-Farbe (keine = Standard aus den Einstellungen)</span>
+                 ${this._swatchesHtml(d.color)}
+               </div>`
+            : ""
+        }`;
       actions += `<button data-action="dlg-subarea-save">${d.mode === "create" ? "Anlegen" : "Speichern"}</button>`;
     } else if (d.type === "area") {
       // Hauptbereich: Name, Etage, Icon – wird direkt in HA angelegt/geändert
@@ -1904,6 +1929,120 @@ class DeviceManagerPanel extends HTMLElement {
     return `${parentName} · ${(shortName || "").trim() || "…"}`;
   }
 
+  // ------------------------------------------------------------ Einstellungen (Zahnrad)
+
+  _openSettings() {
+    if (!this._data) return;
+    this._openDialog({ type: "settings", step: "edit", s: { ...this._settings() }, changes: [] });
+  }
+
+  /**
+   * Einstellungsdialog. Schritt „edit“: Optionen. Schritt „confirm“: Vorschau,
+   * was sich in HA ändern würde (Unterbereiche umwandeln, Labels anlegen/
+   * entfernen) – erst „Übernehmen“ ändert etwas.
+   */
+  _settingsDialogParts(d, cancel) {
+    const e = (v) => this._escape(v);
+    const s = d.s;
+    if (d.step === "confirm") {
+      return {
+        title: "Einstellungen übernehmen?",
+        body: `
+          <p>Dadurch ändert sich in Home Assistant:</p>
+          <ul class="changes">${d.changes.map((c) => `<li>${e(c)}</li>`).join("")}</ul>
+          <p class="hint small">Vorher ein Backup von Home Assistant ist empfehlenswert.</p>`,
+        actions: `<button class="secondary" data-action="dlg-settings-back">Zurück</button>
+                  <button data-action="dlg-settings-apply">Übernehmen</button>`,
+      };
+    }
+    const mode = (value, label, hint) => `
+      <label class="radio-row">
+        <input type="radio" name="dm-subarea-mode" value="${value}" ${s.subarea_mode === value ? "checked" : ""} />
+        <span><b>${label}</b><br /><span class="hint small">${hint}</span></span>
+      </label>`;
+    return {
+      title: "Einstellungen",
+      body: `
+        <div class="settings-group">
+          <h3>Bereiche: Unterbereiche in Home Assistant</h3>
+          ${mode("prefixed", "Eigener Bereich mit Hauptbereich im Namen", "z. B. Bereich „Schlafzimmer · Bett links“")}
+          ${mode("own_name", "Eigener Bereich nur mit eigenem Namen", "z. B. Bereich „Bett links“ (gleiche Namen bekommen einen Zähler)")}
+          ${mode("label", "Als Label", "Gerät steht im Bereich „Schlafzimmer“ und trägt das Label „Bett links“")}
+          ${
+            s.subarea_mode === "label"
+              ? `<span class="field-title">Standard-Labelfarbe der Unterbereiche</span>
+                 ${this._swatchesHtml(s.subarea_color, "subarea_color")}`
+              : ""
+          }
+        </div>
+        <div class="settings-group">
+          <h3>Personen</h3>
+          <label class="offer-row">
+            <input type="checkbox" id="dlg-set-person" ${s.person_labels ? "checked" : ""} />
+            <span>Personen als Labels an den Geräten in Home Assistant</span>
+          </label>
+        </div>
+        <div class="settings-group">
+          <h3>Kategorien</h3>
+          <label class="offer-row">
+            <input type="checkbox" id="dlg-set-category" ${s.category_labels ? "checked" : ""} />
+            <span>Kategorien als Labels an den Geräten in Home Assistant</span>
+          </label>
+          ${
+            s.category_labels
+              ? `<p class="hint small">Welche Kategorien: Häkchen „Als Label in Home Assistant“ im
+                   Kategorie-Dialog. Ein Gerät trägt die Labels seiner ganzen Kategorie-Kette.</p>
+                 <span class="field-title">Standard-Labelfarbe der Kategorien</span>
+                 ${this._swatchesHtml(s.category_color, "category_color")}`
+              : ""
+          }
+        </div>`,
+      actions: `${cancel}<button data-action="dlg-settings-save">Speichern</button>`,
+    };
+  }
+
+  /** „Speichern“: Vorschau holen; gibt es Änderungen in HA, erst bestätigen lassen. */
+  async _saveSettings() {
+    const d = this._dialog;
+    try {
+      const res = await this._hass.callWS({ type: "device_manager/settings/preview", settings: d.s });
+      if (res.changes && res.changes.length) {
+        d.step = "confirm";
+        d.changes = res.changes;
+        this._renderDialog();
+        return;
+      }
+      await this._applySettings();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  async _applySettings() {
+    const d = this._dialog;
+    try {
+      await this._hass.callWS({ type: "device_manager/settings/save", settings: d.s });
+      this._closeDialog();
+      this._toast("Einstellungen übernommen");
+      this._load();
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
+  /** Vorschau im Unterbereich-Dialog: So erscheint er in HA (je nach Einstellung). */
+  _subAreaHaText(parentName, shortName) {
+    const short = (shortName || "").trim() || "…";
+    switch (this._settings().subarea_mode) {
+      case "own_name":
+        return `In Home Assistant: Bereich „${short}“ (bei gleichen Namen mit Zähler)`;
+      case "label":
+        return `In Home Assistant: Bereich „${parentName}“ mit Label „${short}“`;
+      default:
+        return `In Home Assistant: Bereich „${this._subAreaFullName(parentName, shortName)}“`;
+    }
+  }
+
   async _saveSubArea() {
     const d = this._dialog;
     const name = (d.name || "").trim();
@@ -1920,6 +2059,7 @@ class DeviceManagerPanel extends HTMLElement {
       d.mode === "create"
         ? { type: "device_manager/area/create_sub", parent_id: d.parentId, name, icon }
         : { type: "device_manager/area/update_sub", area_id: d.id, name, icon };
+    if (this._settings().subarea_mode === "label") msg.color = d.color || "";
     try {
       await this._hass.callWS(msg);
       // Hauptbereich geändert → umhängen (null = eigenständiger Bereich)
@@ -1969,14 +2109,16 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /** Runde Farbfelder (HA-Palette + „keine Farbe“; eine eigene #rrggbb-Farbe bleibt wählbar). */
-  _swatchesHtml(current) {
+  _swatchesHtml(current, target = "color") {
+    // target: wohin die gewählte Farbe geschrieben wird (Dialog-Feld bzw. im
+    // Einstellungsdialog der Schlüssel der Einstellung)
     const e = (v) => this._escape(v);
     const custom = current && !LABEL_COLORS.includes(current) ? [current] : [];
     const swatch = (c) => `
       <button class="swatch${(current || "") === c ? " selected" : ""}" data-action="dlg-color" data-color="${e(c)}"
               title="${c ? e(c) : "Keine Farbe"}" aria-label="${c ? e(c) : "Keine Farbe"}"
               style="${c ? `background: ${e(this._colorCss(c))}` : ""}">${c ? "" : '<ha-icon icon="mdi:cancel"></ha-icon>'}</button>`;
-    return `<div class="swatches">${["", ...LABEL_COLORS, ...custom].map(swatch).join("")}</div>`;
+    return `<div class="swatches" data-target="${e(target)}">${["", ...LABEL_COLORS, ...custom].map(swatch).join("")}</div>`;
   }
 
   async _savePerson() {
@@ -2230,6 +2372,55 @@ class DeviceManagerPanel extends HTMLElement {
       ${rows}`;
   }
 
+  /** Globale Einstellungen (vom Backend; Standardwerte, solange nichts geladen ist). */
+  _settings() {
+    return (
+      (this._data && this._data.settings) || {
+        subarea_mode: "prefixed",
+        subarea_color: null,
+        person_labels: true,
+        category_labels: false,
+        category_color: null,
+      }
+    );
+  }
+
+  /** Wird Kategorie `catId` als Label abgebildet? (null = wie übergeordnet, oben: ja) */
+  _catLabeled(catId) {
+    let cat = this._cat(catId);
+    const seen = new Set();
+    while (cat && !seen.has(cat.id)) {
+      if (cat.ha_label === true || cat.ha_label === false) return cat.ha_label;
+      seen.add(cat.id);
+      cat = cat.parent_id ? this._cat(cat.parent_id) : null;
+    }
+    return true;
+  }
+
+  /**
+   * Abschnitt „Als Label in HA“ im Kategorie-Dialog (nur wenn Kategorien als
+   * Labels eingeschaltet sind): Häkchen mit Erben wie bei „Geräte anbieten für“,
+   * dazu die Label-Farbe (keine Farbe = geerbt bzw. Standardfarbe).
+   */
+  _categoryLabelFieldsHtml(d) {
+    const own = d.haLabel ?? null;
+    const inherited = d.parentId ? this._catLabeled(d.parentId) : true;
+    const checked = own ?? inherited;
+    return `
+      <div class="field-title-row">
+        <span class="field-title">Home Assistant</span>
+        <ha-icon class="info" icon="mdi:information-outline"
+                 title="Ist der Haken gesetzt, tragen die Geräte dieser Kategorie (und ihrer Unterkategorien) in Home Assistant ein Label mit dem Kategorienamen. Ohne eigene Farbe gilt die der übergeordneten Kategorie bzw. die Standardfarbe aus den Einstellungen."></ha-icon>
+      </div>
+      <label class="offer-row">
+        <input type="checkbox" id="dlg-ha-label" ${checked ? "checked" : ""} />
+        <span>Als Label in Home Assistant</span>
+        ${d.parentId && own === null ? `<span class="note">geerbt</span>` : ""}
+      </label>
+      <span class="field-title">Label-Farbe (keine = geerbt/Standard)</span>
+      ${this._swatchesHtml(d.color)}`;
+  }
+
   /** Wert, den die Kategorie im Dialog für `view` erben würde (Hauptkategorie: nein). */
   _offerInherited(d, view) {
     return d.parentId ? this._offers(d.parentId, view) : false;
@@ -2447,12 +2638,26 @@ class DeviceManagerPanel extends HTMLElement {
         // Aus „Labels hinzufügen …“ heraus: danach dorthin zurück, neues Label abgehakt
         this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "", returnTo: this._dialog });
         return;
-      case "dlg-color":
-        this._dialog.color = a.dataset.color;
-        this._dialogHost.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
+      case "dlg-color": {
+        const group = a.closest(".swatches");
+        const target = (group && group.dataset.target) || "color";
+        if (this._dialog.type === "settings") this._dialog.s[target] = a.dataset.color || null;
+        else this._dialog[target] = a.dataset.color;
+        if (group) group.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
         return;
+      }
       case "dlg-label-save":
         this._saveLabel();
+        return;
+      case "dlg-settings-save":
+        this._saveSettings();
+        return;
+      case "dlg-settings-apply":
+        this._applySettings();
+        return;
+      case "dlg-settings-back":
+        this._dialog.step = "edit";
+        this._renderDialog();
         return;
       case "dlg-person-save":
         this._savePerson();
@@ -2470,6 +2675,16 @@ class DeviceManagerPanel extends HTMLElement {
   _onDialogInput(ev) {
     const d = this._dialog;
     if (!d) return;
+    if (d.type === "settings") {
+      const t = ev.target;
+      const before = JSON.stringify(d.s);
+      if (t.name === "dm-subarea-mode" && t.checked) d.s.subarea_mode = t.value;
+      else if (t.id === "dlg-set-person") d.s.person_labels = t.checked;
+      else if (t.id === "dlg-set-category") d.s.category_labels = t.checked;
+      // Farbauswahl ein-/ausblenden (input + change feuern beide → nur bei Änderung)
+      if (JSON.stringify(d.s) !== before) this._renderDialog();
+      return;
+    }
     if (d.type === "add-devices") {
       const t = ev.target;
       if (t.id === "dlg-search") {
@@ -2517,7 +2732,8 @@ class DeviceManagerPanel extends HTMLElement {
         const full = this._dialogHost.querySelector("#dlg-fullname");
         if (full && d.type === "subarea") {
           const parent = this._area(d.parentId);
-          full.textContent = `In Home Assistant: „${this._subAreaFullName(parent ? parent.name : "", d.name)}“`;
+          const parentName = d.newParent ? (this._area(d.newParent) || {}).name : parent ? parent.name : "";
+          full.textContent = this._subAreaHaText(parentName || "", d.name);
         }
         break;
       }
@@ -2534,8 +2750,8 @@ class DeviceManagerPanel extends HTMLElement {
         if (full && d.type === "subarea") {
           const p = d.newParent ? this._area(d.newParent) : null;
           full.textContent = p
-            ? `In Home Assistant: „${this._subAreaFullName(p.name, d.name)}“`
-            : `In Home Assistant: „${(d.name || "").trim() || "…"}“ (eigenständiger Bereich)`;
+            ? this._subAreaHaText(p.name, d.name)
+            : `In Home Assistant: Bereich „${(d.name || "").trim() || "…"}“ (eigenständiger Bereich)`;
         }
         break;
       }
@@ -2547,6 +2763,18 @@ class DeviceManagerPanel extends HTMLElement {
         // „Wie übergeordnet (ja/nein)“ hängt vom Elternteil ab → neu zeichnen
         const offer = this._dialogHost.querySelector("#dlg-offer");
         if (offer) offer.innerHTML = this._offerFieldsHtml(d);
+        const catLabel = this._dialogHost.querySelector("#dlg-catlabel");
+        if (catLabel) catLabel.innerHTML = this._categoryLabelFieldsHtml(d);
+        break;
+      }
+      case "dlg-ha-label": {
+        // Wie bei „Geräte anbieten“: gleich dem geerbten Wert → erben (null)
+        const inherited = d.parentId ? this._catLabeled(d.parentId) : true;
+        const next = ev.target.checked === inherited ? null : ev.target.checked;
+        if (next === (d.haLabel ?? null)) break;
+        d.haLabel = next;
+        const catLabel = this._dialogHost.querySelector("#dlg-catlabel");
+        if (catLabel) catLabel.innerHTML = this._categoryLabelFieldsHtml(d);
         break;
       }
       case "dlg-icon-text": {
@@ -2601,6 +2829,11 @@ class DeviceManagerPanel extends HTMLElement {
       d.mode === "create"
         ? { type: "device_manager/category/create", name, icon, parent_id, offer }
         : { type: "device_manager/category/update", category_id: d.id, name, icon, parent_id, offer };
+    // Label-Einstellungen nur senden, wenn sie im Dialog zu sehen waren
+    if (this._settings().category_labels) {
+      msg.ha_label = d.haLabel ?? null;
+      msg.color = d.color || "";
+    }
     try {
       await this._hass.callWS(msg);
       this._closeDialog();
@@ -2699,6 +2932,13 @@ const STYLES = `
     font-size: 20px;
   }
   .logo { height: 32px; width: 32px; flex: none; margin-left: 4px; }
+  /* Zahnrad rechts in der Kopfzeile */
+  .header-btn {
+    margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; border: none; border-radius: 50%; cursor: pointer;
+    background: none; color: inherit; --mdc-icon-size: 24px;
+  }
+  .header-btn:hover { background: rgba(255, 255, 255, 0.12); }
   .brand { display: flex; align-items: baseline; gap: 8px; }
   .version { font-size: 12px; opacity: 0.75; }
 
@@ -3012,6 +3252,17 @@ const STYLES = `
   .offer-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; cursor: pointer; }
   .field .offer-row input { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--primary-color); }
   .offer-row .note { font-size: 12px; color: var(--secondary-text-color); }
+  .offer-row input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary-color); }
+
+  /* Einstellungsdialog */
+  .settings-group + .settings-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider-color); }
+  .settings-group h3 { margin: 0 0 6px 0; font-size: 15px; font-weight: 500; }
+  .settings-group .swatches { margin: 4px 0 2px 0; }
+  .radio-row { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; cursor: pointer; }
+  .radio-row input { margin: 3px 0 0 0; accent-color: var(--primary-color); }
+  .radio-row .hint.small { margin: 0; }
+  ul.changes { margin: 6px 0 10px 0; padding-left: 20px; }
+  ul.changes li { margin-bottom: 6px; }
 
   /* Fenster „Geräte hinzufügen“ */
   .dialog.wide { max-width: 520px; }

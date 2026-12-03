@@ -17,7 +17,6 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
@@ -62,6 +61,8 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_label_update,
         ws_label_delete,
         ws_person_update,
+        ws_settings_preview,
+        ws_settings_save,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -106,9 +107,10 @@ async def ws_data(
     # liefert in neueren HA-Versionen nicht die Schlüssel (anders als bei dict).
     await store.async_cleanup({device.id for device in all_devices})
 
-    # Labels, die Personen spiegeln, gehören zur Personen-Ansicht und werden
-    # in der Label-Ansicht ausgeblendet (auch an den Geräten)
-    person_label_ids = _get_sync(hass).person_label_ids()
+    sync = _get_sync(hass)
+    # Labels, die der Device Manager pflegt (Personen, Kategorien, Unterbereiche),
+    # werden in der Label-Ansicht ausgeblendet (auch an den Geräten)
+    managed_ids = sync.managed_label_ids()
 
     devices = [
         {
@@ -117,33 +119,18 @@ async def ws_data(
             "name": device.name_by_user or device.name or "(ohne Namen)",
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
-            # Bereich und Labels kommen aus HA selbst
-            "area_id": device.area_id,
-            "labels": sorted(device.labels - person_label_ids),
+            # Bereich aus HA – oder der Label-Unterbereich, zu dem es gehört
+            "area_id": sync.panel_device_area(device),
+            "labels": sorted(device.labels - managed_ids),
             # Person kommt aus unserem eigenen Store
             "person_id": store.person_of(device.id),
         }
         for device in all_devices
     ]
 
-    # Bereiche von HA. Unterbereiche (store.sub_areas) bekommen ihren
-    # Hauptbereich und Kurznamen mit, damit das Panel sie als Baum zeigt.
-    area_list = ar.async_get(hass).async_list_areas()
-    area_ids = {area.id for area in area_list}
-    areas = []
-    for area in area_list:
-        sub = store.sub_areas.get(area.id)
-        is_sub = sub is not None and sub["parent_id"] in area_ids
-        areas.append(
-            {
-                "id": area.id,
-                "name": area.name,  # voller Name, z. B. „Schlafzimmer · Bett links“
-                "icon": area.icon,
-                "floor_id": area.floor_id,
-                "parent_id": sub["parent_id"] if is_sub else None,
-                "short_name": sub["name"] if is_sub else None,
-            }
-        )
+    # Bereiche von HA plus Unterbereiche (je nach Einstellung eigene HA-Bereiche
+    # oder nur bei uns), mit Hauptbereich und Kurzname für den Baum im Panel
+    areas = sync.panel_areas()
     # Etagen für die Auswahl im Bereich-Dialog (in HA-Reihenfolge: nach Ebene)
     floors = sorted(
         fr.async_get(hass).async_list_floors(),
@@ -158,7 +145,7 @@ async def ws_data(
             "description": label.description,
         }
         for label in lr.async_get(hass).async_list_labels()
-        if label.label_id not in person_label_ids
+        if label.label_id not in managed_ids
     ]
 
     connection.send_result(
@@ -182,6 +169,7 @@ async def ws_data(
                 for p in get_persons(hass)
             ],
             "floors": [{"id": f.floor_id, "name": f.name, "icon": f.icon} for f in floors],
+            "settings": store.settings,
         },
     )
 
@@ -196,6 +184,9 @@ async def ws_data(
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("parent_id"): PARENT_SCHEMA,
         vol.Optional("offer"): OFFER_SCHEMA,
+        # Als Label in HA: true/false, null = wie übergeordnet
+        vol.Optional("ha_label"): vol.Any(None, cv.boolean),
+        vol.Optional("color"): vol.Any(None, "", cv.string),
     }
 )
 @websocket_api.require_admin
@@ -209,11 +200,17 @@ async def ws_category_create(
         return
     try:
         category = await store.async_create_category(
-            msg["name"], msg.get("icon"), msg.get("parent_id"), msg.get("offer")
+            msg["name"],
+            msg.get("icon"),
+            msg.get("parent_id"),
+            msg.get("offer"),
+            msg.get("ha_label"),
+            msg.get("color"),
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    await _get_sync(hass).async_sync_all()
     connection.send_result(msg["id"], category)
 
 
@@ -226,6 +223,8 @@ async def ws_category_create(
         # Fehlt der Schlüssel, bleibt der Elternteil; null = Hauptkategorie
         vol.Optional("parent_id"): PARENT_SCHEMA,
         vol.Optional("offer"): OFFER_SCHEMA,
+        vol.Optional("ha_label"): vol.Any(None, cv.boolean),
+        vol.Optional("color"): vol.Any(None, "", cv.string),
     }
 )
 @websocket_api.require_admin
@@ -244,10 +243,13 @@ async def ws_category_update(
             icon=msg.get("icon"),
             parent_id=msg.get("parent_id", UNCHANGED),
             offer=msg.get("offer"),
+            ha_label=msg.get("ha_label", UNCHANGED),
+            color=msg.get("color", UNCHANGED),
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    await _get_sync(hass).async_sync_all()  # Kategorie-Labels nachziehen
     connection.send_result(msg["id"], category)
 
 
@@ -271,6 +273,7 @@ async def ws_category_delete(
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    await _get_sync(hass).async_sync_all()
     connection.send_result(msg["id"])
 
 
@@ -299,6 +302,7 @@ async def ws_category_move(
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    await _get_sync(hass).async_sync_all()  # Label-Kette der Geräte ändert sich
     connection.send_result(msg["id"])
 
 
@@ -377,6 +381,7 @@ async def ws_device_assign(
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    await _get_sync(hass).async_sync_all()  # Kategorie-Labels der Geräte
     connection.send_result(msg["id"])
 
 
@@ -411,7 +416,7 @@ async def ws_device_assign_person(
         return
     await store.async_assign_person(msg["device_ids"], person_id)
     # Personen-Label in HA nachziehen (anlegen, an Geräte hängen, ggf. löschen)
-    await _get_sync(hass).async_sync_person_labels()
+    await _get_sync(hass).async_sync_all()
     connection.send_result(msg["id"])
 
 
@@ -451,6 +456,7 @@ async def ws_device_set_area(
         vol.Required("parent_id"): cv.string,
         vol.Required("name"): NAME_SCHEMA,  # Kurzname, z. B. „Bett links“
         vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("color"): vol.Any(None, "", cv.string),  # Label-Farbe (Label-Modus)
     }
 )
 @websocket_api.require_admin
@@ -465,7 +471,7 @@ async def ws_area_create_sub(
         return
     try:
         area_id = await _get_sync(hass).async_create_sub_area(
-            msg["parent_id"], msg["name"], msg.get("icon")
+            msg["parent_id"], msg["name"], msg.get("icon"), msg.get("color")
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -479,6 +485,7 @@ async def ws_area_create_sub(
         vol.Required("area_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
+        vol.Optional("color"): vol.Any(None, "", cv.string),
     }
 )
 @websocket_api.require_admin
@@ -493,7 +500,7 @@ async def ws_area_update_sub(
         return
     try:
         await _get_sync(hass).async_update_sub_area(
-            msg["area_id"], msg.get("name"), msg.get("icon")
+            msg["area_id"], msg.get("name"), msg.get("icon"), msg.get("color", UNCHANGED)
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -785,5 +792,63 @@ async def ws_person_update(
     await store.async_set_person_style(
         msg["person_id"], msg.get("color", UNCHANGED), msg.get("icon", UNCHANGED)
     )
-    await _get_sync(hass).async_sync_person_labels()
+    await _get_sync(hass).async_sync_all()
     connection.send_result(msg["id"])
+
+
+# ---------------------------------------------------------------------- Einstellungen
+
+SETTINGS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("subarea_mode"): vol.In(["prefixed", "own_name", "label"]),
+        vol.Optional("subarea_color"): vol.Any(None, "", cv.string),
+        vol.Optional("person_labels"): cv.boolean,
+        vol.Optional("category_labels"): cv.boolean,
+        vol.Optional("category_color"): vol.Any(None, "", cv.string),
+    }
+)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/preview",
+        vol.Required("settings"): SETTINGS_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_settings_preview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Was würde sich in HA ändern, wenn diese Einstellungen gälten? (Liste von Sätzen)"""
+    if _get_store(hass, connection, msg) is None:
+        return
+    connection.send_result(
+        msg["id"], {"changes": _get_sync(hass).async_preview_settings(msg["settings"])}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/save",
+        vol.Required("settings"): SETTINGS_SCHEMA,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_settings_save(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Einstellungen übernehmen (wandelt Unterbereiche bei Bedarf um, gleicht Labels ab)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        settings = await _get_sync(hass).async_apply_settings(msg["settings"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], settings)

@@ -2,7 +2,7 @@
 
 Eigene Geräteverwaltung für Home Assistant mit eigenem Eintrag in der Seitenleiste.
 
-**Status:** Version 0.11 – Seitenleiste mit Gruppierungen, Zuordnungen und eingebetteter Geräteseite.
+**Status:** Version 0.12 – Seitenleiste mit Gruppierungen, Zuordnungen, eingebetteter Geräteseite und Einstellungen zur Abbildung in Home Assistant.
 
 ## Funktionen
 
@@ -16,6 +16,8 @@ Eigene Geräteverwaltung für Home Assistant mit eigenem Eintrag in der Seitenle
 - **Zuordnen**: Ziehen (auch mehrere markierte Geräte), „Verschieben nach …“ oder
   Plus-Fenster – jeweils mit Rückgängig.
 - **Geräteseite**: Ein Klick auf ein Gerät zeigt rechts die Geräteseite von Home Assistant.
+- **Einstellungen** (Zahnrad): Unterbereiche als Bereich mit/ohne Hauptbereich im Namen oder
+  als Label; Personen und Kategorien wahlweise als Labels; gleiche Namen bekommen Zähler.
 
 > **Achtung:** Bereiche, Labels und Personen-Labels werden direkt in Home Assistant
 > geändert. Vor dem ersten Einsatz ein Backup anlegen.

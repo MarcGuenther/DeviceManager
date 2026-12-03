@@ -14,17 +14,25 @@ Aufbau der Datei (Feld "data"):
   ],
   "assignments": {"<device_id>": "<category_id>", ...},
   "person_assignments": {"<device_id>": "<person_id>", ...},   # HA-Personen
-  # Label in HA, das eine Person spiegelt; created = von uns angelegt
-  "person_labels": {"<person_id>": {"label_id": "...", "created": true}, ...},
-  # Farbe je Person (HA-Farbname oder #rrggbb); wird aufs Personen-Label übertragen
+  # Farbe/Icon je Person; werden aufs Personen-Label übertragen
   "person_colors": {"<person_id>": "light-blue", ...},
-  # Icon je Person; wird aufs Personen-Label übertragen (sonst mdi:account)
   "person_icons": {"<person_id>": "mdi:face-woman", ...},
-  # Unterbereiche: HA-Bereich → Hauptbereich und Kurzname („Bett links“).
-  # In HA heißt der Bereich „<Hauptbereich> · <Kurzname>“.
-  "sub_areas": {"<area_id>": {"parent_id": "<area_id>", "name": "Bett links"}, ...},
+  # Unterbereiche (eigene Objekte). Je nach Einstellung „subarea_mode“ sind
+  # sie in HA ein eigener Bereich (ha_area_id) oder nur ein Label.
+  "sub_areas": {"<sub_id>": {"parent_id": "<HA-Bereich>", "name": "Bett links",
+                "icon": null, "color": null, "ha_area_id": "<HA-Bereich>|null"}, ...},
+  # Nur im Label-Modus: Gerät → Unterbereich (in HA steht es im Hauptbereich)
+  "sub_area_members": {"<device_id>": "<sub_id>", ...},
+  # Alle Labels, die der Device Manager in HA pflegt. Schlüssel:
+  # "person:<id>", "cat:<id>", "sub:<id>"; created = von uns angelegt
+  "managed_labels": {"<key>": {"label_id": "...", "created": true}, ...},
+  "settings": {...},                  # globale Einstellungen, siehe DEFAULT_SETTINGS
   "unassigned_collapsed": false
 }
+
+Ältere Dateien: "person_labels" wird nach "managed_labels" übernommen,
+Unterbereiche ohne "ha_area_id" waren immer eigene HA-Bereiche (Schlüssel =
+Bereichs-ID).
 
 Kategorien bilden einen Baum: "parent_id" zeigt auf die übergeordnete
 Kategorie (null = Hauptkategorie). Die Liste bleibt flach; die Reihenfolge
@@ -62,6 +70,35 @@ from .const import (
 
 UNASSIGNED_NAME = "Nicht zugeordnet"
 
+# Abbildungsarten der Unterbereiche in HA
+SUBAREA_PREFIXED = "prefixed"  # eigener Bereich „Schlafzimmer · Bett links“
+SUBAREA_OWN_NAME = "own_name"  # eigener Bereich „Bett links“
+SUBAREA_LABEL = "label"  # Gerät im Hauptbereich + Label „Bett links“
+SUBAREA_MODES = (SUBAREA_PREFIXED, SUBAREA_OWN_NAME, SUBAREA_LABEL)
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "subarea_mode": SUBAREA_PREFIXED,
+    "subarea_color": None,  # Standard-Labelfarbe der Unterbereiche (Label-Modus)
+    "person_labels": True,  # Personen als Labels in HA
+    "category_labels": False,  # Kategorien als Labels in HA
+    "category_color": None,  # Standard-Labelfarbe der Kategorien
+}
+
+
+def clean_settings(raw: Any, base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Einstellungen bereinigen; `raw` darf nur einen Teil enthalten."""
+    settings = dict(DEFAULT_SETTINGS if base is None else base)
+    if isinstance(raw, dict):
+        if raw.get("subarea_mode") in SUBAREA_MODES:
+            settings["subarea_mode"] = raw["subarea_mode"]
+        for key in ("subarea_color", "category_color"):
+            if key in raw:
+                settings[key] = str(raw[key]) if raw[key] else None
+        for key in ("person_labels", "category_labels"):
+            if key in raw:
+                settings[key] = bool(raw[key])
+    return settings
+
 # Platzhalter für „Parameter nicht angegeben“, wo None schon eine Bedeutung hat
 UNCHANGED: Any = object()
 
@@ -96,10 +133,12 @@ class DeviceManagerStore:
         self.assignments: dict[str, str] = {}
         # Gerät → Person (ID der HA-Person). HA selbst kennt diese Zuordnung nicht.
         self.person_assignments: dict[str, str] = {}
-        self.person_labels: dict[str, dict[str, Any]] = {}
         self.person_colors: dict[str, str] = {}
         self.person_icons: dict[str, str] = {}
-        self.sub_areas: dict[str, dict[str, str]] = {}
+        self.sub_areas: dict[str, dict[str, Any]] = {}
+        self.sub_area_members: dict[str, str] = {}
+        self.managed_labels: dict[str, dict[str, Any]] = {}
+        self.settings: dict[str, Any] = dict(DEFAULT_SETTINGS)
         self.unassigned_collapsed: bool = False
 
     # ------------------------------------------------------------------ Laden/Speichern
@@ -109,15 +148,24 @@ class DeviceManagerStore:
         data = await self._store.async_load()
         if data is None:
             self.categories = [
-                {**category, "parent_id": None, "collapsed": False, "offer": _clean_offer(None)}
+                {
+                    **category,
+                    "parent_id": None,
+                    "collapsed": False,
+                    "offer": _clean_offer(None),
+                    "ha_label": None,
+                    "color": None,
+                }
                 for category in DEFAULT_CATEGORIES
             ]
             self.assignments = {}
             self.person_assignments = {}
-            self.person_labels = {}
             self.person_colors = {}
             self.person_icons = {}
             self.sub_areas = {}
+            self.sub_area_members = {}
+            self.managed_labels = {}
+            self.settings = dict(DEFAULT_SETTINGS)
             self.unassigned_collapsed = False
             await self._async_save(fire_event=False)
             return
@@ -130,6 +178,9 @@ class DeviceManagerStore:
                 "parent_id": str(c["parent_id"]) if c.get("parent_id") else None,
                 "collapsed": bool(c.get("collapsed", False)),
                 "offer": _clean_offer(c.get("offer")),
+                # Als Label in HA: True/False, None = wie übergeordnet (Hauptkategorie: ja)
+                "ha_label": None if c.get("ha_label") is None else bool(c["ha_label"]),
+                "color": str(c["color"]) if c.get("color") else None,
             }
             for c in data.get("categories", [])
             if "id" in c
@@ -142,22 +193,42 @@ class DeviceManagerStore:
         self.person_assignments = {
             str(k): str(v) for k, v in data.get("person_assignments", {}).items()
         }
-        self.person_labels = {
+        self.managed_labels = {
             str(k): {"label_id": str(v["label_id"]), "created": bool(v.get("created", False))}
-            for k, v in data.get("person_labels", {}).items()
+            for k, v in data.get("managed_labels", {}).items()
             if isinstance(v, dict) and v.get("label_id")
         }
+        # Ältere Dateien: Personen-Labels standen in "person_labels"
+        for person_id, v in data.get("person_labels", {}).items():
+            if isinstance(v, dict) and v.get("label_id"):
+                self.managed_labels.setdefault(
+                    f"person:{person_id}",
+                    {"label_id": str(v["label_id"]), "created": bool(v.get("created", False))},
+                )
         self.person_colors = {
             str(k): str(v) for k, v in data.get("person_colors", {}).items() if v
         }
         self.person_icons = {
             str(k): str(v) for k, v in data.get("person_icons", {}).items() if v
         }
-        self.sub_areas = {
-            str(k): {"parent_id": str(v["parent_id"]), "name": str(v.get("name", ""))}
-            for k, v in data.get("sub_areas", {}).items()
-            if isinstance(v, dict) and v.get("parent_id")
+        self.sub_areas = {}
+        for k, v in data.get("sub_areas", {}).items():
+            if not isinstance(v, dict) or not v.get("parent_id"):
+                continue
+            self.sub_areas[str(k)] = {
+                "parent_id": str(v["parent_id"]),
+                "name": str(v.get("name", "")),
+                "icon": str(v["icon"]) if v.get("icon") else None,
+                "color": str(v["color"]) if v.get("color") else None,
+                # Ältere Dateien: Schlüssel = HA-Bereich
+                "ha_area_id": str(v["ha_area_id"]) if v.get("ha_area_id") else (
+                    None if "ha_area_id" in v else str(k)
+                ),
+            }
+        self.sub_area_members = {
+            str(k): str(v) for k, v in data.get("sub_area_members", {}).items() if v
         }
+        self.settings = clean_settings(data.get("settings"))
         self.unassigned_collapsed = bool(data.get("unassigned_collapsed", False))
 
     def _repair_tree(self) -> None:
@@ -188,10 +259,12 @@ class DeviceManagerStore:
                 "categories": self.categories,
                 "assignments": self.assignments,
                 "person_assignments": self.person_assignments,
-                "person_labels": self.person_labels,
                 "person_colors": self.person_colors,
                 "person_icons": self.person_icons,
                 "sub_areas": self.sub_areas,
+                "sub_area_members": self.sub_area_members,
+                "managed_labels": self.managed_labels,
+                "settings": self.settings,
                 "unassigned_collapsed": self.unassigned_collapsed,
             }
         )
@@ -294,6 +367,8 @@ class DeviceManagerStore:
         icon: str | None,
         parent_id: str | None = None,
         offer: dict[str, bool | None] | None = None,
+        ha_label: bool | None = None,
+        color: str | None = None,
     ) -> dict[str, Any]:
         """Neue Kategorie anlegen, als letztes Kind von parent_id (None = Hauptkategorie)."""
         self._check_parent(None, parent_id)
@@ -304,6 +379,8 @@ class DeviceManagerStore:
             "parent_id": parent_id,
             "collapsed": False,
             "offer": _clean_offer(offer),
+            "ha_label": ha_label,
+            "color": color or None,
         }
         self.categories.append(category)
         if parent_id is not None:
@@ -319,8 +396,12 @@ class DeviceManagerStore:
         icon: str | None = None,
         parent_id: str | None | object = UNCHANGED,
         offer: dict[str, bool | None] | None = None,
+        ha_label: bool | None | object = UNCHANGED,
+        color: str | None | object = UNCHANGED,
     ) -> dict[str, Any]:
-        """Name, Icon, Elternteil und/oder „Geräte anbieten für …“ ändern.
+        """Name, Icon, Elternteil, „Geräte anbieten für …“, Label-Einstellung ändern.
+
+        ha_label: True/False/None (None = wie übergeordnet); color: "" = keine.
 
         None = unverändert, "" beim Icon = Standard-Icon. `offer` darf auch nur
         einzelne Ansichten enthalten, die übrigen bleiben. Beim Elternteil steht
@@ -340,6 +421,10 @@ class DeviceManagerStore:
             category["icon"] = icon or DEFAULT_ICON
         if offer is not None:
             category["offer"] = _clean_offer(offer, category["offer"])
+        if ha_label is not UNCHANGED:
+            category["ha_label"] = ha_label
+        if color is not UNCHANGED:
+            category["color"] = color or None
         if new_parent != category["parent_id"]:
             self.categories.remove(category)
             category["parent_id"] = new_parent
@@ -438,6 +523,12 @@ class DeviceManagerStore:
             else:
                 self.assignments[device_id] = category_id
         await self._async_save()
+
+    async def async_set_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Einstellungen (teilweise) setzen; liefert die neuen Einstellungen."""
+        self.settings = clean_settings(raw, self.settings)
+        await self._async_save()
+        return self.settings
 
     async def async_set_person_style(
         self, person_id: str, color: str | None | object = UNCHANGED, icon: str | None | object = UNCHANGED
