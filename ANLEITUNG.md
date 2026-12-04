@@ -82,6 +82,15 @@ custom_components/device_manager/
 - **Du bist kein Administrator:** Das Panel ist bewusst nur für Admins
   sichtbar.
 
+## Update (Knopf oben rechts, links neben dem Zahnrad)
+
+Ein Klick prüft, ob es eine neue Version gibt; ein Punkt am Knopf zeigt an,
+dass eine bereitsteht. „Update installieren und neu starten“ installiert sie
+und startet Home Assistant danach automatisch neu; die Seite lädt anschließend
+von selbst neu. Das funktioniert, wenn die Integration über HACS oder den
+Marketplace installiert ist (deren Update-Entität wird genutzt). Bei manueller
+Installation meldet der Dialog, dass es keine Update-Quelle gibt.
+
 ## Einstellungen (Zahnrad oben rechts)
 
 Hier legst du fest, wie der Device Manager seine Festlegungen in Home
