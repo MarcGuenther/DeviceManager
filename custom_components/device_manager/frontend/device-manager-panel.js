@@ -393,10 +393,23 @@ class DeviceManagerPanel extends HTMLElement {
     this._renderTree();
   }
 
-  /** Feste Vorgaben beim Betreten einer Ansicht: „Ohne Person“ ist immer zugeklappt. */
+  /**
+   * Feste Vorgabe beim Betreten einer Ansicht: Der Abschnitt ohne Zuordnung
+   * („Nicht zugeordnet“, „Ohne Bereich“, „Ohne Label“, „Ohne Person“) ist
+   * immer zugeklappt.
+   */
   _applyViewDefaults() {
-    if (this._view === "persons") {
-      this._localCollapsed.persons.add(UNASSIGNED);
+    if (this._view === "categories") {
+      // Kategorien merken sich den Zustand im Backend
+      if (this._data && !this._data.unassigned_collapsed) {
+        this._data.unassigned_collapsed = true;
+        this._call({ type: "device_manager/category/collapse", category_id: UNASSIGNED, collapsed: true });
+      }
+      return;
+    }
+    const set = this._localCollapsed[this._view];
+    if (set && !set.has(UNASSIGNED)) {
+      set.add(UNASSIGNED);
       this._saveLocalCollapsed();
     }
   }
