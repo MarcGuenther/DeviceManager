@@ -11,8 +11,6 @@ Das Panel ruft sie mit hass.callWS({type: "device_manager/...", ...}) auf.
 
 from __future__ import annotations
 
-import asyncio
-import json
 from typing import Any
 
 import voluptuous as vol
@@ -20,7 +18,6 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
@@ -66,7 +63,6 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_person_update,
         ws_settings_preview,
         ws_settings_save,
-        ws_update_check,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -798,46 +794,6 @@ async def ws_person_update(
     )
     await _get_sync(hass).async_sync_all()
     connection.send_result(msg["id"])
-
-
-# ---------------------------------------------------------------------- Update
-
-# Repository auf GitHub, aus dem HACS/Marketplace die Integration installiert
-GITHUB_REPO = "MarcGuenther/DeviceManager"
-GITHUB_MANIFEST_URL = (
-    f"https://api.github.com/repos/{GITHUB_REPO}/contents/custom_components/{DOMAIN}/manifest.json"
-)
-
-
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/update/check"})
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_update_check(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Neueste Version direkt bei GitHub nachsehen (manifest.json im Hauptzweig).
-
-    Unabhängig davon, was HACS gerade weiß. Über die API statt über
-    raw.githubusercontent.com, weil dort Dateien minutenlang zwischengespeichert
-    werden. Ohne Anmeldung erlaubt GitHub 60 Abfragen pro Stunde – reicht.
-    """
-    installed = hass.data.get(DOMAIN, {}).get("version")
-    try:
-        session = async_get_clientsession(hass)
-        async with asyncio.timeout(10):
-            resp = await session.get(
-                GITHUB_MANIFEST_URL,
-                headers={"Accept": "application/vnd.github.raw+json", "Cache-Control": "no-cache"},
-            )
-            resp.raise_for_status()
-            manifest = json.loads(await resp.text())
-        latest = str(manifest.get("version") or "")
-    except Exception as err:  # noqa: BLE001 – Netzwerk/GitHub: nur melden
-        connection.send_result(msg["id"], {"installed": installed, "latest": None, "error": str(err)})
-        return
-    connection.send_result(msg["id"], {"installed": installed, "latest": latest, "error": None})
 
 
 # ---------------------------------------------------------------------- Einstellungen

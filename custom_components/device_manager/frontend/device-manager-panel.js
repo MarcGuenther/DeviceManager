@@ -150,7 +150,6 @@ class DeviceManagerPanel extends HTMLElement {
     // Eingebettete Geräteseite braucht jeden neuen Zustand (live Werte)
     if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
     this._refreshUpdateBadge();
-    if (this._dialog && this._dialog.type === "update") this._onUpdateHass();
     if (first) {
       this._renderShell();
       this._load();
@@ -1822,8 +1821,6 @@ class DeviceManagerPanel extends HTMLElement {
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
     } else if (d.type === "settings") {
       ({ title, body, actions } = this._settingsDialogParts(d, cancel));
-    } else if (d.type === "update") {
-      ({ title, body, actions } = this._updateDialogParts(d, cancel));
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -2028,10 +2025,9 @@ class DeviceManagerPanel extends HTMLElement {
 
   // ------------------------------------------------------------ Update (Knopf in der Kopfzeile)
   //
-  // Updates laufen über die Update-Entität, die HACS bzw. der Marketplace von
-  // HA für diese Integration anlegt (update.*, Titel „Device Manager“). Wir
-  // nutzen nur die offiziellen Dienste: homeassistant.update_entity (prüfen),
-  // update.install (installieren), homeassistant.restart (neu starten).
+  // Updates erledigt HACS bzw. der Marketplace über seine Update-Entität
+  // (update.*, Titel „Device Manager“). Der Knopf öffnet nur deren
+  // Standard-Dialog; einen eigenen Update-Ablauf gibt es bewusst nicht.
 
   /** Update-Entität des Device Managers suchen (Ergebnis gemerkt). */
   _updateEntityId() {
@@ -2058,256 +2054,27 @@ class DeviceManagerPanel extends HTMLElement {
     const eid = this._updateEntityId();
     const on = !!(eid && this._hass.states[eid].state === "on");
     btn.classList.toggle("has-update", on);
-    btn.title = on ? "Update verfügbar" : "Nach Updates suchen";
+    btn.title = on ? "Update verfügbar" : "Update";
   }
 
   /**
-   * Update prüfen – zweigleisig, damit es ohne Neustart klappt:
-   *  1. Der Device Manager fragt selbst bei GitHub nach der Version im
-   *     Hauptzweig (device_manager/update/check).
-   *  2. HACS/Marketplace soll ebenfalls neu nachsehen (hacs/repository/refresh).
-   * Ein Update gilt als verfügbar, wenn GitHub eine höhere Version meldet oder
-   * die Update-Entität von HACS eines anzeigt. Die Details stehen klein im Dialog.
+   * Klick auf den Update-Knopf: den Standard-Dialog von Home Assistant für die
+   * Update-Entität öffnen (wie unter Einstellungen → Updates). Dort stehen
+   * installierte und neue Version, Versionshinweise und „Installieren“.
+   * Offizieller Weg des Frontends: Ereignis „hass-more-info“.
    */
-  async _openUpdate() {
-    this._openDialog({ type: "update", step: "checking", diag: {} });
-    const d = this._dialog;
+  _openUpdate() {
     this._updateSearchedAt = 0; // beim Klick immer frisch suchen
     const eid = this._updateEntityId();
-
-    d.detail = "Frage bei GitHub nach der neuesten Version …";
-    this._renderDialog();
-    try {
-      const gh = await this._hass.callWS({ type: "device_manager/update/check" });
-      d.github = gh.latest;
-      d.installedVersion = gh.installed;
-      d.diag.github = gh.error ? `Fehler: ${gh.error}` : gh.latest;
-    } catch (err) {
-      d.diag.github = `Fehler: ${this._errMsg(err)}`;
-    }
-
-    if (eid) {
-      d.detail = "Lasse HACS die Informationen aktualisieren …";
-      this._renderDialog();
-      d.repoId = await this._refreshHacsRepository(eid, d.diag);
-      try {
-        await this._hass.callService("homeassistant", "update_entity", { entity_id: eid });
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      } catch (_e) {
-        /* dann zählt der letzte bekannte Stand */
-      }
-    }
-    if (this._dialog !== d) return; // inzwischen geschlossen
-
-    const st = eid ? this._hass.states[eid] : null;
-    d.diag.hacs = st ? `${st.attributes.latest_version || "?"} (${st.state === "on" ? "Update" : "kein Update"})` : "keine Update-Entität";
-    const installed = d.installedVersion || (this._data && this._data.version);
-    const githubNewer = !!d.github && this._versionGreater(d.github, installed);
-    if (!eid) d.step = githubNewer ? "no-source" : "none";
-    else d.step = githubNewer || (st && st.state === "on") ? "available" : "current";
-    this._renderDialog();
-  }
-
-  /** „0.12.10“ > „0.12.9“? (Zahlenweise; Nicht-Zahlen zählen als 0) */
-  _versionGreater(a, b) {
-    const pa = String(a || "").split(".").map((x) => parseInt(x, 10) || 0);
-    const pb = String(b || "").split(".").map((x) => parseInt(x, 10) || 0);
-    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-    }
-    return false;
-  }
-
-  /**
-   * Repository-Informationen in HACS (Marketplace) neu von GitHub holen –
-   * derselbe Befehl wie „Informationen aktualisieren“ in HACS. Die Repository-
-   * ID ist die interne Kennung (unique_id) der Update-Entität. Interner Befehl
-   * von HACS: Schlägt er fehl (z. B. nach einer HACS-Änderung), bleibt es beim
-   * bisher bekannten Stand.
-   */
-  async _refreshHacsRepository(eid, diag = {}) {
-    let entry;
-    try {
-      entry = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: eid });
-    } catch (err) {
-      diag.refresh = `Registry: ${this._errMsg(err)}`;
-      return null;
-    }
-    if (!entry || !entry.unique_id) {
-      diag.refresh = "keine Repository-ID";
-      return null;
-    }
-    // Plattform ist „hacs“; falls der Marketplace einmal anders heißt, auch das versuchen
-    const prefixes = [...new Set([entry.platform, "hacs"].filter(Boolean))];
-    this._hacsPrefix = null;
-    const errors = [];
-    for (const prefix of prefixes) {
-      try {
-        await this._hass.callWS({ type: `${prefix}/repository/refresh`, repository: entry.unique_id });
-        this._hacsPrefix = prefix;
-        diag.refresh = `ok (${prefix})`;
-        // HACS meldet den neuen Stand an die Update-Entität; kurz warten
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        return entry.unique_id;
-      } catch (err) {
-        errors.push(`${prefix}: ${this._errMsg(err)}`);
-      }
-    }
-    diag.refresh = `fehlgeschlagen (${errors.join("; ")})`;
-    return entry.unique_id;
-  }
-
-  /** Während Installation und Neustart darf der Dialog nicht geschlossen werden. */
-  _dialogLocked() {
-    const d = this._dialog;
-    return !!d && d.type === "update" && (d.step === "installing" || d.step === "restarting");
-  }
-
-  async _installUpdate() {
-    const d = this._dialog;
-    const eid = this._updateEntityId();
-    if (!eid) return;
-    const st = this._hass.states[eid];
-    d.step = "installing";
-    d.target = d.github || (st.attributes || {}).latest_version;
-    this._renderDialog();
-
-    // HACS kennt die neue Version noch nicht (Entität ohne Update), GitHub aber
-    // schon: direkt über HACS herunterladen lassen (ohne Versionsangabe =
-    // aktueller Stand des Hauptzweigs), dann neu starten
-    if (st.state !== "on" && d.repoId) {
-      try {
-        await this._hass.callWS({ type: `${this._hacsPrefix || "hacs"}/repository/download`, repository: d.repoId });
-        this._restartHa();
-      } catch (err) {
-        d.step = "error";
-        d.error = this._errMsg(err);
-        this._renderDialog();
-      }
+    if (!eid) {
+      this._toast(
+        "Keine Update-Quelle gefunden – Updates gibt es, wenn die Integration über HACS bzw. den Marketplace installiert ist."
+      );
       return;
     }
-
-    try {
-      await this._hass.callService("update", "install", { entity_id: eid });
-      this._onUpdateHass(); // vielleicht schon fertig
-      // Sicherung: Meldet die Update-Entität nach 3 Minuten immer noch keine
-      // fertige Installation, nicht ewig warten
-      setTimeout(() => {
-        if (this._dialog && this._dialog.type === "update" && this._dialog.step === "installing") {
-          this._dialog.step = "error";
-          this._dialog.error =
-            "Keine Rückmeldung, dass die Installation abgeschlossen ist. Bitte unter Einstellungen → Updates nachsehen.";
-          this._renderDialog();
-        }
-      }, 180000);
-    } catch (err) {
-      d.step = "error";
-      d.error = this._errMsg(err);
-      this._renderDialog();
-    }
-  }
-
-  /** Läuft bei jedem neuen Zustand von HA: Installation fertig? → neu starten. */
-  _onUpdateHass() {
-    const d = this._dialog;
-    if (!d || d.type !== "update" || d.step !== "installing") return;
-    const st = this._hass.states[this._updateEid];
-    if (!st || st.attributes.in_progress || st.state === "on") return;
-    this._restartHa();
-  }
-
-  async _restartHa() {
-    const d = this._dialog;
-    d.step = "restarting";
-    this._renderDialog();
-    try {
-      // Nach dem Neustart verbindet sich das Frontend wieder → Seite neu laden,
-      // damit die neue Version des Panels geladen wird
-      this._hass.connection.addEventListener("ready", () => window.location.reload());
-    } catch (_e) {
-      /* dann lädt man die Seite eben selbst neu */
-    }
-    try {
-      await this._hass.callService("homeassistant", "restart", {});
-    } catch (_e) {
-      /* die Verbindung bricht beim Neustart ab – das ist normal */
-    }
-  }
-
-  _updateDialogParts(d, cancel) {
-    const e = (v) => this._escape(v);
-    const eid = this._updateEid;
-    const st = eid ? this._hass.states[eid] : null;
-    const a = st ? st.attributes : {};
-    // Lesbare Versionen (aus manifest.json) vor den Commit-Kennungen von HACS
-    const installed = d.installedVersion || (this._data && this._data.version) || a.installed_version || "?";
-    const latest = d.github || a.latest_version || "?";
-    const close = `<button class="secondary" data-action="dlg-cancel">Schließen</button>`;
-    const notes = a.release_url
-      ? `<p><a href="${e(a.release_url)}" target="_blank" rel="noopener">Was ist neu? (Versionshinweise)</a></p>`
-      : "";
-    // Kleine Diagnosezeile: was GitHub und HACS gemeldet haben
-    const diag = d.diag && Object.keys(d.diag).length
-      ? `<p class="hint small diag">GitHub: ${e(d.diag.github || "–")} · HACS kennt: ${e(d.diag.hacs || "–")}
-           · HACS aktualisieren: ${e(d.diag.refresh || "–")}</p>`
-      : "";
-    switch (d.step) {
-      case "no-source":
-        return {
-          title: "Update",
-          body: `<p>Auf GitHub gibt es Version <b>${e(latest)}</b> (installiert: ${e(installed)}),
-                   aber keine Update-Quelle in Home Assistant.</p>
-                 <p class="hint small">Automatische Updates gibt es, wenn die Integration über HACS bzw.
-                   den Marketplace installiert ist.</p>${diag}`,
-          actions: close,
-        };
-      case "checking":
-        return { title: "Update", body: `<p>${e(d.detail || "Suche nach einer neuen Version …")}</p>`, actions: close };
-      case "none":
-        return {
-          title: "Update",
-          body: `<p>Für den Device Manager wurde keine Update-Quelle gefunden.</p>
-                 <p class="hint small">Updates über diesen Knopf gibt es, wenn die Integration über HACS
-                   oder den Marketplace von Home Assistant installiert ist. Bei manueller Installation
-                   bitte die Dateien von Hand ersetzen. Installierte Version: ${e(installed)}.</p>`,
-          actions: close,
-        };
-      case "current":
-        return {
-          title: "Update",
-          body: `<p>Der Device Manager ist aktuell (Version ${e(installed)}).</p>${diag}`,
-          actions: close,
-        };
-      case "available":
-        return {
-          title: "Update verfügbar",
-          body: `<p>Version <b>${e(latest)}</b> ist verfügbar (installiert: ${e(installed)}).</p>
-                 ${notes}
-                 <p class="hint small">Nach dem Update startet Home Assistant automatisch neu.
-                   Ein Backup vorher ist empfehlenswert.</p>${diag}`,
-          actions: `${cancel}<button data-action="dlg-update-install">Update installieren und neu starten</button>`,
-        };
-      case "installing":
-        return {
-          title: "Update wird installiert",
-          body: `<p>Version ${e(d.target || latest)} wird installiert … Danach startet Home Assistant neu.</p>
-                 <p class="hint small">Bitte das Fenster offen lassen.</p>`,
-          actions: "",
-        };
-      case "restarting":
-        return {
-          title: "Neustart",
-          body: `<p>Das Update ist installiert. Home Assistant startet neu …</p>
-                 <p class="hint small">Die Seite lädt danach von selbst neu. Falls nicht: Strg + F5.</p>`,
-          actions: "",
-        };
-      default:
-        return {
-          title: "Update fehlgeschlagen",
-          body: `<p>Das Update konnte nicht installiert werden.</p><p class="error">${e(d.error || "")}</p>${diag}`,
-          actions: close,
-        };
-    }
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true })
+    );
   }
 
   // ------------------------------------------------------------ Einstellungen (Zahnrad)
@@ -2963,8 +2730,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (!a) return;
     switch (a.dataset.action) {
       case "dlg-backdrop":
-        // nur Klick neben den Dialog; während Update/Neustart nicht schließbar
-        if (ev.target === a && !this._dialogLocked()) this._closeDialog();
+        if (ev.target === a) this._closeDialog(); // nur Klick neben den Dialog
         return;
       case "dlg-cancel": {
         // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
@@ -3033,9 +2799,6 @@ class DeviceManagerPanel extends HTMLElement {
         return;
       case "dlg-settings-save":
         this._saveSettings();
-        return;
-      case "dlg-update-install":
-        this._installUpdate();
         return;
       case "dlg-settings-apply":
         this._applySettings();
@@ -3176,7 +2939,7 @@ class DeviceManagerPanel extends HTMLElement {
     // schließt seine Liste) und dürfen nicht den Dialog speichern/schließen.
     if (ev.composedPath().some((n) => n.localName === "ha-icon-picker")) return;
     if (ev.key === "Escape") {
-      if (!this._dialogLocked()) this._closeDialog();
+      this._closeDialog();
     } else if (ev.key === "Enter" && !["select", "textarea"].includes(ev.target.localName) && this._dialog) {
       if (this._dialog.type === "category") this._saveCategory();
       else if (this._dialog.type === "subarea") this._saveSubArea();
