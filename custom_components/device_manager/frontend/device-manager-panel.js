@@ -695,7 +695,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   /**
    * Labels eines Geräts ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
-   * Alle Wege (Drag & Drop, Minus-Symbol, Dialog, Plus-Fenster) laufen hier
+   * Alle Wege (Drag & Drop, Dialog „Labels bearbeiten“, Plus-Fenster) laufen hier
    * zusammen. Wird in HA gespeichert; die Meldung bietet „Rückgängig“.
    */
   _applyLabels(deviceId, add, remove) {
@@ -987,26 +987,19 @@ class DeviceManagerPanel extends HTMLElement {
   /**
    * Symbole rechts an einer Gerätezeile. sectionId = Gruppe, unter der die
    * Zeile gerade steht (wichtig bei Labels, wo ein Gerät mehrfach erscheint).
-   *   Kategorien/Bereiche: „Verschieben nach …“ (genau eine Zuordnung)
-   *   Labels:              Plus „Labels hinzufügen …“ (Dialog), Minus „Aus
-   *                        diesem Label entfernen“ (fehlt unter „Ohne Label“)
+   *   Kategorien/Bereiche/Personen: „Verschieben nach …“ (genau eine Zuordnung)
+   *   Labels: „Labels bearbeiten …“ (Dialog mit Häkchen: hinzufügen und
+   *           entfernen in einem). Gleiches Pfeil-Symbol wie „Verschieben nach“.
    */
-  _deviceToolsHtml(dev, sectionId) {
+  _deviceToolsHtml(dev, _sectionId) {
     const e = (v) => this._escape(v);
-    const btn = (action, icon, title, extra = "") => `
-      <button class="icon-btn" data-action="${action}" data-id="${e(dev.id)}" ${extra}
+    const btn = (action, icon, title) => `
+      <button class="icon-btn" data-action="${action}" data-id="${e(dev.id)}"
               title="${title}" aria-label="${title}">
         <ha-icon icon="${icon}"></ha-icon>
       </button>`;
-
-    if (this._view !== "labels") {
-      return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
-    }
-    const unlabel =
-      sectionId === UNASSIGNED
-        ? ""
-        : btn("dev-unlabel", "mdi:minus", "Aus diesem Label entfernen", `data-from="${e(sectionId)}"`);
-    return `<span class="tools">${btn("dev-labels", "mdi:plus", "Labels hinzufügen …")}${unlabel}</span>`;
+    if (this._view === "labels") return btn("dev-labels", "mdi:arrow-right-thin", "Labels bearbeiten …");
+    return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
   }
 
   _labelName(id) {
@@ -1475,9 +1468,6 @@ class DeviceManagerPanel extends HTMLElement {
           case "group-add-devices":
             if (actionEl.getAttribute("aria-disabled") === "true") return; // Grund steht im Tooltip
             this._openDialog({ type: "add-devices", view: this._view, groupId: id, selected: new Set(), query: "" });
-            return;
-          case "dev-unlabel":
-            this._applyLabels(id, [], [actionEl.dataset.from]);
             return;
           case "dev-labels": {
             const dev = this._device(id);
@@ -2399,7 +2389,7 @@ class DeviceManagerPanel extends HTMLElement {
       this._closeDialog();
       await this._load();
       if (back && res && res.label_id) {
-        // Zurück zu „Labels hinzufügen …“, das neue Label schon abgehakt
+        // Zurück zu „Labels bearbeiten …“, das neue Label schon abgehakt
         back.selected.add(res.label_id);
         this._openDialog(back);
       }
@@ -2857,7 +2847,7 @@ class DeviceManagerPanel extends HTMLElement {
         this._deleteArea();
         return;
       case "dlg-label-new":
-        // Aus „Labels hinzufügen …“ heraus: danach dorthin zurück, neues Label abgehakt
+        // Aus „Labels bearbeiten …“ heraus: danach dorthin zurück, neues Label abgehakt
         this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "", returnTo: this._dialog });
         return;
       case "dlg-color": {
