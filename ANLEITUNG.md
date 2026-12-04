@@ -113,7 +113,8 @@ Assistant abbildet:
   Kategorie.
 
 Labels des Device Managers erscheinen nicht in der Label-Ansicht, tragen in
-HA eine Beschreibung „Device Manager: … bitte nicht löschen“ und existieren
+HA eine kurze Beschreibung („Device Manager: Personenlabel“,
+„… Kategorielabel“, „… Unterbereichslabel“) und existieren
 nur, solange mindestens ein Gerät sie trägt.
 
 **Gleiche Namen:** Der erste behält seinen Namen, weitere bekommen „ 2“, „ 3“.

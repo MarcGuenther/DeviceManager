@@ -16,7 +16,7 @@ das tut, legen die globalen Einstellungen fest (store.settings, Zahnrad im Panel
                 Kategorie-Kette an den Geräten (z. B. „Licht“ und „Decke“)
    - Unterbereiche im Label-Modus
    Ein verwaltetes Label gibt es nur, solange es mindestens ein Gerät trägt.
-   Es trägt eine Beschreibung „Device Manager: … bitte nicht löschen“ und
+   Es trägt eine kurze Beschreibung, z. B. „Device Manager: Personenlabel“, und
    erscheint nicht in der Label-Ansicht des Panels.
 
 3. Namenskonflikte (überall, wo wir Namen vergeben)
@@ -152,13 +152,9 @@ def sub_area_name(parent_name: str, short_name: str) -> str:
     return f"{parent_name}{SUB_AREA_SEPARATOR}{short_name}"
 
 
-def _description(what: str, created: bool) -> str:
-    how = "automatisch angelegt" if created else "übernommen"
-    return (
-        f"{DESC_MARK} Label {what}, {how} und gepflegt von der Integration "
-        "Device Manager. Bitte nicht löschen oder umbenennen – Änderungen bitte "
-        "im Device Manager vornehmen."
-    )
+def _description(kind: str, _created: bool) -> str:
+    """Kurzer Hinweistext, z. B. „Device Manager: Personenlabel“."""
+    return f"{DESC_MARK} {kind}"
 
 
 def _is_own_description(description: str | None) -> bool:
@@ -470,9 +466,6 @@ class HaSync:
             cat = cats.get(cat["parent_id"]) if cat["parent_id"] else None
         return chain
 
-    def _category_path(self, category_id: str) -> str:
-        return " › ".join(c["name"] for c in reversed(self._category_chain(category_id)))
-
     def _wanted(self) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]]]:
         """Welche Labels sollen existieren und welches Gerät trägt welche?
 
@@ -498,7 +491,7 @@ class HaSync:
                         "base": name,
                         "color": store.person_colors.get(person_id),
                         "icon": store.person_icons.get(person_id) or PERSON_LABEL_ICON,
-                        "what": f"der Person „{name}“",
+                        "what": "Personenlabel",
                     }
 
         if settings.get("category_labels"):
@@ -515,11 +508,10 @@ class HaSync:
                             "base": cat["name"],
                             "color": self.category_color(cat["id"]),
                             "icon": cat.get("icon"),
-                            "what": f"der Kategorie „{self._category_path(cat['id'])}“",
+                            "what": "Kategorielabel",
                         }
 
         if self._mode() == SUBAREA_LABEL:
-            areas = ar.async_get(self._hass)
             for device_id, sid in store.sub_area_members.items():
                 entry = store.sub_areas.get(sid)
                 if device_id not in existing or entry is None:
@@ -527,14 +519,11 @@ class HaSync:
                 key = f"sub:{sid}"
                 per_device.setdefault(device_id, set()).add(key)
                 if key not in specs:
-                    parent = areas.async_get_area(entry["parent_id"])
                     specs[key] = {
                         "base": entry["name"],
                         "color": entry.get("color") or settings.get("subarea_color"),
                         "icon": entry.get("icon") or SUB_LABEL_ICON,
-                        "what": "des Unterbereichs „"
-                        + (sub_area_name(parent.name, entry["name"]) if parent else entry["name"])
-                        + "“",
+                        "what": "Unterbereichslabel",
                     }
         return specs, per_device
 
