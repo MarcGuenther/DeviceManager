@@ -2307,9 +2307,9 @@ class DeviceManagerPanel extends HTMLElement {
         </div>
         <div class="settings-group">
           <h3>Bereiche: Unterbereiche in Home Assistant</h3>
-          ${mode("prefixed", "Eigener Bereich mit Hauptbereich im Namen", "z. B. Bereich „Schlafzimmer · Bett links“")}
-          ${mode("own_name", "Eigener Bereich nur mit eigenem Namen", "z. B. Bereich „Bett links“ (gleiche Namen bekommen einen Zähler)")}
-          ${mode("label", "Als Label", "Gerät steht im Bereich „Schlafzimmer“ und trägt das Label „Bett links“")}
+          ${mode("prefixed", "Eigener Bereich mit Hauptbereich im Namen", "z. B. Bereich „Wohnzimmer · Arbeitsplatz“")}
+          ${mode("own_name", "Eigener Bereich nur mit eigenem Namen", "z. B. Bereich „Arbeitsplatz“ (gleiche Namen bekommen einen Zähler)")}
+          ${mode("label", "Als Label", "Gerät steht im Bereich „Wohnzimmer“ und trägt das Label „Arbeitsplatz“")}
           ${
             s.subarea_mode === "label"
               ? `<span class="field-title">Standard-Labelfarbe der Unterbereiche</span>
