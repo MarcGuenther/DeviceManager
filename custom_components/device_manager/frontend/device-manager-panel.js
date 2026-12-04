@@ -95,6 +95,13 @@ const LABEL_COLORS = [
   "brown", "light-grey", "grey", "dark-grey", "blue-grey", "black", "white",
 ];
 
+// Verwaltungsseiten von HA je Ansicht (Knopf in der Leisten-Kopfzeile)
+const HA_PAGES = {
+  areas: "/config/areas/dashboard",
+  labels: "/config/labels",
+  persons: "/config/person",
+};
+
 // Etagen in der Bereichs-Ansicht: eigene Knoten-IDs, damit sie nicht mit
 // Bereichs-IDs kollidieren. FLOOR_NONE = „Ohne Etage“.
 const FLOOR_NONE = "floor:none";
@@ -434,6 +441,20 @@ class DeviceManagerPanel extends HTMLElement {
     root.querySelectorAll("#view-menu [data-view]").forEach((b) => {
       b.classList.toggle("current", b.dataset.view === this._view);
     });
+    // Knopf zur passenden Verwaltungsseite von HA (nicht bei Kategorien – die gibt es nur hier)
+    const page = HA_PAGES[this._view];
+    const pageBtn = root.getElementById("ha-page-btn");
+    pageBtn.hidden = !page;
+    if (page) {
+      pageBtn.title = `${v.title} in Home Assistant verwalten`;
+      pageBtn.setAttribute("aria-label", pageBtn.title);
+    }
+  }
+
+  /** Zu einer Seite innerhalb von HA wechseln (wie dessen navigate()). */
+  _navigate(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
   /**
@@ -826,6 +847,9 @@ class DeviceManagerPanel extends HTMLElement {
             <span class="head-tools">
               <button class="add" id="add-btn" data-action="group-create">
                 <ha-icon icon="mdi:plus"></ha-icon><span id="add-text"></span>
+              </button>
+              <button class="head-btn" id="ha-page-btn" data-action="open-ha-page" hidden>
+                <ha-icon icon="mdi:open-in-new"></ha-icon>
               </button>
               <button class="head-btn" id="toggle-all-btn" data-action="toggle-all" title="Alle zuklappen" aria-label="Alle zuklappen">
                 <ha-icon icon="mdi:chevron-down"></ha-icon>
@@ -1402,6 +1426,9 @@ class DeviceManagerPanel extends HTMLElement {
           return;
         case "group-create":
           this._createGroup();
+          return;
+        case "open-ha-page":
+          if (HA_PAGES[this._view]) this._navigate(HA_PAGES[this._view]);
           return;
         case "toggle-all":
           // Ist irgendetwas offen, wird zuerst alles zugeklappt; nur wenn
@@ -2214,8 +2241,7 @@ class DeviceManagerPanel extends HTMLElement {
         /* dann eben die Startseite des Marketplace */
       }
     }
-    window.history.pushState(null, "", path);
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    this._navigate(path);
   }
 
   /** Während Installation und Neustart lässt sich der Dialog nicht schließen. */
@@ -3344,6 +3370,7 @@ const STYLES = `
     --mdc-icon-size: 18px;
   }
   .head-btn:hover { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .head-btn[hidden] { display: none; }
 
   /* Umschalter Kategorien / Bereiche / Labels */
   .view-wrap { position: relative; }
