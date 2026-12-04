@@ -797,7 +797,6 @@ class DeviceManagerPanel extends HTMLElement {
         <img class="logo" src="/device_manager_brand/icon.png" alt="" />
         <span class="brand">
           <span>Device Manager</span>
-          <span class="version" id="version"></span>
         </span>
         <span class="header-spacer"></span>
         <button class="header-btn" id="update-btn" title="Nach Updates suchen" aria-label="Nach Updates suchen">
@@ -882,8 +881,6 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   _renderAll() {
-    const v = this.shadowRoot.getElementById("version");
-    if (v) v.textContent = this._data ? `v${this._data.version}` : "";
     this._renderTree();
     this._renderMain();
     if (this._dialog) this._renderDialog();
@@ -3239,7 +3236,6 @@ const STYLES = `
   }
   .header-btn:hover { background: rgba(255, 255, 255, 0.12); }
   .brand { display: flex; align-items: baseline; gap: 8px; }
-  .version { font-size: 12px; opacity: 0.75; }
 
   .layout { display: flex; height: calc(100vh - 56px); }
   aside {
