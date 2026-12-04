@@ -1000,7 +1000,7 @@ class DeviceManagerPanel extends HTMLElement {
       </button>`;
 
     if (this._view !== "labels") {
-      return btn("dev-move", "mdi:folder-move", "Verschieben nach …");
+      return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
     }
     const unlabel =
       sectionId === UNASSIGNED
