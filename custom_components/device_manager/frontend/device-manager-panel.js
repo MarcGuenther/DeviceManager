@@ -2088,8 +2088,9 @@ class DeviceManagerPanel extends HTMLElement {
   // ------------------------------------------------------------ Update (Knopf in der Kopfzeile)
   //
   // Updates erledigt HACS bzw. der Marketplace über seine Update-Entität
-  // (update.*, Titel „Device Manager“). Der Knopf nutzt nur offizielle Wege:
-  // Dienste update.install / homeassistant.restart und den Standard-Dialog.
+  // (update.*, Titel „Device Manager“). Installiert wird wie „Erneut
+  // installieren“ im Marketplace (interner HACS-Befehl, Rückfall auf den
+  // Dienst update.install), danach Neustart über homeassistant.restart.
 
   /** Update-Entität des Device Managers suchen (Ergebnis gemerkt). */
   _updateEntityId() {
@@ -2122,8 +2123,8 @@ class DeviceManagerPanel extends HTMLElement {
   /**
    * Klick auf den Update-Knopf:
    *  - Steht ein Update bereit → kurze Rückfrage, dann sofort installieren
-   *    (Dienst update.install) und Home Assistant neu starten
-   *    (homeassistant.restart). Beides offizielle Dienste von HA.
+   *    (wie „Erneut installieren“ im Marketplace) und Home Assistant neu
+   *    starten (homeassistant.restart).
    *  - Sonst → Standard-Dialog der Update-Entität (zeigt den aktuellen Stand).
    */
   _openUpdate() {
@@ -2144,13 +2145,27 @@ class DeviceManagerPanel extends HTMLElement {
     this._openDialog({ type: "update", step: "confirm", eid });
   }
 
-  /** Update installieren; danach Home Assistant neu starten. */
+  /**
+   * Update installieren wie „Erneut installieren“ im Marketplace/HACS
+   * (Befehl <plattform>/repository/download, ohne Versionsangabe = neuester
+   * Stand), danach Home Assistant neu starten. Achtung: interner Befehl von
+   * HACS – die Repository-ID ist die interne Kennung der Update-Entität.
+   * Klappt er nicht, wird ersatzweise der offizielle Dienst update.install
+   * versucht.
+   */
   async _installUpdate() {
     const d = this._dialog;
     d.step = "installing";
     this._renderDialog();
     try {
-      await this._hass.callService("update", "install", { entity_id: d.eid });
+      const entry = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: d.eid });
+      const prefix = entry.platform || "hacs";
+      try {
+        await this._hass.callWS({ type: `${prefix}/repository/download`, repository: entry.unique_id });
+      } catch (err) {
+        console.warn(`Device Manager: ${prefix}/repository/download fehlgeschlagen, versuche update.install`, err);
+        await this._hass.callService("update", "install", { entity_id: d.eid });
+      }
     } catch (err) {
       d.step = "error";
       d.error = this._errMsg(err);

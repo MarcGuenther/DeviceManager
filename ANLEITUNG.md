@@ -87,9 +87,10 @@ custom_components/device_manager/
 Steht eine neue Version bereit (Punkt am Knopf), installiert ein Klick sie nach
 kurzer Rückfrage sofort und startet Home Assistant danach neu; die Seite lädt
 anschließend von selbst neu. Ohne Update öffnet der Knopf den Standard-Dialog
-der Update-Entität. Genutzt werden nur offizielle Dienste von Home Assistant
-(`update.install`, `homeassistant.restart`). Voraussetzung: Installation über
-HACS bzw. den Marketplace.
+der Update-Entität. Installiert wird wie „Erneut installieren“ im
+Marketplace (interner HACS-Befehl `hacs/repository/download`; klappt er nicht,
+ersatzweise der Dienst `update.install`), danach `homeassistant.restart`.
+Voraussetzung: Installation über HACS bzw. den Marketplace.
 
 Wann eine neue Version erkannt wird, bestimmt HACS (regelmäßig und beim
 Start). Sofort nachsehen lassen: in HACS beim Device Manager „Informationen
