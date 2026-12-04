@@ -794,10 +794,10 @@ class DeviceManagerPanel extends HTMLElement {
       <style>${STYLES}</style>
       <header>
         <ha-menu-button></ha-menu-button>
-        <img class="logo" src="/device_manager_brand/icon.png" alt="" />
-        <span class="brand">
-          <span>Device Manager</span>
-        </span>
+        <button class="brand-link" id="brand-link" title="Im Marketplace öffnen">
+          <img class="logo" src="/device_manager_brand/icon.png" alt="" />
+          <span class="brand"><span>Device Manager</span></span>
+        </button>
         <span class="header-spacer"></span>
         <button class="header-btn" id="update-btn" title="Nach Updates suchen" aria-label="Nach Updates suchen">
           <ha-icon icon="mdi:update"></ha-icon><span class="update-dot"></span>
@@ -860,6 +860,7 @@ class DeviceManagerPanel extends HTMLElement {
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
     root.getElementById("update-btn").addEventListener("click", () => this._openUpdate());
+    root.getElementById("brand-link").addEventListener("click", () => this._openMarketplacePage());
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
     this._dialogHost.addEventListener("keydown", (ev) => this._onDialogKey(ev));
@@ -3251,6 +3252,13 @@ const STYLES = `
   }
   .header-btn:hover { background: rgba(255, 255, 255, 0.12); }
   .brand { display: flex; align-items: baseline; gap: 8px; }
+  /* Logo + Name als Link zur Marketplace-Seite */
+  .brand-link {
+    display: flex; align-items: center; gap: 8px;
+    border: none; background: none; color: inherit; font: inherit;
+    padding: 4px 8px 4px 0; border-radius: 8px; cursor: pointer;
+  }
+  .brand-link:hover { background: rgba(255, 255, 255, 0.12); }
 
   .layout { display: flex; height: calc(100vh - 56px); }
   aside {
