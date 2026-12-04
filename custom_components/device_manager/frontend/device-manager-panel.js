@@ -519,6 +519,31 @@ class DeviceManagerPanel extends HTMLElement {
     this._call({ type: "device_manager/category/collapse", category_id: id, collapsed });
   }
 
+  /** Ist in der aktuellen Ansicht irgendein Abschnitt aufgeklappt? */
+  _anyExpanded() {
+    if (!this._data) return false;
+    if (this._view === "categories") {
+      return !this._data.unassigned_collapsed || this._data.categories.some((c) => !c.collapsed);
+    }
+    const set = this._localCollapsed[this._view];
+    return !set.has(UNASSIGNED) || this._nodes().some((n) => !set.has(n.id));
+  }
+
+  /**
+   * Knopf „Alle auf-/zuklappen“ an den Zustand anpassen: Pfeil wie links an
+   * den Abschnitten – nach unten = etwas ist offen (Klick klappt alles zu),
+   * nach rechts = alles zu (Klick klappt alles auf).
+   */
+  _renderToggleAll() {
+    const btn = this.shadowRoot && this.shadowRoot.getElementById("toggle-all-btn");
+    if (!btn) return;
+    const open = this._anyExpanded();
+    const label = open ? "Alle zuklappen" : "Alle aufklappen";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    btn.querySelector("ha-icon").setAttribute("icon", open ? "mdi:chevron-down" : "mdi:chevron-right");
+  }
+
   /** Alle Ebenen der aktuellen Ansicht auf- (false) oder zuklappen (true). */
   _setAllCollapsed(collapsed) {
     if (!this._data) return;
@@ -803,11 +828,8 @@ class DeviceManagerPanel extends HTMLElement {
               <button class="add" id="add-btn" data-action="group-create">
                 <ha-icon icon="mdi:plus"></ha-icon><span id="add-text"></span>
               </button>
-              <button class="head-btn" data-action="expand-all" title="Alle aufklappen" aria-label="Alle aufklappen">
-                <ha-icon icon="mdi:unfold-more-horizontal"></ha-icon>
-              </button>
-              <button class="head-btn" data-action="collapse-all" title="Alle zuklappen" aria-label="Alle zuklappen">
-                <ha-icon icon="mdi:unfold-less-horizontal"></ha-icon>
+              <button class="head-btn" id="toggle-all-btn" data-action="toggle-all" title="Alle zuklappen" aria-label="Alle zuklappen">
+                <ha-icon icon="mdi:chevron-down"></ha-icon>
               </button>
             </span>
           </div>
@@ -959,6 +981,7 @@ class DeviceManagerPanel extends HTMLElement {
         total: unassigned.length,
         fixed: true,
       });
+    this._renderToggleAll();
   }
 
   /**
@@ -1389,11 +1412,10 @@ class DeviceManagerPanel extends HTMLElement {
         case "group-create":
           this._createGroup();
           return;
-        case "expand-all":
-          this._setAllCollapsed(false);
-          return;
-        case "collapse-all":
-          this._setAllCollapsed(true);
+        case "toggle-all":
+          // Ist irgendetwas offen, wird zuerst alles zugeklappt; nur wenn
+          // alles zu ist, klappt der Knopf alles auf
+          this._setAllCollapsed(this._anyExpanded());
           return;
         case "multi-clear":
           this._clearMulti();
