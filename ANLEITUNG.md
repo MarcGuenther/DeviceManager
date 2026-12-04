@@ -82,15 +82,11 @@ custom_components/device_manager/
 - **Du bist kein Administrator:** Das Panel ist bewusst nur für Admins
   sichtbar.
 
-## Update (Knopf oben rechts, links neben dem Zahnrad)
+## Updates
 
-Steht eine neue Version bereit (Punkt am Knopf), installiert ein Klick sie nach
-kurzer Rückfrage sofort und startet Home Assistant danach neu; die Seite lädt
-anschließend von selbst neu. Ohne Update öffnet der Knopf den Standard-Dialog
-der Update-Entität. Installiert wird wie „Erneut installieren“ im
-Marketplace (interner HACS-Befehl `hacs/repository/download`; klappt er nicht,
-ersatzweise der Dienst `update.install`), danach `homeassistant.restart`.
-Voraussetzung: Installation über HACS bzw. den Marketplace.
+Updates laufen über HACS bzw. den Marketplace (Einstellungen → Updates oder
+dort beim Device Manager „Erneut installieren“). Ein Klick auf Logo/Name oben
+links im Device Manager öffnet seine Seite im Marketplace.
 
 Wann eine neue Version erkannt wird, bestimmt HACS (regelmäßig und beim
 Start). Sofort nachsehen lassen: in HACS beim Device Manager „Informationen

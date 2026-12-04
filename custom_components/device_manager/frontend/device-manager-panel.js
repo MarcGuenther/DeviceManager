@@ -156,7 +156,6 @@ class DeviceManagerPanel extends HTMLElement {
     if (this._menu) this._menu.hass = hass;
     // Eingebettete Geräteseite braucht jeden neuen Zustand (live Werte)
     if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
-    this._refreshUpdateBadge();
     if (first) {
       this._renderShell();
       this._load();
@@ -820,9 +819,6 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
-        <button class="header-btn" id="update-btn" title="Nach Updates suchen" aria-label="Nach Updates suchen">
-          <ha-icon icon="mdi:update"></ha-icon><span class="update-dot"></span>
-        </button>
         <button class="header-btn" id="settings-btn" title="Einstellungen" aria-label="Einstellungen">
           <ha-icon icon="mdi:cog"></ha-icon>
         </button>
@@ -883,7 +879,6 @@ class DeviceManagerPanel extends HTMLElement {
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
-    root.getElementById("update-btn").addEventListener("click", () => this._openUpdate());
     root.getElementById("brand-link").addEventListener("click", () => this._openMarketplacePage());
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
@@ -1909,8 +1904,6 @@ class DeviceManagerPanel extends HTMLElement {
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
     } else if (d.type === "settings") {
       ({ title, body, actions } = this._settingsDialogParts(d, cancel));
-    } else if (d.type === "update") {
-      ({ title, body, actions } = this._updateDialogParts(d, cancel));
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -2113,21 +2106,16 @@ class DeviceManagerPanel extends HTMLElement {
     return `${parentName} · ${(shortName || "").trim() || "…"}`;
   }
 
-  // ------------------------------------------------------------ Update (Knopf in der Kopfzeile)
-  //
-  // Updates erledigt HACS bzw. der Marketplace über seine Update-Entität
-  // (update.*, Titel „Device Manager“). Installiert wird wie „Erneut
-  // installieren“ im Marketplace (interner HACS-Befehl, Rückfall auf den
-  // Dienst update.install), danach Neustart über homeassistant.restart.
+  // ------------------------------------------------------------ Marketplace (Klick auf Logo/Name)
+
+  // Die Update-Entität, die HACS bzw. der Marketplace für den Device Manager
+  // anlegt (update.*, Titel „Device Manager“), liefert die Repository-ID für
+  // den Link zur Marketplace-Seite.
 
   /** Update-Entität des Device Managers suchen (Ergebnis gemerkt). */
   _updateEntityId() {
     const states = this._hass ? this._hass.states : {};
     if (this._updateEid && states[this._updateEid]) return this._updateEid;
-    // Nicht gefunden: höchstens einmal pro Minute erneut alle Zustände durchsuchen
-    // (diese Funktion läuft bei jeder Zustandsänderung in HA)
-    if (this._updateSearchedAt && Date.now() - this._updateSearchedAt < 60000) return null;
-    this._updateSearchedAt = Date.now();
     const isOurs = (s) => {
       const title = String(s.attributes.title || "").toLowerCase();
       const name = String(s.attributes.friendly_name || "").toLowerCase();
@@ -2136,84 +2124,6 @@ class DeviceManagerPanel extends HTMLElement {
     const found = Object.values(states).find((s) => s.entity_id.startsWith("update.") && isOurs(s));
     this._updateEid = found ? found.entity_id : null;
     return this._updateEid;
-  }
-
-  /** Punkt am Update-Knopf, wenn eine neue Version bereitsteht. */
-  _refreshUpdateBadge() {
-    const btn = this.shadowRoot && this.shadowRoot.getElementById("update-btn");
-    if (!btn) return;
-    const eid = this._updateEntityId();
-    const on = !!(eid && this._hass.states[eid].state === "on");
-    btn.classList.toggle("has-update", on);
-    btn.title = on ? "Update verfügbar" : "Update";
-  }
-
-  /**
-   * Klick auf den Update-Knopf:
-   *  - Steht ein Update bereit → kurze Rückfrage, dann sofort installieren
-   *    (wie „Erneut installieren“ im Marketplace) und Home Assistant neu
-   *    starten (homeassistant.restart).
-   *  - Sonst → Standard-Dialog der Update-Entität (zeigt den aktuellen Stand).
-   */
-  _openUpdate() {
-    this._updateSearchedAt = 0; // beim Klick immer frisch suchen
-    const eid = this._updateEntityId();
-    if (!eid) {
-      this._toast(
-        "Keine Update-Quelle gefunden – Updates gibt es, wenn die Integration über HACS bzw. den Marketplace installiert ist."
-      );
-      return;
-    }
-    if (this._hass.states[eid].state !== "on") {
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true })
-      );
-      return;
-    }
-    this._openDialog({ type: "update", step: "confirm", eid });
-  }
-
-  /**
-   * Update installieren wie „Erneut installieren“ im Marketplace/HACS
-   * (Befehl <plattform>/repository/download, ohne Versionsangabe = neuester
-   * Stand), danach Home Assistant neu starten. Achtung: interner Befehl von
-   * HACS – die Repository-ID ist die interne Kennung der Update-Entität.
-   * Klappt er nicht, wird ersatzweise der offizielle Dienst update.install
-   * versucht.
-   */
-  async _installUpdate() {
-    const d = this._dialog;
-    d.step = "installing";
-    this._renderDialog();
-    try {
-      const entry = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: d.eid });
-      const prefix = entry.platform || "hacs";
-      try {
-        await this._hass.callWS({ type: `${prefix}/repository/download`, repository: entry.unique_id });
-      } catch (err) {
-        console.warn(`Device Manager: ${prefix}/repository/download fehlgeschlagen, versuche update.install`, err);
-        await this._hass.callService("update", "install", { entity_id: d.eid });
-      }
-    } catch (err) {
-      d.step = "error";
-      d.error = this._errMsg(err);
-      this._renderDialog();
-      return;
-    }
-    d.step = "restarting";
-    this._renderDialog();
-    try {
-      // Nach dem Neustart verbindet sich das Frontend neu → Seite neu laden,
-      // damit gleich die neue Version des Panels aktiv ist
-      this._hass.connection.addEventListener("ready", () => window.location.reload());
-    } catch (_e) {
-      /* dann lädt man die Seite selbst neu */
-    }
-    try {
-      await this._hass.callService("homeassistant", "restart", {});
-    } catch (_e) {
-      /* beim Neustart bricht die Verbindung ab – normal */
-    }
   }
 
   /**
@@ -2231,7 +2141,6 @@ class DeviceManagerPanel extends HTMLElement {
     );
     const base = `/${hacs ? hacs.url_path : "hacs"}`;
     let path = base;
-    this._updateSearchedAt = 0;
     const eid = this._updateEntityId();
     if (eid) {
       try {
@@ -2242,43 +2151,6 @@ class DeviceManagerPanel extends HTMLElement {
       }
     }
     this._navigate(path);
-  }
-
-  /** Während Installation und Neustart lässt sich der Dialog nicht schließen. */
-  _dialogLocked() {
-    const d = this._dialog;
-    return !!d && d.type === "update" && (d.step === "installing" || d.step === "restarting");
-  }
-
-  _updateDialogParts(d, cancel) {
-    const e = (v) => this._escape(v);
-    const a = (this._hass.states[d.eid] || {}).attributes || {};
-    const close = `<button class="secondary" data-action="dlg-cancel">Schließen</button>`;
-    switch (d.step) {
-      case "confirm":
-        return {
-          title: "Update installieren?",
-          body: `<p>Neuer Stand <b>${e(a.latest_version || "?")}</b> (installiert: ${e(a.installed_version || "?")}).</p>
-                 <p class="hint small">Danach startet Home Assistant automatisch neu. Ein Backup vorher
-                   ist empfehlenswert.</p>`,
-          actions: `${cancel}<button data-action="dlg-update-install">Installieren und neu starten</button>`,
-        };
-      case "installing":
-        return { title: "Update", body: `<p>Update wird installiert …</p>`, actions: "" };
-      case "restarting":
-        return {
-          title: "Neustart",
-          body: `<p>Installiert. Home Assistant startet neu …</p>
-                 <p class="hint small">Die Seite lädt danach von selbst neu. Falls nicht: Strg + F5.</p>`,
-          actions: "",
-        };
-      default:
-        return {
-          title: "Update fehlgeschlagen",
-          body: `<p>Home Assistant meldet:</p><p class="error">${e(d.error || "")}</p>`,
-          actions: close,
-        };
-    }
   }
 
   // ------------------------------------------------------------ Einstellungen (Zahnrad)
@@ -2935,8 +2807,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (!a) return;
     switch (a.dataset.action) {
       case "dlg-backdrop":
-        // nur Klick neben den Dialog; nicht während Update/Neustart
-        if (ev.target === a && !this._dialogLocked()) this._closeDialog();
+        if (ev.target === a) this._closeDialog(); // nur Klick neben den Dialog
         return;
       case "dlg-cancel": {
         // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
@@ -3005,9 +2876,6 @@ class DeviceManagerPanel extends HTMLElement {
         return;
       case "dlg-settings-save":
         this._saveSettings();
-        return;
-      case "dlg-update-install":
-        this._installUpdate();
         return;
       case "dlg-settings-apply":
         this._applySettings();
@@ -3148,7 +3016,7 @@ class DeviceManagerPanel extends HTMLElement {
     // schließt seine Liste) und dürfen nicht den Dialog speichern/schließen.
     if (ev.composedPath().some((n) => n.localName === "ha-icon-picker")) return;
     if (ev.key === "Escape") {
-      if (!this._dialogLocked()) this._closeDialog();
+      this._closeDialog();
     } else if (ev.key === "Enter" && !["select", "textarea"].includes(ev.target.localName) && this._dialog) {
       if (this._dialog.type === "category") this._saveCategory();
       else if (this._dialog.type === "subarea") this._saveSubArea();
@@ -3292,14 +3160,6 @@ const STYLES = `
   .logo { height: 32px; width: 32px; flex: none; margin-left: 4px; }
   /* Zahnrad rechts in der Kopfzeile */
   .header-spacer { flex: 1; }
-  .header-btn { position: relative; }
-  /* Punkt am Update-Knopf, wenn eine neue Version bereitsteht */
-  .update-dot {
-    display: none; position: absolute; top: 8px; right: 8px;
-    width: 8px; height: 8px; border-radius: 50%;
-    background: var(--warning-color, #ff9800);
-  }
-  .header-btn.has-update .update-dot { display: block; }
   .header-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 40px; height: 40px; border: none; border-radius: 50%; cursor: pointer;
