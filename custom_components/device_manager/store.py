@@ -502,10 +502,15 @@ class DeviceManagerStore:
         await self._async_save()
 
     async def async_set_all_collapsed(self, collapsed: bool) -> None:
-        """Alle Kategorien (und „Nicht zugeordnet“) auf einmal auf-/zuklappen."""
+        """Alle Kategorien auf einmal auf-/zuklappen.
+
+        „Nicht zugeordnet“ wird nur beim Zuklappen mit erfasst; beim
+        Aufklappen bleibt es, wie es ist.
+        """
         for category in self.categories:
             category["collapsed"] = collapsed
-        self.unassigned_collapsed = collapsed
+        if collapsed:
+            self.unassigned_collapsed = True
         await self._async_save()
 
     # ------------------------------------------------------------------ Geräte

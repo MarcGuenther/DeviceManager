@@ -566,19 +566,24 @@ class DeviceManagerPanel extends HTMLElement {
 
   /** Alle Ebenen der aktuellen Ansicht auf- (false) oder zuklappen (true). */
   _setAllCollapsed(collapsed) {
+    // Zuklappen erfasst alles, Aufklappen lässt den Abschnitt ohne Zuordnung
+    // („Nicht zugeordnet“, „Ohne …“) in Ruhe
     if (!this._data) return;
     if (this._view === "categories") {
       this._data.categories.forEach((c) => (c.collapsed = collapsed));
-      this._data.unassigned_collapsed = collapsed;
+      if (collapsed) this._data.unassigned_collapsed = true;
       this._renderTree();
       this._call({ type: "device_manager/category/collapse_all", collapsed });
       return;
     }
-    // Bereiche/Labels: nur im Browser gemerkt
+    // Bereiche/Labels/Personen: nur im Browser gemerkt
     const set = this._localCollapsed[this._view];
+    const noneCollapsed = set.has(UNASSIGNED);
     set.clear();
     if (collapsed) {
       this._nodes().forEach((n) => set.add(n.id));
+      set.add(UNASSIGNED);
+    } else if (noneCollapsed) {
       set.add(UNASSIGNED);
     }
     this._saveLocalCollapsed();
