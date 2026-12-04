@@ -84,11 +84,12 @@ custom_components/device_manager/
 
 ## Update (Knopf oben rechts, links neben dem Zahnrad)
 
-Der Knopf öffnet den Standard-Dialog von Home Assistant für die Update-Entität
-des Device Managers (wie unter Einstellungen → Updates): installierte und neue
-Version, Versionshinweise, „Installieren“. Ein Punkt am Knopf zeigt an, dass
-eine neue Version bereitsteht. Voraussetzung: Installation über HACS bzw. den
-Marketplace.
+Steht eine neue Version bereit (Punkt am Knopf), installiert ein Klick sie nach
+kurzer Rückfrage sofort und startet Home Assistant danach neu; die Seite lädt
+anschließend von selbst neu. Ohne Update öffnet der Knopf den Standard-Dialog
+der Update-Entität. Genutzt werden nur offizielle Dienste von Home Assistant
+(`update.install`, `homeassistant.restart`). Voraussetzung: Installation über
+HACS bzw. den Marketplace.
 
 Wann eine neue Version erkannt wird, bestimmt HACS (regelmäßig und beim
 Start). Sofort nachsehen lassen: in HACS beim Device Manager „Informationen

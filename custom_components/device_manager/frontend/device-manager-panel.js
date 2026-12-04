@@ -1884,6 +1884,8 @@ class DeviceManagerPanel extends HTMLElement {
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
     } else if (d.type === "settings") {
       ({ title, body, actions } = this._settingsDialogParts(d, cancel));
+    } else if (d.type === "update") {
+      ({ title, body, actions } = this._updateDialogParts(d, cancel));
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -2089,8 +2091,8 @@ class DeviceManagerPanel extends HTMLElement {
   // ------------------------------------------------------------ Update (Knopf in der Kopfzeile)
   //
   // Updates erledigt HACS bzw. der Marketplace über seine Update-Entität
-  // (update.*, Titel „Device Manager“). Der Knopf öffnet nur deren
-  // Standard-Dialog; einen eigenen Update-Ablauf gibt es bewusst nicht.
+  // (update.*, Titel „Device Manager“). Der Knopf nutzt nur offizielle Wege:
+  // Dienste update.install / homeassistant.restart und den Standard-Dialog.
 
   /** Update-Entität des Device Managers suchen (Ergebnis gemerkt). */
   _updateEntityId() {
@@ -2121,10 +2123,11 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Klick auf den Update-Knopf: den Standard-Dialog von Home Assistant für die
-   * Update-Entität öffnen (wie unter Einstellungen → Updates). Dort stehen
-   * installierte und neue Version, Versionshinweise und „Installieren“.
-   * Offizieller Weg des Frontends: Ereignis „hass-more-info“.
+   * Klick auf den Update-Knopf:
+   *  - Steht ein Update bereit → kurze Rückfrage, dann sofort installieren
+   *    (Dienst update.install) und Home Assistant neu starten
+   *    (homeassistant.restart). Beides offizielle Dienste von HA.
+   *  - Sonst → Standard-Dialog der Update-Entität (zeigt den aktuellen Stand).
    */
   _openUpdate() {
     this._updateSearchedAt = 0; // beim Klick immer frisch suchen
@@ -2135,9 +2138,79 @@ class DeviceManagerPanel extends HTMLElement {
       );
       return;
     }
-    this.dispatchEvent(
-      new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true })
-    );
+    if (this._hass.states[eid].state !== "on") {
+      this.dispatchEvent(
+        new CustomEvent("hass-more-info", { detail: { entityId: eid }, bubbles: true, composed: true })
+      );
+      return;
+    }
+    this._openDialog({ type: "update", step: "confirm", eid });
+  }
+
+  /** Update installieren; danach Home Assistant neu starten. */
+  async _installUpdate() {
+    const d = this._dialog;
+    d.step = "installing";
+    this._renderDialog();
+    try {
+      await this._hass.callService("update", "install", { entity_id: d.eid });
+    } catch (err) {
+      d.step = "error";
+      d.error = this._errMsg(err);
+      this._renderDialog();
+      return;
+    }
+    d.step = "restarting";
+    this._renderDialog();
+    try {
+      // Nach dem Neustart verbindet sich das Frontend neu → Seite neu laden,
+      // damit gleich die neue Version des Panels aktiv ist
+      this._hass.connection.addEventListener("ready", () => window.location.reload());
+    } catch (_e) {
+      /* dann lädt man die Seite selbst neu */
+    }
+    try {
+      await this._hass.callService("homeassistant", "restart", {});
+    } catch (_e) {
+      /* beim Neustart bricht die Verbindung ab – normal */
+    }
+  }
+
+  /** Während Installation und Neustart lässt sich der Dialog nicht schließen. */
+  _dialogLocked() {
+    const d = this._dialog;
+    return !!d && d.type === "update" && (d.step === "installing" || d.step === "restarting");
+  }
+
+  _updateDialogParts(d, cancel) {
+    const e = (v) => this._escape(v);
+    const a = (this._hass.states[d.eid] || {}).attributes || {};
+    const close = `<button class="secondary" data-action="dlg-cancel">Schließen</button>`;
+    switch (d.step) {
+      case "confirm":
+        return {
+          title: "Update installieren?",
+          body: `<p>Neuer Stand <b>${e(a.latest_version || "?")}</b> (installiert: ${e(a.installed_version || "?")}).</p>
+                 <p class="hint small">Danach startet Home Assistant automatisch neu. Ein Backup vorher
+                   ist empfehlenswert.</p>`,
+          actions: `${cancel}<button data-action="dlg-update-install">Installieren und neu starten</button>`,
+        };
+      case "installing":
+        return { title: "Update", body: `<p>Update wird installiert …</p>`, actions: "" };
+      case "restarting":
+        return {
+          title: "Neustart",
+          body: `<p>Installiert. Home Assistant startet neu …</p>
+                 <p class="hint small">Die Seite lädt danach von selbst neu. Falls nicht: Strg + F5.</p>`,
+          actions: "",
+        };
+      default:
+        return {
+          title: "Update fehlgeschlagen",
+          body: `<p>Home Assistant meldet:</p><p class="error">${e(d.error || "")}</p>`,
+          actions: close,
+        };
+    }
   }
 
   // ------------------------------------------------------------ Einstellungen (Zahnrad)
@@ -2794,7 +2867,8 @@ class DeviceManagerPanel extends HTMLElement {
     if (!a) return;
     switch (a.dataset.action) {
       case "dlg-backdrop":
-        if (ev.target === a) this._closeDialog(); // nur Klick neben den Dialog
+        // nur Klick neben den Dialog; nicht während Update/Neustart
+        if (ev.target === a && !this._dialogLocked()) this._closeDialog();
         return;
       case "dlg-cancel": {
         // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
@@ -2863,6 +2937,9 @@ class DeviceManagerPanel extends HTMLElement {
         return;
       case "dlg-settings-save":
         this._saveSettings();
+        return;
+      case "dlg-update-install":
+        this._installUpdate();
         return;
       case "dlg-settings-apply":
         this._applySettings();
@@ -3003,7 +3080,7 @@ class DeviceManagerPanel extends HTMLElement {
     // schließt seine Liste) und dürfen nicht den Dialog speichern/schließen.
     if (ev.composedPath().some((n) => n.localName === "ha-icon-picker")) return;
     if (ev.key === "Escape") {
-      this._closeDialog();
+      if (!this._dialogLocked()) this._closeDialog();
     } else if (ev.key === "Enter" && !["select", "textarea"].includes(ev.target.localName) && this._dialog) {
       if (this._dialog.type === "category") this._saveCategory();
       else if (this._dialog.type === "subarea") this._saveSubArea();
