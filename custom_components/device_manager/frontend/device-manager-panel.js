@@ -2189,6 +2189,35 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
+  /**
+   * Klick auf Logo/Name: Seite des Device Managers im Marketplace (HACS)
+   * öffnen, also /<hacs-panel>/repository/<Repository-ID>. Die ID ist die
+   * interne Kennung der Update-Entität. Ohne sie: Startseite des Marketplace.
+   * Navigation innerhalb von HA wie dessen eigene navigate()-Funktion.
+   */
+  async _openMarketplacePage() {
+    const panels = Object.values((this._hass && this._hass.panels) || {});
+    const hacs = panels.find(
+      (p) =>
+        p.url_path === "hacs" ||
+        (p.config && p.config._panel_custom && p.config._panel_custom.name === "hacs-frontend")
+    );
+    const base = `/${hacs ? hacs.url_path : "hacs"}`;
+    let path = base;
+    this._updateSearchedAt = 0;
+    const eid = this._updateEntityId();
+    if (eid) {
+      try {
+        const entry = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: eid });
+        if (entry && entry.unique_id) path = `${base}/repository/${entry.unique_id}`;
+      } catch (_e) {
+        /* dann eben die Startseite des Marketplace */
+      }
+    }
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
   /** Während Installation und Neustart lässt sich der Dialog nicht schließen. */
   _dialogLocked() {
     const d = this._dialog;
