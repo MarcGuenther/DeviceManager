@@ -2148,7 +2148,23 @@ class DeviceManagerPanel extends HTMLElement {
       </label>`;
     return {
       title: "Einstellungen",
+      // Reihenfolge wie im Umschalter links: Kategorien, Bereiche, (Labels), Personen
       body: `
+        <div class="settings-group">
+          <h3>Kategorien</h3>
+          <label class="offer-row">
+            <input type="checkbox" id="dlg-set-category" ${s.category_labels ? "checked" : ""} />
+            <span>Kategorien als Labels an den Geräten in Home Assistant</span>
+          </label>
+          ${
+            s.category_labels
+              ? `<p class="hint small">Welche Kategorien: Häkchen „Als Label in Home Assistant“ im
+                   Kategorie-Dialog. Ein Gerät trägt die Labels seiner ganzen Kategorie-Kette.</p>
+                 <span class="field-title">Standard-Labelfarbe der Kategorien</span>
+                 ${this._swatchesHtml(s.category_color, "category_color")}`
+              : ""
+          }
+        </div>
         <div class="settings-group">
           <h3>Bereiche: Unterbereiche in Home Assistant</h3>
           ${mode("prefixed", "Eigener Bereich mit Hauptbereich im Namen", "z. B. Bereich „Schlafzimmer · Bett links“")}
@@ -2167,21 +2183,6 @@ class DeviceManagerPanel extends HTMLElement {
             <input type="checkbox" id="dlg-set-person" ${s.person_labels ? "checked" : ""} />
             <span>Personen als Labels an den Geräten in Home Assistant</span>
           </label>
-        </div>
-        <div class="settings-group">
-          <h3>Kategorien</h3>
-          <label class="offer-row">
-            <input type="checkbox" id="dlg-set-category" ${s.category_labels ? "checked" : ""} />
-            <span>Kategorien als Labels an den Geräten in Home Assistant</span>
-          </label>
-          ${
-            s.category_labels
-              ? `<p class="hint small">Welche Kategorien: Häkchen „Als Label in Home Assistant“ im
-                   Kategorie-Dialog. Ein Gerät trägt die Labels seiner ganzen Kategorie-Kette.</p>
-                 <span class="field-title">Standard-Labelfarbe der Kategorien</span>
-                 ${this._swatchesHtml(s.category_color, "category_color")}`
-              : ""
-          }
         </div>`,
       actions: `${cancel}<button data-action="dlg-settings-save">Speichern</button>`,
     };
