@@ -3562,7 +3562,9 @@ const STYLES = `
     display: inline-flex; align-items: center; justify-content: center;
     color: var(--secondary-text-color); --mdc-icon-size: 16px;
   }
-  .person-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 16px; --mdc-icon-size: 28px; }
+  /* Abstand unter der Person = Abstand der Überschrift darüber (16 px) */
+  .person-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; font-size: 16px; --mdc-icon-size: 28px; }
+  .dialog .person-head + .hint.small { margin-top: 0; }
   .add-target { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 0; min-width: 0; }
   .add-target > span:not(.pill) { flex: none; }
   .person-head .avatar { width: 32px; height: 32px; }
