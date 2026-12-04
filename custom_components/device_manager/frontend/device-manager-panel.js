@@ -695,7 +695,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   /**
    * Labels eines Geräts ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
-   * Alle Wege (Drag & Drop, Dialog „Labels bearbeiten“, Plus-Fenster) laufen hier
+   * Alle Wege (Drag & Drop, Dialog „Labels zuordnen“, Plus-Fenster) laufen hier
    * zusammen. Wird in HA gespeichert; die Meldung bietet „Rückgängig“.
    */
   _applyLabels(deviceId, add, remove) {
@@ -988,7 +988,7 @@ class DeviceManagerPanel extends HTMLElement {
    * Symbole rechts an einer Gerätezeile. sectionId = Gruppe, unter der die
    * Zeile gerade steht (wichtig bei Labels, wo ein Gerät mehrfach erscheint).
    *   Kategorien/Bereiche/Personen: „Verschieben nach …“ (genau eine Zuordnung)
-   *   Labels: „Labels bearbeiten …“ (Dialog mit Häkchen: hinzufügen und
+   *   Labels: „Labels zuordnen …“ (Dialog mit Häkchen: hinzufügen und
    *           entfernen in einem). Gleiches Pfeil-Symbol wie „Verschieben nach“.
    */
   _deviceToolsHtml(dev, _sectionId) {
@@ -998,7 +998,7 @@ class DeviceManagerPanel extends HTMLElement {
               title="${title}" aria-label="${title}">
         <ha-icon icon="${icon}"></ha-icon>
       </button>`;
-    if (this._view === "labels") return btn("dev-labels", "mdi:arrow-right-thin", "Labels bearbeiten …");
+    if (this._view === "labels") return btn("dev-labels", "mdi:arrow-right-thin", "Labels zuordnen …");
     return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
   }
 
@@ -1860,7 +1860,7 @@ class DeviceManagerPanel extends HTMLElement {
       const dev = this._device(d.deviceId);
       const labels = (this._data ? this._data.labels || [] : []).slice();
       labels.sort((a, b) => COLLATOR.compare(a.name, b.name));
-      title = "Labels bearbeiten";
+      title = "Labels zuordnen";
       body = `
         <p class="hint">${e(dev ? dev.name : "")}</p>
         ${
@@ -2389,7 +2389,7 @@ class DeviceManagerPanel extends HTMLElement {
       this._closeDialog();
       await this._load();
       if (back && res && res.label_id) {
-        // Zurück zu „Labels bearbeiten …“, das neue Label schon abgehakt
+        // Zurück zu „Labels zuordnen …“, das neue Label schon abgehakt
         back.selected.add(res.label_id);
         this._openDialog(back);
       }
@@ -2847,7 +2847,7 @@ class DeviceManagerPanel extends HTMLElement {
         this._deleteArea();
         return;
       case "dlg-label-new":
-        // Aus „Labels bearbeiten …“ heraus: danach dorthin zurück, neues Label abgehakt
+        // Aus „Labels zuordnen …“ heraus: danach dorthin zurück, neues Label abgehakt
         this._openDialog({ type: "label", mode: "create", name: "", icon: "", color: "", returnTo: this._dialog });
         return;
       case "dlg-color": {
