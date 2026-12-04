@@ -1027,6 +1027,67 @@ class DeviceManagerPanel extends HTMLElement {
       : `<ha-icon class="${cls}" icon="${e(icon)}"></ha-icon>`;
   }
 
+  /**
+   * Wird diese Gruppe in HA als Label abgebildet? Dann → ihre Label-Farbe
+   * ("" = keine Farbe), sonst null (normale Darstellung).
+   *   Labels:      immer
+   *   Personen:    wenn „Personen als Labels“ an ist
+   *   Kategorien:  wenn „Kategorien als Labels“ an und die Kategorie angehakt ist
+   *                (Farbe: eigene → übergeordnete → Standardfarbe)
+   *   Bereiche:    Unterbereiche im Label-Modus (Farbe: eigene → Standardfarbe)
+   */
+  _labelLook(kind, id, color, view = this._view) {
+    const s = this._settings();
+    if (view === "labels") return color || "";
+    if (view === "persons") return s.person_labels ? color || "" : null;
+    if (view === "categories") {
+      if (!s.category_labels || !this._catLabeled(id)) return null;
+      return this._catColor(id) || "";
+    }
+    if (view === "areas" && kind !== "floor" && s.subarea_mode === "label") {
+      const area = this._area(id);
+      if (!area || !area.parent_id) return null;
+      return area.color || s.subarea_color || "";
+    }
+    return null;
+  }
+
+  /**
+   * Gemeinsamer Baustein für alle Label-Pillen (Seitenleiste, Dialoge):
+   * Icon oder Profilbild im runden Feld, Name, optional Zusatz (z. B. Anzahl).
+   * color: Label-Farbe ("" / null = neutral). So sehen Labels überall gleich aus.
+   */
+  _pillHtml({ icon, picture, name, color, extraHtml = "" }) {
+    const e = (v) => this._escape(v);
+    return `
+      <span class="pill" style="${e(this._pillStyle(color))}">
+        ${this._iconHtml(icon || VIEWS.labels.defaultIcon, picture, "cat-icon")}
+        <span class="cat-label"><span class="cat-name">${e(name)}</span>${extraHtml}</span>
+      </span>`;
+  }
+
+  /**
+   * Icon + Name eines Elements: als Pille, wenn es in HA ein Label ist
+   * (siehe _labelLook), sonst als normales Icon mit Text.
+   */
+  _groupLabelHtml(view, { kind, id, icon, picture, name, color }, defaultIcon) {
+    const look = this._labelLook(kind, id, color, view);
+    if (look !== null) return this._pillHtml({ icon: icon || defaultIcon, picture, name, color: look });
+    return `${this._iconHtml(icon || defaultIcon, picture)}<span>${this._escape(name)}</span>`;
+  }
+
+  /** Label-Farbe einer Kategorie: eigene, sonst übergeordnete, sonst Standard. */
+  _catColor(catId) {
+    let cat = this._cat(catId);
+    const seen = new Set();
+    while (cat && !seen.has(cat.id)) {
+      if (cat.color) return cat.color;
+      seen.add(cat.id);
+      cat = cat.parent_id ? this._cat(cat.parent_id) : null;
+    }
+    return this._settings().category_color || null;
+  }
+
   _sectionHtml({ id, kind, name, icon, picture, color, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
     const editable = VIEWS[this._view].editable;
     // Etagen (Bereichs-Ansicht) sind reine Überschriften: keine Knöpfe; ihre
@@ -1035,9 +1096,11 @@ class DeviceManagerPanel extends HTMLElement {
     const areaEntry = kind === "area" ? this._area(id) : null;
     const isMainArea = !!areaEntry && !areaEntry.parent_id;
     const draggable = !fixed && (editable || kind === "area");
-    // Labels erscheinen wie in HA als Pille in ihrer Farbe („Ohne Label“ nicht)
-    // Personen ebenso, denn sie erscheinen in HA als Label in ihrer Farbe
-    const pill = (this._view === "labels" || this._view === "persons") && !fixed;
+    // Als Pille (wie ein HA-Label) erscheint, was in HA als Label abgebildet
+    // wird – je nach Einstellung. Alles andere bleibt eine normale Zeile.
+    const pillColor = fixed ? null : this._labelLook(kind, id, color);
+    const pill = pillColor !== null;
+    if (pill) color = pillColor || null;
     const e = (v) => this._escape(v);
     devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
 
@@ -1105,13 +1168,23 @@ class DeviceManagerPanel extends HTMLElement {
         <div class="cat-head${kind === "floor" ? " floor" : ""}" data-action="cat-toggle" data-id="${e(id)}" ${draggable ? 'draggable="true"' : ""}>
           <ha-icon class="chev" icon="mdi:chevron-${collapsed ? "right" : "down"}"></ha-icon>
           <span class="cat-main">
-            <span class="${pill ? "pill" : "plain"}"${pill ? ` style="${e(this._pillStyle(color))}"` : ""}>
-              ${this._iconHtml(icon || DEFAULT_ICON, picture, "cat-icon")}
-              <span class="cat-label">
-                <span class="cat-name">${e(name)}</span>
-                <span class="count"${countTitle}>·&nbsp;${total}</span>
-              </span>
-            </span>
+            ${
+              pill
+                ? this._pillHtml({
+                    icon: icon || DEFAULT_ICON,
+                    picture,
+                    name,
+                    color,
+                    extraHtml: `<span class="count"${countTitle}>·&nbsp;${total}</span>`,
+                  })
+                : `<span class="plain">
+                     ${this._iconHtml(icon || DEFAULT_ICON, picture, "cat-icon")}
+                     <span class="cat-label">
+                       <span class="cat-name">${e(name)}</span>
+                       <span class="count"${countTitle}>·&nbsp;${total}</span>
+                     </span>
+                   </span>`
+            }
           </span>
           ${tools}
         </div>
@@ -1704,7 +1777,11 @@ class DeviceManagerPanel extends HTMLElement {
                 : `
             <button class="target${t.id === current ? " current" : ""}" data-action="dlg-move"
                     data-id="${e(t.id)}" ${t.id === current ? "disabled" : ""} style="--depth:${t.depth}">
-              ${this._iconHtml(t.icon || DEFAULT_ICON, t.picture)}<span>${e(t.name)}</span>
+              ${
+                t.id === UNASSIGNED // „Ohne …“ ist nie ein Label
+                  ? `${this._iconHtml(t.icon || DEFAULT_ICON, t.picture)}<span>${e(t.name)}</span>`
+                  : this._groupLabelHtml(d.view || "categories", { ...t, kind: d.view === "areas" ? "area" : d.view }, DEFAULT_ICON)
+              }
             </button>`
             )
             .join("")}
@@ -1725,10 +1802,7 @@ class DeviceManagerPanel extends HTMLElement {
                     (l) => `
                   <label class="check">
                     <input type="checkbox" data-label="${e(l.id)}" ${d.selected.has(l.id) ? "checked" : ""} />
-                    <span class="pill" style="${e(this._pillStyle(l.color))}">
-                      <ha-icon icon="${e(l.icon || VIEWS.labels.defaultIcon)}"></ha-icon>
-                      <span>${e(l.name)}</span>
-                    </span>
+                    ${this._pillHtml({ icon: l.icon, name: l.name, color: l.color })}
                   </label>`
                   )
                   .join("")}
@@ -1746,7 +1820,18 @@ class DeviceManagerPanel extends HTMLElement {
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
       title = "Geräte hinzufügen";
       body = `
-        <p class="hint">zu ${d.view === "persons" ? "" : `${v.one} `}„${e(group ? group.name : "")}“</p>
+        <div class="add-target">
+          <span class="hint">zu ${e(v.one)}</span>
+          ${
+            group
+              ? this._groupLabelHtml(
+                  d.view,
+                  { kind: d.view === "areas" ? "area" : d.view, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
+                  v.defaultIcon
+                )
+              : ""
+          }
+        </div>
         <input id="dlg-search" class="search" type="search" placeholder="Geräte suchen …"
                autocomplete="off" value="${e(d.query)}" />
         <div class="add-list" id="add-list">${this._addListHtml(d)}</div>`;
@@ -1829,8 +1914,11 @@ class DeviceManagerPanel extends HTMLElement {
           ohne Geräte-Tracker; beides lässt sich dort unter Einstellungen → Personen ergänzen).</p>`
         : `
         <div class="person-head">
-          ${this._iconHtml((p && p.icon) || VIEWS.persons.defaultIcon, p && p.picture)}
-          <span>${e(p ? p.name : "")}</span>
+          ${this._groupLabelHtml(
+            "persons",
+            { kind: "persons", id: d.id, icon: p && p.icon, picture: p && p.picture, name: p ? p.name : "", color: d.color },
+            VIEWS.persons.defaultIcon
+          )}
         </div>
         <p class="hint small">Name und Bild änderst du in Home Assistant unter Einstellungen → Personen.</p>`;
       body += `
@@ -3063,18 +3151,38 @@ const STYLES = `
   /* Icon + Name + Anzahl: normal (.plain) oder als Label-Pille (.pill) */
   .cat-main { flex: 1; min-width: 0; display: flex; align-items: center; }
   .plain { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  /* Label-Pille wie in HA: 28 px hoch, das Icon sitzt in einem 20-px-Kreis
+     genau in der Mitte der linken Rundung ((28 − 20) / 2 = 4 px Abstand). */
   .pill {
     display: inline-flex; align-items: center; gap: 6px;
     min-width: 0; max-width: 100%; box-sizing: border-box;
-    padding: 2px 12px 2px 8px; border-radius: 16px;
+    height: 28px; padding: 0 12px 0 4px; border-radius: 14px;
     background: var(--pill-bg);
     color: var(--pill-fg);
-    --mdc-icon-size: 18px;
+    font-size: 13px; font-weight: 500; line-height: 16px;
+  }
+  .pill > ha-icon, .pill > .cat-icon {
+    flex: none; width: 20px; height: 20px; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--pill-fg) 15%, transparent);
+    color: inherit;
+    --mdc-icon-size: 14px;
+  }
+  /* Profilbild einer Person: exakt 20 px rund, ohne Rand/Abstand, als Block –
+     so sitzt es wie das Icon genau in der Mitte der linken Rundung
+     (Pille 28 px hoch, links 4 px Abstand → (28 − 20) / 2 = 4 px rundum). */
+  .pill > img.avatar {
+    display: block; flex: none; align-self: center;
+    width: 20px; height: 20px; min-width: 20px;
+    margin: 0; padding: 0; border: 0; box-sizing: border-box;
+    border-radius: 50%; object-fit: cover; object-position: center;
+    background: none;
   }
   .pill .cat-label { flex: 0 1 auto; }
   .avatar { width: 20px; height: 20px; flex: none; border-radius: 50%; object-fit: cover; }
   .target .avatar { width: 20px; height: 20px; }
-  .cat-head .pill .cat-icon { --mdc-icon-size: 18px; color: inherit; }
+  .cat-head .pill .cat-icon { color: inherit; }
   .pill .count { color: inherit; opacity: 0.8; }
   .cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { flex: none; font-weight: 400; color: var(--secondary-text-color); }
@@ -3244,6 +3352,8 @@ const STYLES = `
     color: var(--secondary-text-color); --mdc-icon-size: 16px;
   }
   .person-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 16px; --mdc-icon-size: 28px; }
+  .add-target { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 0; min-width: 0; }
+  .add-target > span:not(.pill) { flex: none; }
   .person-head .avatar { width: 32px; height: 32px; }
   .swatch.selected { outline: 2px solid var(--primary-text-color); outline-offset: 2px; }
   .field-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
