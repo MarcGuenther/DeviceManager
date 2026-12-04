@@ -3403,10 +3403,10 @@ const STYLES = `
   .pill > ha-icon, .pill > .cat-icon {
     flex: none; width: 20px; height: 20px; box-sizing: border-box;
     display: inline-flex; align-items: center; justify-content: center;
-    /* ohne hinterlegte Kreisfläche; Icon 10 % kleiner als zuvor (14 → 12,6 px) */
+    /* ohne hinterlegte Kreisfläche; Icon 12 px (14 → 12,6 → nochmals −5 %) */
     background: none;
     color: inherit;
-    --mdc-icon-size: 12.6px;
+    --mdc-icon-size: 12px;
   }
   /* Profilbild einer Person: exakt 20 px rund, ohne Rand/Abstand, als Block –
      so sitzt es wie das Icon genau in der Mitte der linken Rundung
