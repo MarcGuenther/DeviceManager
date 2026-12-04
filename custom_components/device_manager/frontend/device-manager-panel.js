@@ -161,7 +161,7 @@ class DeviceManagerPanel extends HTMLElement {
   set narrow(narrow) {
     this._narrow = narrow;
     if (this._menu) this._menu.narrow = narrow;
-    if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.narrow = narrow;
+    this._applyDeviceLayout(); // Geräteseite an die neue Breite anpassen
   }
 
   set panel(_panel) {}
@@ -1204,8 +1204,15 @@ class DeviceManagerPanel extends HTMLElement {
    * Eingebettet wird <ha-config-devices> – derselbe Baustein, der in HA unter
    * Einstellungen → Geräte die Seiten anzeigt. Er bekommt eine „Route“, als
    * stünde /config/devices/device/<id> in der Adresszeile, und zeigt dann die
-   * Geräteseite samt Entitäten, Automationen usw. Das Element bleibt erhalten,
-   * beim Gerätewechsel ändert sich nur die Route (kein Flackern bei Updates).
+   * Geräteseite samt Entitäten, Automationen usw.
+   *
+   * Damit die Seite sauber aussieht:
+   *  - Je Gerät wird sie neu aufgebaut (wie in HA beim Aufruf), statt nur die
+   *    Adresse zu tauschen – sonst bleiben Reste des vorigen Geräts stehen.
+   *  - Ihre Spaltenaufteilung (narrow/isWide) richtet sich nach der echten
+   *    Breite des rechten Bereichs, nicht nach dem Fenster (unsere Seitenleiste
+   *    nimmt Platz weg), und wird bei jeder Größenänderung nachgeführt.
+   * Ein Neuzeichnen der Seitenleiste (Daten-Update) lässt die Seite in Ruhe.
    *
    * Klappt das Laden nicht (interne HA-Wege können sich ändern), wird die
    * Seite ersatzweise per iframe angezeigt (dann mit HA-Seitenleiste).
@@ -1215,6 +1222,8 @@ class DeviceManagerPanel extends HTMLElement {
     const dev = this._selected ? this._device(this._selected) : null;
     if (!dev) {
       this._deviceEl = null;
+      this._deviceElFor = null;
+      this._stopSizeWatch();
       this._main.classList.remove("device-mode");
       this._main.innerHTML = `
         <div class="placeholder">
@@ -1224,8 +1233,10 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     this._main.classList.add("device-mode");
-    if (this._deviceEl && this._main.contains(this._deviceEl)) {
-      this._showDevice(dev.id);
+    // Dieselbe Seite für dasselbe Gerät steht schon → nichts tun
+    if (this._deviceEl && this._deviceElFor === dev.id && this._main.contains(this._deviceEl)) return;
+    if (customElements.get("ha-config-devices")) {
+      this._mountDevicePage(dev.id, true);
       return;
     }
     if (this._deviceLoadingShown) return; // lädt schon
@@ -1234,38 +1245,65 @@ class DeviceManagerPanel extends HTMLElement {
     this._loadDevicePage().then((ok) => {
       this._deviceLoadingShown = false;
       const current = this._selected ? this._device(this._selected) : null;
-      if (!current) return; // inzwischen abgewählt
-      let el;
-      if (ok) {
-        el = document.createElement("ha-config-devices");
-        el.hass = this._hass;
-        el.narrow = this._narrow;
-        el.isWide = window.matchMedia("(min-width: 1040px)").matches;
-        el.showAdvanced = !!(this._hass.userData && this._hass.userData.showAdvanced);
-      } else {
-        el = document.createElement("iframe");
-        el.className = "device-frame";
-        el.title = "Geräteseite";
-      }
-      this._deviceEl = el;
-      this._main.innerHTML = "";
-      this._main.appendChild(el);
-      this._showDevice(current.id);
+      if (current) this._mountDevicePage(current.id, ok); // sonst inzwischen abgewählt
     });
   }
 
-  /** Eingebettete Geräteseite auf ein anderes Gerät umschalten. */
-  _showDevice(deviceId) {
-    const el = this._deviceEl;
-    if (!el) return;
-    if (el.localName === "iframe") {
-      const src = `/config/devices/device/${encodeURIComponent(deviceId)}`;
-      if (el.getAttribute("src") !== src) el.setAttribute("src", src);
-      return;
+  /** Geräteseite für `deviceId` frisch anlegen und einsetzen (ok=false → iframe). */
+  _mountDevicePage(deviceId, ok) {
+    let el;
+    if (ok) {
+      el = document.createElement("ha-config-devices");
+      el.hass = this._hass;
+      el.showAdvanced = !!(this._hass.userData && this._hass.userData.showAdvanced);
+      this._main.innerHTML = "";
+      this._main.appendChild(el); // erst einsetzen, damit die Breite messbar ist
+      this._deviceEl = el;
+      this._applyDeviceLayout();
+      el.route = { prefix: "/config/devices", path: `/device/${deviceId}` };
+      this._watchSize();
+      this._hookBackArrow();
+    } else {
+      el = document.createElement("iframe");
+      el.className = "device-frame";
+      el.title = "Geräteseite";
+      el.setAttribute("src", `/config/devices/device/${encodeURIComponent(deviceId)}`);
+      this._main.innerHTML = "";
+      this._main.appendChild(el);
+      this._deviceEl = el;
     }
-    const path = `/device/${deviceId}`;
-    if (!el.route || el.route.path !== path) el.route = { prefix: "/config/devices", path };
-    this._hookBackArrow();
+    this._deviceElFor = deviceId;
+  }
+
+  /**
+   * Spaltenaufteilung der Geräteseite aus der echten Breite des rechten
+   * Bereichs ableiten. HA selbst rechnet mit der Fensterbreite und zieht
+   * seine Seitenleiste (256 px) ab: „isWide“ ab 1040 px Fenster ≈ 784 px
+   * Inhalt, „narrow“ unter 870 px Fenster ≈ 615 px Inhalt.
+   */
+  _applyDeviceLayout() {
+    const el = this._deviceEl;
+    if (!el || el.localName === "iframe" || !this._main) return;
+    const width = this._main.clientWidth;
+    if (!width) return; // noch nicht sichtbar
+    const narrow = this._narrow || width < 615;
+    const isWide = width >= 784;
+    if (el.narrow !== narrow) el.narrow = narrow;
+    if (el.isWide !== isWide) el.isWide = isWide;
+  }
+
+  /** Größe des rechten Bereichs beobachten (Fenster, Seitenleiste, Handy). */
+  _watchSize() {
+    if (this._sizeObserver || typeof ResizeObserver === "undefined") return;
+    this._sizeObserver = new ResizeObserver(() => this._applyDeviceLayout());
+    this._sizeObserver.observe(this._main);
+  }
+
+  _stopSizeWatch() {
+    if (this._sizeObserver) {
+      this._sizeObserver.disconnect();
+      this._sizeObserver = null;
+    }
   }
 
   /**
