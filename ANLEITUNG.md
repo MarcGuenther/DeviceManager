@@ -84,7 +84,9 @@ custom_components/device_manager/
 
 ## Update (Knopf oben rechts, links neben dem Zahnrad)
 
-Ein Klick prüft, ob es eine neue Version gibt; ein Punkt am Knopf zeigt an,
+Ein Klick lässt HACS (Marketplace) sofort bei GitHub nachsehen – wie
+„Informationen aktualisieren“ in HACS – und prüft, ob es eine neue Version
+gibt; ein Neustart vorher ist nicht nötig. Ein Punkt am Knopf zeigt an,
 dass eine bereitsteht. „Update installieren und neu starten“ installiert sie
 und startet Home Assistant danach automatisch neu; die Seite lädt anschließend
 von selbst neu. Das funktioniert, wenn die Integration über HACS oder den

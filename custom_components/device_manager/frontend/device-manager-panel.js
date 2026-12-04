@@ -2070,8 +2070,11 @@ class DeviceManagerPanel extends HTMLElement {
       this._renderDialog();
       return;
     }
+    // HACS/Marketplace bei GitHub nachsehen lassen. Ohne das kennt HACS eine
+    // neue Version erst nach seinem nächsten eigenen Abruf (z. B. Neustart).
+    await this._refreshHacsRepository(eid);
     try {
-      // Neu prüfen lassen (HACS/Marketplace fragen die Quelle erneut ab)
+      // Update-Entität neu einlesen lassen
       await this._hass.callService("homeassistant", "update_entity", { entity_id: eid });
       await new Promise((resolve) => setTimeout(resolve, 1500));
     } catch (_e) {
@@ -2081,6 +2084,41 @@ class DeviceManagerPanel extends HTMLElement {
     const st = this._hass.states[eid];
     this._dialog.step = st && st.state === "on" ? "available" : "current";
     this._renderDialog();
+  }
+
+  /**
+   * Repository-Informationen in HACS (Marketplace) neu von GitHub holen –
+   * derselbe Befehl wie „Informationen aktualisieren“ in HACS. Die Repository-
+   * ID ist die interne Kennung (unique_id) der Update-Entität. Interner Befehl
+   * von HACS: Schlägt er fehl (z. B. nach einer HACS-Änderung), bleibt es beim
+   * bisher bekannten Stand.
+   */
+  async _refreshHacsRepository(eid) {
+    if (this._dialog && this._dialog.type === "update") {
+      this._dialog.step = "checking";
+      this._dialog.detail = "Frage bei GitHub nach der neuesten Version …";
+      this._renderDialog();
+    }
+    let entry;
+    try {
+      entry = await this._hass.callWS({ type: "config/entity_registry/get", entity_id: eid });
+    } catch (err) {
+      console.warn("Device Manager: Update-Entität nicht in der Registry", err);
+      return;
+    }
+    if (!entry || !entry.unique_id) return;
+    // Plattform ist „hacs“; falls der Marketplace einmal anders heißt, auch das versuchen
+    const prefixes = [...new Set([entry.platform, "hacs"].filter(Boolean))];
+    for (const prefix of prefixes) {
+      try {
+        await this._hass.callWS({ type: `${prefix}/repository/refresh`, repository: entry.unique_id });
+        // HACS meldet den neuen Stand an die Update-Entität; kurz warten
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return;
+      } catch (err) {
+        console.warn(`Device Manager: ${prefix}/repository/refresh fehlgeschlagen`, err);
+      }
+    }
   }
 
   /** Während Installation und Neustart darf der Dialog nicht geschlossen werden. */
@@ -2156,7 +2194,7 @@ class DeviceManagerPanel extends HTMLElement {
       : "";
     switch (d.step) {
       case "checking":
-        return { title: "Update", body: `<p>Suche nach einer neuen Version …</p>`, actions: close };
+        return { title: "Update", body: `<p>${e(d.detail || "Suche nach einer neuen Version …")}</p>`, actions: close };
       case "none":
         return {
           title: "Update",
