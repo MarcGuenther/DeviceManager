@@ -166,10 +166,12 @@ const ENTITY_GROUPS = [
 ];
 const SENSOR_DOMAINS = ["sensor", "binary_sensor"];
 const RELATED_GROUPS = [
-  ["automation", "Automationen", "mdi:robot"],
-  ["script", "Skripte", "mdi:script-text-outline"],
-  ["scene", "Szenen", "mdi:palette"],
+  ["automation", "Automationen", "mdi:robot", "Automation"],
+  ["script", "Skripte", "mdi:script-text-outline", "Skript"],
+  ["scene", "Szenen", "mdi:palette", "Szene"],
 ];
+// Hover-Texte der Links zu Seiten von HA – alle im Stil „<Ziel> in Home Assistant öffnen“
+const haLinkTitle = (what) => `${what} in Home Assistant öffnen`;
 // Ersatz-Icons je Domain, wenn die Entität selbst keins hat
 const DOMAIN_ICONS = {
   automation: "mdi:robot",
@@ -571,7 +573,7 @@ class DeviceManagerPanel extends HTMLElement {
     const pageBtn = root.getElementById("ha-page-btn");
     pageBtn.hidden = !page;
     if (page) {
-      pageBtn.title = `${v.title} in Home Assistant verwalten`;
+      pageBtn.title = haLinkTitle(v.title);
       pageBtn.setAttribute("aria-label", pageBtn.title);
     }
   }
@@ -952,7 +954,7 @@ class DeviceManagerPanel extends HTMLElement {
       <style>${STYLES}</style>
       <header>
         <ha-menu-button></ha-menu-button>
-        <button class="brand-link" id="brand-link" title="Im Marketplace öffnen">
+        <button class="brand-link" id="brand-link" title="Device Manager im Marketplace öffnen">
           <img class="logo" src="/device_manager_brand/icon.png" alt="" />
           <span class="brand"><span>Device Manager</span></span>
         </button>
@@ -1682,7 +1684,7 @@ class DeviceManagerPanel extends HTMLElement {
         const entIcon =
           ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
         const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
-        // ⇄ davor: vom Device Manager an dieses Gerät verschoben
+        // „· ⇄“ hinter dem Namen: vom Device Manager an dieses Gerät verschoben
         let movedTitle = "";
         if (ent.moved) {
           const from = ent.moved_from ? this._device(ent.moved_from) : null;
@@ -1693,11 +1695,15 @@ class DeviceManagerPanel extends HTMLElement {
         return `
           <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:2"
               data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
-            <span class="node-spacer">${
-              ent.moved ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>` : ""
-            }</span>
+            <span class="node-spacer"></span>
             <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
-            <span class="node-label">${e(name)}</span>
+            <span class="node-label-wrap">
+              <span class="node-label">${e(name)}</span>${
+                ent.moved
+                  ? `<span class="flag-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>`
+                  : ""
+              }
+            </span>
             ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
           </li>`;
       })
@@ -1832,7 +1838,7 @@ class DeviceManagerPanel extends HTMLElement {
           ${
             area
               ? `<button class="dp-area dp-area-link" data-dp="nav" data-path="/config/areas/area/${e(encodeURIComponent(area.haId))}"
-                         title="Bereich in Home Assistant öffnen">
+                         title="${haLinkTitle("Bereich")}">
                    <ha-icon icon="${e(area.icon)}"></ha-icon><span>${e(area.text)}</span>
                  </button>`
               : `<div class="dp-area"><ha-icon icon="mdi:map-marker-off-outline"></ha-icon><span>Kein Bereich</span></div>`
@@ -1840,7 +1846,7 @@ class DeviceManagerPanel extends HTMLElement {
           <div class="dp-name">
             <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
             <button class="icon-btn dp-ha-link" data-dp="nav" data-path="/config/devices/device/${e(encodeURIComponent(dev.id))}"
-                    title="Geräteseite von Home Assistant öffnen" aria-label="Geräteseite von Home Assistant öffnen">
+                    title="${haLinkTitle("Gerät")}" aria-label="${haLinkTitle("Gerät")}">
               <ha-icon icon="mdi:open-in-new"></ha-icon>
             </button>
           </div>
@@ -1878,8 +1884,10 @@ class DeviceManagerPanel extends HTMLElement {
       rows.push([
         "Konfiguration",
         url.startsWith("homeassistant://")
-          ? `<button class="dp-link" data-dp="nav" data-path="/${e(url.slice("homeassistant://".length))}">Öffnen</button>`
-          : `<a class="dp-link" href="${e(url)}" target="_blank" rel="noopener noreferrer">Öffnen</a>`,
+          ? `<button class="dp-link" data-dp="nav" data-path="/${e(url.slice("homeassistant://".length))}"
+                     title="${haLinkTitle("Konfiguration")}">Öffnen</button>`
+          : `<a class="dp-link" href="${e(url)}" target="_blank" rel="noopener noreferrer"
+                title="Konfiguration des Geräts in neuem Tab öffnen: ${e(url)}">Öffnen</a>`,
       ]);
     }
     // Integration als letzte Zeile, durch einen Strich von den Angaben getrennt
@@ -1906,7 +1914,7 @@ class DeviceManagerPanel extends HTMLElement {
     else if (r.error) body = `<p class="dp-empty error">Fehler: ${e(r.error)}</p>`;
     else {
       const name = (id) => (r.names && r.names[id]) || ((this._hass.states[id] || {}).attributes || {}).friendly_name || id;
-      body = RELATED_GROUPS.map(([kind, label, icon]) => {
+      body = RELATED_GROUPS.map(([kind, label, icon, one]) => {
         const ids = (r.data[kind] || []).slice().sort((a, b) => COLLATOR.compare(name(a), name(b)));
         if (!ids.length) return "";
         return `
@@ -1914,7 +1922,7 @@ class DeviceManagerPanel extends HTMLElement {
           ${ids
             .map(
               (id) => `
-            <button class="dp-row" data-dp="related" data-entity="${e(id)}" title="${e(id)}">
+            <button class="dp-row" data-dp="related" data-entity="${e(id)}" title="${e(haLinkTitle(one))}">
               <ha-icon icon="${icon}"></ha-icon><span class="dp-row-name">${e(name(id))}</span>
               <ha-icon class="dp-chev" icon="mdi:chevron-right"></ha-icon>
             </button>`
@@ -1956,7 +1964,7 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="dp-name-wrap">
             <span class="dp-row-name">${e(name)}</span>${
               ent.moved
-                ? `<ha-icon class="dp-flag" icon="mdi:swap-horizontal" title="Vom Device Manager hierher verschoben"></ha-icon>`
+                ? `<span class="flag-sep">·</span><ha-icon class="dp-flag" icon="mdi:swap-horizontal" title="Vom Device Manager hierher verschoben"></ha-icon>`
                 : ""
             }
           </span>
@@ -2851,7 +2859,11 @@ class DeviceManagerPanel extends HTMLElement {
          <ul class="wiz-refs">${w.references
            .map(
              (r) => `<li><span class="dt-badge">${e(KIND[r.kind] || r.kind)}</span>
-               ${r.path ? `<button class="dt-link" data-wiz-path="${e(r.path)}">${e(r.name)}</button>` : e(r.name)}
+               ${
+                 r.path
+                   ? `<button class="dt-link" data-wiz-path="${e(r.path)}" title="${e(haLinkTitle(KIND[r.kind] || "Eintrag"))}">${e(r.name)}</button>`
+                   : e(r.name)
+               }
                <span class="dt-sub">${e(r.entity_id)}</span></li>`
            )
            .join("")}</ul>`
@@ -5402,9 +5414,11 @@ const STYLES = `
   }
   .dp-row.disabled .dp-row-name, .dp-row.disabled .dp-state { opacity: 0.5; font-style: italic; }
   /* ⇄ direkt hinter dem Namen der Entität */
-  .dp-name-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .dp-name-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
   .dp-name-wrap .dp-row-name { flex: 0 1 auto; }
-  .dp-name-wrap .dp-flag { flex: none; --mdc-icon-size: 14px; color: var(--primary-color); }
+  /* ⇄ grau (nicht blau – sonst sieht es wie ein Link aus), mit „·“ abgetrennt */
+  .dp-name-wrap .dp-flag { flex: none; --mdc-icon-size: 14px; color: var(--secondary-text-color); }
+  .flag-sep { flex: none; color: var(--secondary-text-color); }
   .dp-row > .dp-flag.muted { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
   /* Stift rechts oben in einer Karte (auf Höhe der Überschrift) */
   /* Symbol (20 px im 36-px-Knopf) bündig mit dem Text darunter (16 px Rand):
@@ -5421,7 +5435,7 @@ const STYLES = `
   /* Titel mit „· ⇄“: alles auf einer Mittellinie */
   .field > .info-label { display: flex; align-items: center; gap: 4px; line-height: 16px; }
   .info-sep { color: var(--secondary-text-color); }
-  .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); display: inline-flex; }
+  .info-field .node-flag { --mdc-icon-size: 14px; color: var(--secondary-text-color); display: inline-flex; }
   /* ↺ sitzt im Eingabefeld am rechten Ende; der Text endet davor */
   .field > .info-input { position: relative; display: block; }
   /* Knöpfe (Automatik, ↺) im Feld rechts; das Textende setzt _syncInfoDialog davor */
@@ -5834,7 +5848,7 @@ const STYLES = `
   .node-head:hover, .node-row.link:hover { background: var(--secondary-background-color); }
   .node-row.link { cursor: pointer; }
   .node-chev, .node-spacer { --mdc-icon-size: 18px; width: 18px; flex: none; color: var(--secondary-text-color); }
-  /* Platzhalter statt Pfeil; trägt bei verschobenen Entitäten das ⇄-Zeichen */
+  /* Platzhalter statt Pfeil (Leerraum, damit Entitäten unter den Gruppennamen stehen) */
   .node-spacer { display: inline-flex; align-items: center; justify-content: center; }
   .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .node-head .node-icon { color: var(--secondary-text-color); }
@@ -5845,7 +5859,10 @@ const STYLES = `
   .inactive-head { border-top: 1px dashed var(--divider-color); margin-top: 2px; font-style: italic; }
   .node-note { font-style: italic; color: var(--secondary-text-color); }
   .node-note.error { color: var(--error-color, #db4437); font-style: normal; }
-  .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--primary-color); }
+  .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--secondary-text-color); }
+  /* Entität im Baum: Name, dahinter „· ⇄“ */
+  .node-label-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+  .node-label-wrap .node-label { flex: 0 1 auto; }
   .node-flag.muted { color: var(--secondary-text-color); }
   .node-row.ent.disabled .node-label { opacity: 0.5; font-style: italic; }
   .node-row.hidden-ent .node-label { opacity: 0.7; }
