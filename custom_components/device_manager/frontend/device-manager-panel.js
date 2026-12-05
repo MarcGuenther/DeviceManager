@@ -115,6 +115,21 @@ const OFFER_VIEWS = ["areas", "labels", "persons"];
 const LS_VIEW = "device_manager.view";
 const LS_COLLAPSED = "device_manager.collapsed";
 
+// Anzeigenamen der Eigenschaften, die Device Tools ändern kann
+const DT_ATTR_LABELS = {
+  manufacturer: "Hersteller",
+  model: "Modell",
+  model_id: "Modell-ID",
+  sw_version: "Firmware",
+  hw_version: "Hardware-Version",
+  serial_number: "Seriennummer",
+  via_device_id: "Verbunden über",
+  configuration_url: "Konfigurations-URL",
+  entry_type: "Gerätetyp",
+  device_id: "Gerät",
+  entity_category: "Entitätskategorie",
+};
+
 // Sortiert wie ein Mensch: ä bei a, "Lampe 2" vor "Lampe 10"
 const COLLATOR = new Intl.Collator("de", { sensitivity: "base", numeric: true });
 
@@ -126,6 +141,11 @@ class DeviceManagerPanel extends HTMLElement {
     this._data = null; // Antwort von device_manager/data
     this._error = null;
     this._selected = null; // ID des Geräts, dessen Seite rechts angezeigt wird
+    // Rechter Bereich zeigt statt einer Geräteseite die Device-Tools-Übersicht
+    this._mainMode = null; // null | "devicetools"
+    this._dt = null; // Antwort von device_manager/device_tools/inventory
+    this._dtError = null;
+    this._dtLoading = false;
     this._multi = new Set(); // Mehrfachauswahl (Strg-/Shift-Klick)
     this._anchor = null; // Ausgangspunkt für Shift-Klick
     this._drag = null; // { kind: "device" | "category", id }
@@ -824,6 +844,9 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
+        <button class="header-btn" id="dt-btn" title="Änderungen durch Device Tools" aria-label="Änderungen durch Device Tools">
+          <ha-icon icon="mdi:swap-horizontal-bold"></ha-icon>
+        </button>
         <button class="header-btn" id="settings-btn" title="Einstellungen" aria-label="Einstellungen">
           <ha-icon icon="mdi:cog"></ha-icon>
         </button>
@@ -884,6 +907,8 @@ class DeviceManagerPanel extends HTMLElement {
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
+    root.getElementById("dt-btn").addEventListener("click", () => this._openDeviceTools());
+    this._main.addEventListener("click", (ev) => this._onMainClick(ev));
     root.getElementById("brand-link").addEventListener("click", () => this._openMarketplacePage());
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
@@ -1271,11 +1296,15 @@ class DeviceManagerPanel extends HTMLElement {
   _renderMain() {
     if (!this._main) return;
     const dev = this._selected ? this._device(this._selected) : null;
-    if (!dev) {
+    if (this._mainMode === "devicetools" || !dev) {
       this._deviceEl = null;
       this._deviceElFor = null;
       this._stopSizeWatch();
       this._main.classList.remove("device-mode");
+      if (this._mainMode === "devicetools") {
+        this._renderDeviceTools();
+        return;
+      }
       this._main.innerHTML = `
         <div class="placeholder">
           <ha-icon icon="mdi:gesture-tap"></ha-icon>
@@ -1398,6 +1427,233 @@ class DeviceManagerPanel extends HTMLElement {
     };
     walk(root, depth);
     return found;
+  }
+
+  // ------------------------------------------------------------ Device-Tools-Übersicht
+  // Knopf in der Kopfzeile: listet alle Änderungen der Integration „Device Tools“
+  // (Geräte-Eigenschaften, zugeordnete/zusammengeführte Entitäten, eigene Geräte,
+  // Entitäts-Änderungen) mit Original-, Soll- und aktuellem Wert. Nur Anzeige –
+  // Grundlage für die spätere Übernahme in den Device Manager.
+
+  _openDeviceTools() {
+    this._mainMode = "devicetools";
+    this._selected = null;
+    this._renderTree();
+    this._renderMain();
+    this._loadDeviceTools();
+  }
+
+  async _loadDeviceTools() {
+    this._dtLoading = true;
+    if (this._mainMode === "devicetools") this._renderMain();
+    try {
+      this._dt = await this._hass.callWS({ type: "device_manager/device_tools/inventory" });
+      this._dtError = null;
+    } catch (err) {
+      this._dtError = this._errMsg(err);
+    }
+    this._dtLoading = false;
+    if (this._mainMode === "devicetools") this._renderMain();
+  }
+
+  /** Klicks im rechten Bereich (nur in der Übersicht relevant). */
+  _onMainClick(ev) {
+    if (this._mainMode !== "devicetools") return;
+    const el = ev.target.closest("[data-dt]");
+    if (!el) return;
+    switch (el.dataset.dt) {
+      case "reload":
+        this._loadDeviceTools();
+        break;
+      case "close":
+        this._mainMode = null;
+        this._renderMain();
+        break;
+      case "device":
+        // Gerät öffnen (nur wenn es das Gerät gibt)
+        if (this._device(el.dataset.id)) {
+          this._mainMode = null;
+          this._selected = el.dataset.id;
+          this._anchor = el.dataset.id;
+          this._multi.clear();
+          this._renderTree();
+          this._renderMain();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  _renderDeviceTools() {
+    const e = (s) => this._escape(s);
+    const head = `
+      <div class="dt-head">
+        <ha-icon icon="mdi:swap-horizontal-bold"></ha-icon>
+        <h2>Änderungen durch Device Tools</h2>
+        <span class="header-spacer"></span>
+        <button class="head-btn" data-dt="reload" title="Neu laden" aria-label="Neu laden"><ha-icon icon="mdi:refresh"></ha-icon></button>
+        <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      <p class="hint">Nur Anzeige: Diese Änderungen soll der Device Manager später übernehmen.
+        Noch wird nichts übernommen und in HA nichts verändert.</p>`;
+
+    if (this._dtError) {
+      this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._dtError)}</p></div>`;
+      return;
+    }
+    const dt = this._dt;
+    if (!dt) {
+      this._main.innerHTML = `<div class="dt">${head}<p class="hint">Lade …</p></div>`;
+      return;
+    }
+    if (!dt.entries.length) {
+      const msg = dt.installed
+        ? "Device Tools ist installiert, hat aber keine Änderungen."
+        : "Device Tools ist nicht installiert – es gibt nichts zu übernehmen.";
+      this._main.innerHTML = `<div class="dt">${head}<p class="hint">${msg}</p></div>`;
+      return;
+    }
+
+    // --- Hilfen zum Darstellen von Werten
+    const devName = (id) => {
+      if (!id) return "—";
+      const info = dt.devices[id];
+      if (!info || !info.exists) return `<span class="dt-missing" title="${e(id)}">Gerät fehlt (${e(id.slice(0, 8))}…)</span>`;
+      return `<button class="dt-link" data-dt="device" data-id="${e(id)}">${e(info.name)}</button>`;
+    };
+    const entName = (id) => {
+      const info = dt.entities[id];
+      if (!info || !info.exists) return `<span class="dt-missing">${e(id)}</span> <span class="dt-sub">(fehlt)</span>`;
+      return `${e(info.name || id)} <span class="dt-sub">${e(id)}</span>`;
+    };
+    const CATEGORY = { null: "Standard", config: "Konfiguration", diagnostic: "Diagnose" };
+    const ENTRY_TYPE = { null: "Gerät", service: "Dienst" };
+    const value = (attr, v) => {
+      if (attr === "device_id" || attr === "via_device_id") return devName(v);
+      if (attr === "entity_category") return e(CATEGORY[v ?? null] || v);
+      if (attr === "entry_type") return e(ENTRY_TYPE[v ?? null] || v);
+      return v === null || v === undefined || v === "" ? "—" : e(v);
+    };
+    const status = (c) =>
+      c.applied
+        ? `<ha-icon class="dt-ok" icon="mdi:check" title="In HA aktiv"></ha-icon>`
+        : `<ha-icon class="dt-warn" icon="mdi:alert-outline" title="In HA steht ein anderer Wert"></ha-icon>`;
+    const changesTable = (changes) =>
+      !changes.length
+        ? ""
+        : `<table class="dt-table">
+            <thead><tr><th>Eigenschaft</th><th>Original</th><th>Device Tools</th><th>Aktuell in HA</th><th></th></tr></thead>
+            <tbody>${changes
+              .map(
+                (c) => `<tr>
+                  <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
+                  <td>${value(c.attr, c.original)}</td>
+                  <td><b>${value(c.attr, c.desired)}</b></td>
+                  <td>${value(c.attr, c.current)}</td>
+                  <td>${status(c)}</td>
+                </tr>`
+              )
+              .join("")}</tbody>
+          </table>`;
+    const entityTable = (rows, withSource) =>
+      !rows.length
+        ? ""
+        : `<table class="dt-table">
+            <thead><tr><th>Entität</th>${withSource ? "<th>Quellgerät</th>" : ""}<th>Ursprüngliches Gerät</th><th>Aktuell in HA</th><th></th></tr></thead>
+            <tbody>${rows
+              .map(
+                (r) => `<tr>
+                  <td>${entName(r.entity_id)}</td>
+                  ${withSource ? `<td>${devName(r.source_device_id)}</td>` : ""}
+                  <td>${devName(r.original)}</td>
+                  <td>${devName(r.current)}</td>
+                  <td>${status(r)}</td>
+                </tr>`
+              )
+              .join("")}</tbody>
+          </table>`;
+    const badges = (it) =>
+      [
+        it.disabled ? `<span class="dt-badge">deaktiviert</span>` : "",
+        !it.disabled && it.state !== "loaded" ? `<span class="dt-badge">${e(it.state)}</span>` : "",
+      ].join("");
+
+    // --- Karten je Änderung
+    const card = (it) => {
+      let target;
+      let body = "";
+      if (it.type === "entity") {
+        target = entName(it.target_id);
+        body = changesTable(it.changes);
+      } else if (it.type === "merge") {
+        target = devName(it.target_id);
+        body =
+          `<p class="dt-line">Zusammengeführt aus: ${
+            it.sources.map((s) => `${devName(s.device_id)} <span class="dt-sub">(${s.entity_ids.length})</span>`).join(", ") || "—"
+          }</p>` + entityTable(it.entities, true);
+      } else {
+        target = it.target_id ? devName(it.target_id) : `<span class="dt-missing">${e(it.target_name || "Gerät fehlt")}</span>`;
+        body =
+          changesTable(it.changes) +
+          (it.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${it.entities.length}):</p>` : "") +
+          entityTable(it.entities, false);
+        if (!body) body = `<p class="dt-line dt-sub">Keine Änderungen gespeichert.</p>`;
+      }
+      return `
+        <div class="dt-card">
+          <div class="dt-card-head">
+            <span class="dt-target">${target}</span>
+            ${badges(it)}
+            <span class="dt-sub dt-title">${e(it.title)}</span>
+          </div>
+          ${body}
+        </div>`;
+    };
+
+    const groups = [
+      { title: "Selbst angelegte Geräte", icon: "mdi:plus-box-outline", items: dt.entries.filter((i) => i.type === "device" && i.custom_device) },
+      { title: "Geräte (Eigenschaften und Entitäten)", icon: "mdi:devices", items: dt.entries.filter((i) => i.type === "device" && !i.custom_device) },
+      { title: "Zusammengeführte Geräte", icon: "mdi:merge", items: dt.entries.filter((i) => i.type === "merge") },
+      { title: "Entitäten", icon: "mdi:shape-outline", items: dt.entries.filter((i) => i.type === "entity") },
+    ];
+    const unknown = dt.entries.filter((i) => !["device", "merge", "entity"].includes(i.type));
+    if (unknown.length) groups.push({ title: "Unbekannter Typ", icon: "mdi:help-circle-outline", items: unknown });
+
+    // --- Zusammenfassung: betroffene Geräte und Entitäten
+    const devIds = new Set();
+    const entIds = new Set();
+    for (const it of dt.entries) {
+      if (it.type === "entity") entIds.add(it.target_id);
+      else if (it.target_id) devIds.add(it.target_id);
+      for (const s of it.sources) devIds.add(s.device_id);
+      for (const r of it.entities) entIds.add(r.entity_id);
+      for (const c of it.changes) if (c.attr === "via_device_id" && c.desired) devIds.add(c.desired);
+    }
+    const notApplied =
+      dt.entries.reduce((n, it) => n + it.changes.filter((c) => !c.applied).length + it.entities.filter((r) => !r.applied).length, 0);
+    const summary = `
+      <div class="dt-summary">
+        <span><b>${dt.entries.length}</b> Änderungen</span>
+        <span><b>${devIds.size}</b> Geräte betroffen</span>
+        <span><b>${entIds.size}</b> Entitäten betroffen</span>
+        ${notApplied ? `<span class="dt-warn-text"><b>${notApplied}</b> Werte weichen in HA ab</span>` : ""}
+        ${dt.loaded ? "" : `<span class="dt-warn-text">Device Tools ist nicht geladen</span>`}
+      </div>`;
+
+    this._main.innerHTML = `
+      <div class="dt">
+        ${head}
+        ${summary}
+        ${groups
+          .filter((g) => g.items.length)
+          .map(
+            (g) => `
+            <h3 class="dt-group"><ha-icon icon="${g.icon}"></ha-icon>${e(g.title)} <span class="dt-sub">${g.items.length}</span></h3>
+            ${g.items.map(card).join("")}`
+          )
+          .join("")}
+      </div>`;
   }
 
   /** Geräteseite schließen (Zurück-Pfeil): Auswahl aufheben. */
@@ -1570,6 +1826,7 @@ class DeviceManagerPanel extends HTMLElement {
     this._multi.clear();
     this._anchor = id;
     this._selected = id;
+    this._mainMode = null; // Geräteseite statt Übersicht
     this._renderTree();
     this._renderMain();
   }
@@ -3202,6 +3459,51 @@ const STYLES = `
     .layout { flex-direction: column; height: auto; }
     aside { width: auto; border-right: none; border-bottom: 1px solid var(--divider-color); }
   }
+
+  /* Device-Tools-Übersicht im rechten Bereich */
+  .dt { max-width: 1100px; }
+  .dt-head { display: flex; align-items: center; gap: 8px; --mdc-icon-size: 24px; }
+  .dt-head h2 { margin: 0; font-size: 20px; font-weight: 500; }
+  .dt .hint { color: var(--secondary-text-color); margin: 6px 0 12px; }
+  .dt-summary { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 8px; font-size: 14px; }
+  .dt-group {
+    display: flex; align-items: center; gap: 8px;
+    margin: 20px 0 8px; font-size: 16px; font-weight: 500;
+    --mdc-icon-size: 20px;
+  }
+  .dt-group ha-icon { color: var(--state-icon-color, var(--primary-color)); }
+  .dt-card {
+    background: var(--card-background-color);
+    border-radius: var(--ha-card-border-radius, 12px);
+    border: 1px solid var(--divider-color);
+    padding: 10px 14px; margin-bottom: 10px;
+  }
+  .dt-card-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 6px; }
+  .dt-target { font-weight: 500; font-size: 15px; }
+  .dt-title { margin-left: auto; }
+  .dt-sub { color: var(--secondary-text-color); font-size: 12px; }
+  .dt-line { margin: 6px 0 4px; font-size: 14px; }
+  .dt-badge {
+    font-size: 11px; padding: 1px 8px; border-radius: 10px;
+    background: var(--secondary-background-color); color: var(--secondary-text-color);
+  }
+  .dt-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0; }
+  .dt-table th {
+    text-align: left; font-weight: 500; color: var(--secondary-text-color);
+    border-bottom: 1px solid var(--divider-color); padding: 4px 8px 4px 0;
+  }
+  .dt-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--divider-color); vertical-align: top; overflow-wrap: anywhere; }
+  .dt-table tr:last-child td { border-bottom: none; }
+  .dt-table td:last-child, .dt-table th:last-child { width: 24px; padding-right: 0; }
+  .dt-link {
+    border: none; background: none; padding: 0; cursor: pointer; text-align: left;
+    color: var(--primary-color); font: inherit;
+  }
+  .dt-link:hover { text-decoration: underline; }
+  .dt-missing { color: var(--error-color, #db4437); }
+  .dt-ok { color: var(--success-color, #43a047); --mdc-icon-size: 18px; }
+  .dt-warn { color: var(--warning-color, #ffa600); --mdc-icon-size: 18px; }
+  .dt-warn-text { color: var(--warning-color, #ffa600); }
 
   .aside-head {
     display: flex;

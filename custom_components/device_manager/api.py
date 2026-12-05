@@ -23,6 +23,7 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
+from .device_tools_import import async_device_tools_inventory
 from .ha_sync import HaSync, get_persons
 from .store import UNCHANGED, DeviceManagerStore, StoreError
 
@@ -63,6 +64,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_person_update,
         ws_settings_preview,
         ws_settings_save,
+        ws_device_tools_inventory,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -852,3 +854,18 @@ async def ws_settings_save(
         connection.send_error(msg["id"], err.code, str(err))
         return
     connection.send_result(msg["id"], settings)
+
+
+# ---------------------------------------------------------------------- Device Tools
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/inventory"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_tools_inventory(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Alle Änderungen der Integration Device Tools auflisten (nur lesen)."""
+    connection.send_result(msg["id"], await async_device_tools_inventory(hass))
