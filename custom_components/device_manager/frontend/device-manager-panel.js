@@ -1894,7 +1894,12 @@ class DeviceManagerPanel extends HTMLElement {
     if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration), rows.length > 0]);
     const body = rows.length
       ? `<table class="dp-info">${rows
-          .map(([k, v, sep]) => `<tr${sep ? ` class="dp-sep"` : ""}><th>${e(k)}</th><td>${v}</td></tr>`)
+          .map(([k, v, sep], i) => {
+            // Zeile vor dem Strich bekommt unten gleich viel Luft wie die danach oben
+            const pre = rows[i + 1] && rows[i + 1][2];
+            const cls = [sep ? "dp-sep" : "", pre ? "dp-pre-sep" : ""].filter(Boolean).join(" ");
+            return `<tr${cls ? ` class="${cls}"` : ""}><th>${e(k)}</th><td>${v}</td></tr>`;
+          })
           .join("")}</table>`
       : `<p class="dp-empty">Keine Angaben</p>`;
     const edit = `
@@ -5392,7 +5397,9 @@ const STYLES = `
   }
   table.dp-info td { padding: 6px 16px 6px 8px; text-align: right; word-break: break-word; }
   /* Strich über der Integration (trennt sie von den Geräteangaben) */
+  /* Strich genau in der Mitte: gleich viel Luft darüber und darunter */
   table.dp-info tr.dp-sep > * { border-top: 1px solid var(--divider-color); padding-top: 10px; }
+  table.dp-info tr.dp-pre-sep > * { padding-bottom: 10px; }
   .dp-link {
     border: none; background: none; padding: 0; cursor: pointer; font: inherit;
     color: var(--primary-color); text-decoration: none;
@@ -5421,10 +5428,10 @@ const STYLES = `
   .flag-sep { flex: none; color: var(--secondary-text-color); }
   .dp-row > .dp-flag.muted { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
   /* Stift rechts oben in einer Karte (auf Höhe der Überschrift) */
-  /* Symbol (20 px im 36-px-Knopf) bündig mit dem Text darunter (16 px Rand):
-     der Knopf ragt dafür 8 px in den Rand */
+  /* Symbol bündig mit dem Text darunter (16 px Rand): 8 px Luft im 36-px-Knopf
+     plus gut 2 px Leerraum in der Zeichnung des Stifts → Knopf ragt 10 px in den Rand */
   .dp-head-btn {
-    margin: -4px -8px -4px auto; flex: none; display: inline-flex; align-items: center; justify-content: center;
+    margin: -4px -10px -4px auto; flex: none; display: inline-flex; align-items: center; justify-content: center;
     width: 36px; height: 36px; padding: 0; border: none; background: none; border-radius: 50%;
     cursor: pointer; color: var(--secondary-text-color); --mdc-icon-size: 20px;
   }
