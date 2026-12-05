@@ -1473,8 +1473,11 @@ class DeviceManagerPanel extends HTMLElement {
     const k = defOpen ? `!${key}` : key;
     if (this._open.has(k)) this._open.delete(k);
     else this._open.add(k);
-    // Zugeklappt → deaktivierte Entitäten darunter beim nächsten Mal wieder zu
+    // Zugeklappt → alle Unterebenen darunter ebenfalls zurück auf zu bzw.
+    // ihren Standard; deaktivierte Entitäten beim nächsten Mal wieder zu
     if (!this._isOpen(key, defOpen)) {
+      const below = (x) => x.replace(/^!/, "").startsWith(`${key}:`);
+      for (const x of [...this._open]) if (below(x)) this._open.delete(x);
       for (const x of [...this._inactiveOpen]) {
         if (x === key || x.startsWith(`${key}:`)) this._inactiveOpen.delete(x);
       }
