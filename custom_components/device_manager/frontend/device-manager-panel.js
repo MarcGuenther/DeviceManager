@@ -2102,7 +2102,7 @@ class DeviceManagerPanel extends HTMLElement {
         const ids = (r.data[kind] || []).slice().sort((a, b) => COLLATOR.compare(name(a), name(b)));
         if (!ids.length) return "";
         return `
-          <div class="dp-sub-head">${e(label)} <span class="dp-count">${ids.length}</span></div>
+          <div class="dp-sub-head">${e(label)} <span class="dp-count">·&nbsp;${ids.length}</span></div>
           ${ids
             .map(
               (id) => `
@@ -2167,12 +2167,12 @@ class DeviceManagerPanel extends HTMLElement {
       const inactiveHtml = inactive.length
         ? `<button class="dp-inactive" data-dp="inactive" data-key="${e(key)}" aria-expanded="${open}">
              <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
-             Deaktiviert <span class="dp-count">${inactive.length}</span>
+             Deaktiviert <span class="dp-count">·&nbsp;${inactive.length}</span>
            </button>
            ${open ? inactive.map(row).join("") : ""}`
         : "";
       return this._dpCard(
-        `${e(label)} <span class="dp-count">${list.length}</span>`,
+        `${e(label)} <span class="dp-count">·&nbsp;${list.length}</span>`,
         active.map(row).join("") + inactiveHtml
       );
     }).filter(Boolean);
@@ -5472,7 +5472,9 @@ const STYLES = `
     display: flex; align-items: center; gap: 8px;
     padding: 12px 16px 8px; font-size: 20px; line-height: 28px; font-weight: 400;
   }
-  .dp-count { font-size: 14px; color: var(--secondary-text-color); font-weight: 400; }
+  /* Anzahl hinter Überschriften: gleiche Größe wie die Überschrift, grau,
+     mit Mittelpunkt „·“ (sitzt mittig in der Zeile) als Trenner */
+  .dp-count { font-size: inherit; color: var(--secondary-text-color); font-weight: 400; }
   .dp-sub-head { padding: 10px 16px 2px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
   .dp-empty { margin: 4px 16px 8px; color: var(--secondary-text-color); font-style: italic; }
   .dp-empty.error { color: var(--error-color, #db4437); font-style: normal; }
