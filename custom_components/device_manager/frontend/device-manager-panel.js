@@ -1804,7 +1804,68 @@ class DeviceManagerPanel extends HTMLElement {
     } catch (err) {
       this._wizError = this._errMsg(err);
     }
+    await this._loadBackupInfo();
     if (this._mainMode === "settings") this._renderMain();
+  }
+
+  /**
+   * Datum des letzten Backups (Backup-Integration von HA, Befehl backup/info).
+   * this._backup = { last: Date|null, error: Text|null }
+   */
+  async _loadBackupInfo() {
+    try {
+      const info = await this._hass.callWS({ type: "backup/info" });
+      const dates = (info.backups || []).map((b) => new Date(b.date)).filter((d) => !isNaN(d));
+      const last = dates.length ? new Date(Math.max(...dates)) : null;
+      this._backup = { last, error: null };
+    } catch (err) {
+      this._backup = { last: null, error: this._errMsg(err) };
+    }
+  }
+
+  /**
+   * Manuelles Backup starten. Bevorzugt mit den Einstellungen der automatischen
+   * Backups von HA (Speicherorte, Inhalte); geht das nicht (ältere HA-Version,
+   * nichts eingerichtet), ein lokales Komplett-Backup. Danach alle 5 s
+   * nachsehen, bis ein neueres Backup da ist (höchstens 10 Minuten).
+   */
+  async _startBackup() {
+    if (this._backupRunning) return;
+    const started = new Date();
+    this._backupRunning = true;
+    this._renderMain();
+    try {
+      try {
+        await this._hass.callWS({ type: "backup/generate_with_automatic_settings" });
+      } catch (_err) {
+        await this._hass.callWS({
+          type: "backup/generate",
+          agent_ids: ["backup.local"],
+          include_homeassistant: true,
+          include_database: true,
+          name: "Device Manager – vor dem Umstieg von Device Tools",
+        });
+      }
+      this._toast("Backup wird erstellt …");
+    } catch (err) {
+      this._backupRunning = false;
+      this._toast(`Backup konnte nicht gestartet werden: ${this._errMsg(err)}`);
+      this._renderMain();
+      return;
+    }
+    let tries = 0;
+    clearInterval(this._backupTimer);
+    this._backupTimer = setInterval(async () => {
+      tries += 1;
+      await this._loadBackupInfo();
+      const done = this._backup.last && this._backup.last >= new Date(started.getTime() - 60000);
+      if (done || tries > 120) {
+        clearInterval(this._backupTimer);
+        this._backupRunning = false;
+        this._toast(done ? "Backup erstellt." : "Backup: kein Abschluss erkannt – bitte unter Backups nachsehen.");
+      }
+      if (this._mainMode === "settings") this._renderMain();
+    }, 5000);
   }
 
   async _loadDtInventory() {
@@ -1898,6 +1959,9 @@ class DeviceManagerPanel extends HTMLElement {
       case "backup":
         this._navigate("/config/backup");
         break;
+      case "backup-now":
+        this._startBackup();
+        break;
       case "hacs": {
         // Startseite des Marketplace (HACS); dort Device Tools entfernen
         const panels = Object.values((this._hass && this._hass.panels) || {});
@@ -1941,6 +2005,15 @@ class DeviceManagerPanel extends HTMLElement {
            .join("")}</ul>`
       : `<p class="dt-line dt-sub">Keine Automationen, Skripte oder Szenen verwenden diese Geräte direkt.</p>`;
 
+    const bk = this._backup || { last: null, error: null };
+    const backupFresh = !!bk.last && Date.now() - bk.last.getTime() < 24 * 3600 * 1000;
+    const backupText = bk.error
+      ? `<span class="dt-sub">nicht abrufbar (${e(bk.error)})</span>`
+      : bk.last
+        ? `<b class="${backupFresh ? "dt-ok-text" : "dt-warn-text"}">${e(bk.last.toLocaleString())}</b>` +
+          (backupFresh ? "" : ` <span class="dt-sub">– älter als 24 Stunden</span>`)
+        : `<b class="dt-warn-text">keins vorhanden</b>`;
+
     const imported = w.imported;
     const replacedDone = imported && !w.custom_pending.length;
     const removedDone = imported && w.entries === 0;
@@ -1951,9 +2024,17 @@ class DeviceManagerPanel extends HTMLElement {
     const steps = [
       {
         title: "Backup erstellen",
-        done: imported,
+        // Erledigt = Backup jünger als 24 Stunden; der Inhalt bleibt immer sichtbar
+        done: backupFresh,
+        always: true,
         body: `<p class="dt-line">Bevor etwas geändert wird: ein Backup von Home Assistant erstellen.</p>
-               ${btn("backup", "Zu den Backups", "mdi:backup-restore", true, true)}`,
+               <p class="dt-line">Letztes Backup: ${backupText}</p>
+               <div class="wiz-row">
+                 <button class="dt-btn" data-wiz="backup-now" ${this._backupRunning || this._wizBusy ? "disabled" : ""}>
+                   <ha-icon icon="mdi:backup-restore"></ha-icon>${this._backupRunning ? "Backup läuft …" : "Jetzt Backup erstellen"}
+                 </button>
+                 ${btn("backup", "Zu den Backups", "mdi:open-in-new", true, true)}
+               </div>`,
       },
       {
         title: "Daten von Device Tools übernehmen",
@@ -2034,7 +2115,7 @@ class DeviceManagerPanel extends HTMLElement {
       .map((s, i) => {
         // Backup (Schritt 1) ist nur ein Hinweis: offen angezeigt, blockiert aber nicht
         const state = s.done ? "done" : i === current || i === 0 ? "current" : "todo";
-        const body = state === "current" ? s.body + (s.extra || "") : state === "done" ? (s.doneText ? `<p class="dt-line dt-sub">${e(s.doneText)}</p>` : "") + (i === 2 && w.references.length ? refs : "") : "";
+        const body = state === "current" || s.always ? s.body + (s.extra || "") : state === "done" ? (s.doneText ? `<p class="dt-line dt-sub">${e(s.doneText)}</p>` : "") + (i === 2 && w.references.length ? refs : "") : "";
         return `
           <li class="wiz-step ${state}">
             <span class="wiz-num">${s.done ? '<ha-icon icon="mdi:check"></ha-icon>' : i + 1}</span>
@@ -4074,6 +4155,8 @@ const STYLES = `
   .wiz-body .dt-btn { margin-top: 6px; }
   ul.wiz-refs { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
   ul.wiz-refs li { margin: 3px 0; }
+  .wiz-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dt-ok-text { color: var(--success-color, #43a047); }
   .wiz-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
   .wiz-finished {
     display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 10px 14px;
