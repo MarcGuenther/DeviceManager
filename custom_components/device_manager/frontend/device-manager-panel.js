@@ -140,8 +140,8 @@ const DT_ATTR_LABELS = {
 
 /**
  * Unterebenen eines Geräts im Baum (in allen Ansichten):
- *   Zugehörig          Automationen, Skripte, Szenen (HA-Suche „search/related“)
- *   Entitäten          gruppiert wie auf der Geräteseite von HA
+ *   die Entitätsgruppen wie auf der Geräteseite von HA (Steuerelemente,
+ *   Sensoren, …) direkt unter dem Gerät, darin die Entitäten
  * Auf-/zugeklappt merkt sich der Browser (LS_TREE_OPEN).
  */
 const LS_TREE_OPEN = "device_manager.device_tree"; // alle Knoten starten zugeklappt
@@ -241,7 +241,10 @@ class DeviceManagerPanel extends HTMLElement {
     // Unterebenen der Geräte (siehe LS_TREE_OPEN): aufgeklappte Knoten
     const open = this._lsGet(LS_TREE_OPEN, []);
     // (Einträge mit "!" stammen von früher offenen Standard-Knoten → weg)
-    this._open = new Set((Array.isArray(open) ? open : []).filter((k) => !String(k).startsWith("!")));
+    // (… und mit ":rel"/":ent" von früheren Zwischenknoten „Zugehörig“/„Entitäten“)
+    this._open = new Set(
+      (Array.isArray(open) ? open : []).filter((k) => !/^!|:rel(:|$)|:ent$/.test(String(k)))
+    );
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
     // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
     // Immer die eigene Seite; die von HA gibt es per ↗ neben dem Gerätenamen
@@ -1500,8 +1503,6 @@ class DeviceManagerPanel extends HTMLElement {
         if (x === key || x.startsWith(`${key}:`)) this._inactiveOpen.delete(x);
       }
     }
-    // „Zugehörig“ beim Aufklappen jedes Mal frisch laden
-    if (key.endsWith(":rel") && this._isOpen(key, defOpen)) this._related.delete(key.split(":")[1]);
     this._lsSet(LS_TREE_OPEN, [...this._open]);
     this._renderTree();
   }
@@ -1541,70 +1542,12 @@ class DeviceManagerPanel extends HTMLElement {
     return `<li class="node-row leaf node-note ${cls}" style="--lvl:${lvl}"><span class="node-spacer"></span>${this._escape(text)}</li>`;
   }
 
+  /** Unter dem Gerät direkt die Entitätsgruppen (Steuerelemente, Sensoren, …). */
   _deviceTreeHtml(d) {
-    const base = `d:${d.id}`;
-    const ents = this._entitiesOf(d.id);
-    const rel = this._related.get(d.id);
-    const relCount = rel && rel.data ? RELATED_GROUPS.reduce((n, [k]) => n + (rel.data[k] || []).length, 0) : null;
     return `
       <li class="dev-tree">
-        <ul class="node-list">
-          ${this._nodeHtml({
-            key: `${base}:rel`,
-            lvl: 1,
-            icon: "mdi:link-variant",
-            label: "Zugehörig",
-            count: relCount,
-            bodyFn: () => this._relatedHtml(d),
-          })}
-          ${this._nodeHtml({
-            key: `${base}:ent`,
-            lvl: 1,
-            icon: "mdi:shape-outline",
-            label: "Entitäten",
-            count: ents.length,
-            bodyFn: () => this._entityGroupsHtml(d, ents),
-          })}
-        </ul>
+        <ul class="node-list">${this._entityGroupsHtml(d, this._entitiesOf(d.id))}</ul>
       </li>`;
-  }
-
-  /** Zugehörig: Automationen, Skripte, Szenen, die das Gerät verwenden. */
-  _relatedHtml(d) {
-    const e = (v) => this._escape(v);
-    const r = this._related.get(d.id);
-    if (!r) this._loadRelated(d.id); // setzt sofort „lädt“, kein zweiter Aufruf
-    if (!r || r.loading) return this._leafNoteHtml(2, "Lade …");
-    if (r.error) return this._leafNoteHtml(2, `Fehler: ${r.error}`, "error");
-    const html = RELATED_GROUPS.map(([kind, label, icon]) => {
-      const ids = (r.data[kind] || []).slice();
-      if (!ids.length) return "";
-      const name = (id) => {
-        if (r.names && r.names[id]) return r.names[id];
-        const st = this._hass.states[id];
-        return (st && st.attributes.friendly_name) || id;
-      };
-      ids.sort((a, b) => COLLATOR.compare(name(a), name(b)));
-      return this._nodeHtml({
-        key: `d:${d.id}:rel:${kind}`,
-        lvl: 2,
-        icon,
-        label,
-        count: ids.length,
-        bodyFn: () =>
-          ids
-            .map(
-              (id) => `
-            <li class="node-row leaf link" style="--lvl:3" data-action="related-open" data-entity="${e(id)}" title="${e(id)}">
-              <span class="node-spacer"></span>
-              <ha-icon class="node-icon" icon="${icon}"></ha-icon>
-              <span class="node-label">${e(name(id))}</span>
-            </li>`
-            )
-            .join(""),
-      });
-    }).join("");
-    return html || this._leafNoteHtml(2, "Keine Automationen, Skripte oder Szenen");
   }
 
   async _loadRelated(deviceId) {
@@ -1695,7 +1638,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   _entityGroupsHtml(d, ents) {
     const e = (v) => this._escape(v);
-    if (!ents.length) return this._leafNoteHtml(2, "Keine Entitäten");
+    if (!ents.length) return this._leafNoteHtml(1, "Keine Entitäten");
     const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
     for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, d) });
     return ENTITY_GROUPS.map(([kind, label, icon]) => {
@@ -1711,7 +1654,7 @@ class DeviceManagerPanel extends HTMLElement {
       const rows = (part) => this._entityRowsHtml(part);
       const inactiveHead = inactive.length
         ? `
-          <li class="node-row node-head inactive-head" style="--lvl:3" data-action="inactive-toggle" data-key="${e(key)}"
+          <li class="node-row node-head inactive-head" style="--lvl:2" data-action="inactive-toggle" data-key="${e(key)}"
               aria-expanded="${inactiveOpen}">
             <ha-icon class="node-chev" icon="mdi:chevron-${inactiveOpen ? "down" : "right"}"></ha-icon>
             <span class="node-label">Deaktiviert</span>
@@ -1720,7 +1663,7 @@ class DeviceManagerPanel extends HTMLElement {
         : "";
       return this._nodeHtml({
         key,
-        lvl: 2,
+        lvl: 1,
         icon,
         label,
         count: list.length,
@@ -1748,7 +1691,7 @@ class DeviceManagerPanel extends HTMLElement {
           }`;
         }
         return `
-          <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:3"
+          <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:2"
               data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
             <span class="node-spacer">${
               ent.moved ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>` : ""
@@ -5797,7 +5740,7 @@ const STYLES = `
   }
   .chev-btn:hover { background: var(--divider-color); color: var(--primary-text-color); }
 
-  /* Unterebenen der Geräte: Geräteinformation, Zugehörig, Entitäten.
+  /* Unterebenen der Geräte: Entitätsgruppen, darin die Entitäten.
      --lvl = Ebene unter dem Gerät; Ebene 1 beginnt unter dem Gerätenamen. */
   li.dev-tree { list-style: none; }
   ul.node-list { list-style: none; margin: 0; padding: 0; }
