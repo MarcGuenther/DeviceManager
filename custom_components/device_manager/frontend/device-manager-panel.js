@@ -668,6 +668,14 @@ class DeviceManagerPanel extends HTMLElement {
     // Zuklappen erfasst alles, Aufklappen lässt den Abschnitt ohne Zuordnung
     // („Nicht zugeordnet“, „Ohne …“) in Ruhe
     if (!this._data) return;
+    if (collapsed) {
+      // Auch die Unterebenen der Geräte zuklappen (in allen Ansichten):
+      // danach ist nirgends mehr etwas teilweise aufgeklappt
+      this._open.clear();
+      this._inactiveOpen.clear();
+      this._edit = null;
+      this._lsSet(LS_TREE_OPEN, []);
+    }
     if (this._view === "categories") {
       this._data.categories.forEach((c) => (c.collapsed = collapsed));
       if (collapsed) this._data.unassigned_collapsed = true;
