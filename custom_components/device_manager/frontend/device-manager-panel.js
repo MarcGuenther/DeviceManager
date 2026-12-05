@@ -5407,8 +5407,10 @@ const STYLES = `
   .dp-name-wrap .dp-flag { flex: none; --mdc-icon-size: 14px; color: var(--primary-color); }
   .dp-row > .dp-flag.muted { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
   /* Stift rechts oben in einer Karte (auf Höhe der Überschrift) */
+  /* Symbol (20 px im 36-px-Knopf) bündig mit dem Text darunter (16 px Rand):
+     der Knopf ragt dafür 8 px in den Rand */
   .dp-head-btn {
-    margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+    margin: -4px -8px -4px auto; flex: none; display: inline-flex; align-items: center; justify-content: center;
     width: 36px; height: 36px; padding: 0; border: none; background: none; border-radius: 50%;
     cursor: pointer; color: var(--secondary-text-color); --mdc-icon-size: 20px;
   }
