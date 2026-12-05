@@ -3754,16 +3754,53 @@ class DeviceManagerPanel extends HTMLElement {
     // 3. Neustart; nach dem Wiederverbinden die Seite neu laden, damit gleich
     // die neue Version des Panels aktiv ist
     show("restarting");
-    try {
-      this._hass.connection.addEventListener("ready", () => window.location.reload());
-    } catch (_e) {
-      /* dann lädt man die Seite selbst neu */
-    }
+    this._reloadWhenBack();
     try {
       await this._hass.callService("homeassistant", "restart", {});
     } catch (_e) {
       /* beim Neustart bricht die Verbindung ab – normal */
     }
+  }
+
+  /**
+   * Nach dem Neustart die Seite neu laden – aber erst, wenn HA ganz gestartet
+   * ist (Zustand RUNNING) und dieses Panel wieder angemeldet ist. Lädt man
+   * schon beim ersten Wiederverbinden, steht HA noch mitten im Start und
+   * zeigt für das Panel „404“. Spätestens nach 3 Minuten wird trotzdem geladen.
+   */
+  _reloadWhenBack() {
+    let conn;
+    try {
+      conn = this._hass.connection;
+    } catch (_e) {
+      return; // dann lädt man die Seite selbst neu
+    }
+    const panelPath = window.location.pathname.split("/")[1] || "";
+    const deadline = Date.now() + 180000;
+    let waiting = false;
+    const check = async () => {
+      if (Date.now() > deadline) {
+        window.location.reload();
+        return;
+      }
+      try {
+        const cfg = await conn.sendMessagePromise({ type: "get_config" });
+        const panels = await conn.sendMessagePromise({ type: "get_panels" });
+        const ours = Object.values(panels || {}).some((p) => p.url_path === panelPath);
+        if (cfg && cfg.state === "RUNNING" && ours) {
+          window.location.reload();
+          return;
+        }
+      } catch (_e) {
+        /* Verbindung noch nicht bereit – gleich nochmal */
+      }
+      setTimeout(check, 2000);
+    };
+    conn.addEventListener("ready", () => {
+      if (waiting) return;
+      waiting = true;
+      setTimeout(check, 1000);
+    });
   }
 
   /** Warten, bis die Update-Entität „Update verfügbar“ meldet (true) oder die Zeit um ist. */
