@@ -140,12 +140,12 @@ const DT_ATTR_LABELS = {
 
 /**
  * Unterebenen eines Geräts im Baum (in allen Ansichten):
- *   Geräteinformation  Name + Eigenschaften, im Baum bearbeitbar (Stift)
  *   Zugehörig          Automationen, Skripte, Szenen (HA-Suche „search/related“)
  *   Entitäten          gruppiert wie auf der Geräteseite von HA
  * Auf-/zugeklappt merkt sich der Browser (LS_TREE_OPEN).
  */
 const LS_TREE_OPEN = "device_manager.device_tree"; // alle Knoten starten zugeklappt
+// Geräteinformation (eigene Geräteseite: Karte und Dialog „bearbeiten“)
 const INFO_FIELDS = [
   ["name", "Name"],
   ["manufacturer", "Hersteller"],
@@ -239,7 +239,6 @@ class DeviceManagerPanel extends HTMLElement {
     const open = this._lsGet(LS_TREE_OPEN, []);
     // (Einträge mit "!" stammen von früher offenen Standard-Knoten → weg)
     this._open = new Set((Array.isArray(open) ? open : []).filter((k) => !String(k).startsWith("!")));
-    this._edit = null; // Bearbeiten im Baum: { deviceId, key, value }
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
     // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
     this._devicePage = this._lsGet(LS_DEVICE_PAGE, "own") === "ha" ? "ha" : "own";
@@ -684,7 +683,6 @@ class DeviceManagerPanel extends HTMLElement {
       // danach ist nirgends mehr etwas teilweise aufgeklappt
       this._open.clear();
       this._inactiveOpen.clear();
-      this._edit = null;
       this._lsSet(LS_TREE_OPEN, []);
     }
     if (this._view === "categories") {
@@ -1021,20 +1019,6 @@ class DeviceManagerPanel extends HTMLElement {
     this._aside.addEventListener("dragleave", (ev) => this._onDragLeave(ev));
     this._aside.addEventListener("drop", (ev) => this._onDrop(ev));
     this._aside.addEventListener("dragend", () => this._endDrag());
-    // Textfeld beim Bearbeiten im Baum: Text merken, Enter = Speichern, Esc = Abbrechen
-    this._aside.addEventListener("input", (ev) => {
-      if (this._edit && ev.target.matches && ev.target.matches("input[data-edit]")) this._edit.value = ev.target.value;
-    });
-    this._aside.addEventListener("keydown", (ev) => {
-      if (!this._edit || !ev.target.matches || !ev.target.matches("input[data-edit]")) return;
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this._saveEdit();
-      } else if (ev.key === "Escape") {
-        ev.stopPropagation(); // nicht zusätzlich die Mehrfachauswahl aufheben
-        this._cancelEdit();
-      }
-    });
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
@@ -1226,7 +1210,6 @@ class DeviceManagerPanel extends HTMLElement {
         fixed: true,
       });
     this._renderToggleAll();
-    this._refocusEdit();
   }
 
   /**
@@ -1522,7 +1505,6 @@ class DeviceManagerPanel extends HTMLElement {
       }
     }
     if (changed) this._lsSet(LS_TREE_OPEN, [...this._open]);
-    if (this._edit && !ids.has(this._edit.deviceId)) this._edit = null;
   }
 
   /** Knoten mit Pfeil; bodyFn liefert die Kind-Zeilen (nur wenn offen). */
@@ -1555,13 +1537,6 @@ class DeviceManagerPanel extends HTMLElement {
       <li class="dev-tree">
         <ul class="node-list">
           ${this._nodeHtml({
-            key: `${base}:info`,
-            lvl: 1,
-            icon: "mdi:information-outline",
-            label: "Geräteinformation",
-            bodyFn: () => this._infoRowsHtml(d),
-          })}
-          ${this._nodeHtml({
             key: `${base}:rel`,
             lvl: 1,
             icon: "mdi:link-variant",
@@ -1579,62 +1554,6 @@ class DeviceManagerPanel extends HTMLElement {
           })}
         </ul>
       </li>`;
-  }
-
-  /** Geräteinformation: je Eigenschaft eine Zeile, Stift → Textfeld im Baum. */
-  _infoRowsHtml(d) {
-    const e = (v) => this._escape(v);
-    return INFO_FIELDS.map(([key, label]) => {
-      const value = key === "name" ? d.name : (d.info || {})[key];
-      // ⇄ nur, wo ein fremder Wert überschrieben ist – eigene Geräte (vom
-      // Device Manager angelegt) haben ihre Werte direkt, ohne Original
-      const own = !d.own && (key === "name" ? !!d.renamed : (d.overridden || []).includes(key));
-      const editing = this._edit && this._edit.deviceId === d.id && this._edit.key === key;
-      if (editing) {
-        return `
-          <li class="node-row leaf info editing" style="--lvl:2">
-            <span class="node-spacer"></span>
-            <span class="info-key">${e(label)}</span>
-            <span class="inline-edit">
-              <input class="inline-input" data-edit="1" value="${e(this._edit.value)}" aria-label="${e(label)}"
-                     placeholder="${key === "name" ? e(d.name_original || "") : "leer"}" />
-              <button class="inline-btn save" data-action="info-save" title="Speichern (Enter)" aria-label="Speichern">
-                <ha-icon icon="mdi:check"></ha-icon>
-              </button>
-              <button class="inline-btn" data-action="info-cancel" title="Abbrechen (Esc)" aria-label="Abbrechen">
-                <ha-icon icon="mdi:close"></ha-icon>
-              </button>
-            </span>
-          </li>`;
-      }
-      const ownTitle =
-        key === "name"
-          ? `Eigener Name – Name der Integration: ${d.name_original || "—"}`
-          : "Vom Device Manager überschrieben";
-      const resetTitle = key === "name" ? "Name der Integration wiederherstellen" : "Wert der Integration wiederherstellen";
-      return `
-        <li class="node-row leaf info" style="--lvl:2">
-          <span class="node-spacer">${
-            own ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(ownTitle)}"></ha-icon>` : ""
-          }</span>
-          <span class="info-key">${e(label)}</span>
-          <span class="info-val${value ? "" : " none"}" title="${e(value || "")}">${e(value || "—")}</span>
-          <span class="tools">
-            ${
-              own
-                ? `<button class="icon-btn" data-action="info-reset" data-id="${e(d.id)}" data-key="${key}"
-                           title="${resetTitle}" aria-label="${resetTitle}">
-                     <ha-icon icon="mdi:restore"></ha-icon>
-                   </button>`
-                : ""
-            }
-            <button class="icon-btn" data-action="info-edit" data-id="${e(d.id)}" data-key="${key}"
-                    title="Bearbeiten" aria-label="${e(label)} bearbeiten">
-              <ha-icon icon="mdi:pencil"></ha-icon>
-            </button>
-          </span>
-        </li>`;
-    }).join("");
   }
 
   /** Zugehörig: Automationen, Skripte, Szenen, die das Gerät verwenden. */
@@ -1838,72 +1757,6 @@ class DeviceManagerPanel extends HTMLElement {
     if (this._inactiveOpen.has(key)) this._inactiveOpen.delete(key);
     else this._inactiveOpen.add(key);
     this._renderTree();
-  }
-
-  // ---------------------------------------------- Geräteinformation bearbeiten
-
-  _startEdit(deviceId, key) {
-    const d = this._device(deviceId);
-    if (!d) return;
-    const value = key === "name" ? d.name : (d.info || {})[key] || "";
-    this._edit = { deviceId, key, value };
-    this._renderTree();
-    const input = this._tree.querySelector("input[data-edit]");
-    if (input) {
-      input.focus();
-      input.select();
-    }
-  }
-
-  _cancelEdit() {
-    if (!this._edit) return;
-    this._edit = null;
-    this._renderTree();
-  }
-
-  /** Textfeld nach einem Neuzeichnen wieder fokussieren (Cursor ans Ende). */
-  _refocusEdit() {
-    if (!this._edit || !this._tree) return;
-    const input = this._tree.querySelector("input[data-edit]");
-    if (input && this.shadowRoot.activeElement !== input) {
-      input.focus();
-      const n = input.value.length;
-      input.setSelectionRange(n, n);
-    }
-  }
-
-  async _saveEdit() {
-    const ed = this._edit;
-    if (!ed) return;
-    const input = this._tree.querySelector("input[data-edit]");
-    const value = (input ? input.value : ed.value).trim();
-    this._edit = null;
-    const d = this._device(ed.deviceId);
-    const old = d ? (ed.key === "name" ? d.name : (d.info || {})[ed.key]) || "" : "";
-    if (!d || value === old) {
-      this._renderTree();
-      return;
-    }
-    // Sofort anzeigen; die echten Werte kommen mit dem Neuladen
-    if (ed.key === "name" && d.own) {
-      if (!value) {
-        this._renderTree(); // eigenes Gerät: Name darf nicht leer sein
-        return;
-      }
-      d.name = value;
-    } else if (ed.key === "name") {
-      d.name = value || d.name_original || d.name;
-      d.renamed = !!value && value !== d.name_original;
-    } else {
-      d.info = { ...(d.info || {}), [ed.key]: value || null };
-    }
-    this._renderTree();
-    await this._call({ type: "device_manager/device/update_info", device_id: d.id, key: ed.key, value: value || null });
-  }
-
-  async _resetInfo(deviceId, key) {
-    this._edit = null;
-    await this._call({ type: "device_manager/device/update_info", device_id: deviceId, key, reset: true });
   }
 
   // ------------------------------------------------------------ Eigene Geräteseite
@@ -3380,18 +3233,6 @@ class DeviceManagerPanel extends HTMLElement {
           return;
         case "inactive-toggle":
           this._toggleInactive(actionEl.dataset.key);
-          return;
-        case "info-edit":
-          this._startEdit(id, actionEl.dataset.key);
-          return;
-        case "info-save":
-          this._saveEdit();
-          return;
-        case "info-cancel":
-          this._cancelEdit();
-          return;
-        case "info-reset":
-          this._resetInfo(id, actionEl.dataset.key);
           return;
         case "entity-open":
           this._moreInfo(actionEl.dataset.entity);
@@ -5518,7 +5359,7 @@ const STYLES = `
   .dp-head-btn:hover { background: var(--secondary-background-color); color: var(--primary-text-color); }
   .dp-card-head > span { flex: 1; min-width: 0; }
   /* Dialog „Geräteinformation bearbeiten“: Eingabe + ↺ in einer Zeile */
-  .info-input { display: flex; align-items: center; gap: 4px; }
+  .field > .info-input { display: flex; align-items: center; gap: 4px; margin: 0; font-size: inherit; }
   .info-input input { flex: 1; min-width: 0; }
   .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); vertical-align: -2px; }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
@@ -5918,10 +5759,10 @@ const STYLES = `
     font-size: 13px;
   }
   .node-head { cursor: pointer; user-select: none; color: var(--secondary-text-color); }
-  .node-head:hover, .node-row.link:hover, .node-row.info:hover { background: var(--secondary-background-color); }
+  .node-head:hover, .node-row.link:hover { background: var(--secondary-background-color); }
   .node-row.link { cursor: pointer; }
   .node-chev, .node-spacer { --mdc-icon-size: 18px; width: 18px; flex: none; color: var(--secondary-text-color); }
-  /* Platzhalter statt Pfeil; trägt bei Geräteinformationen das ⇄-Zeichen */
+  /* Platzhalter statt Pfeil; trägt bei verschobenen Entitäten das ⇄-Zeichen */
   .node-spacer { display: inline-flex; align-items: center; justify-content: center; }
   .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .node-head .node-icon { color: var(--secondary-text-color); }
@@ -5936,29 +5777,6 @@ const STYLES = `
   .node-flag.muted { color: var(--secondary-text-color); }
   .node-row.ent.disabled .node-label { opacity: 0.5; font-style: italic; }
   .node-row.hidden-ent .node-label { opacity: 0.7; }
-  .node-row:hover .icon-btn { opacity: 1; }
-  .info-key { flex: none; width: 112px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .info-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .info-val.none { color: var(--secondary-text-color); }
-  /* Textfeld beim Bearbeiten, Speichern/Abbrechen sitzen im Feld */
-  .inline-edit {
-    flex: 1; min-width: 0; display: flex; align-items: center;
-    height: 26px; box-sizing: border-box; padding-left: 6px;
-    border: 1px solid var(--primary-color); border-radius: 6px;
-    background: var(--card-background-color);
-  }
-  .inline-input {
-    flex: 1; min-width: 0; border: none; outline: none; background: none; padding: 0;
-    color: var(--primary-text-color); font: inherit; font-size: 13px;
-  }
-  .inline-btn {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; flex: none; padding: 0;
-    border: none; background: none; border-radius: 4px; cursor: pointer;
-    color: var(--secondary-text-color); --mdc-icon-size: 16px;
-  }
-  .inline-btn.save { color: var(--primary-color); }
-  .inline-btn:hover { background: var(--divider-color); }
   .device:hover { background: var(--secondary-background-color); }
   .device.selected {
     background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
