@@ -1939,8 +1939,12 @@ class DeviceManagerPanel extends HTMLElement {
           : `<a class="dp-link" href="${e(url)}" target="_blank" rel="noopener noreferrer">Öffnen</a>`,
       ]);
     }
+    // Integration als letzte Zeile, durch einen Strich von den Angaben getrennt
+    if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration), rows.length > 0]);
     const body = rows.length
-      ? `<table class="dp-info">${rows.map(([k, v]) => `<tr><th>${e(k)}</th><td>${v}</td></tr>`).join("")}</table>`
+      ? `<table class="dp-info">${rows
+          .map(([k, v, sep]) => `<tr${sep ? ` class="dp-sep"` : ""}><th>${e(k)}</th><td>${v}</td></tr>`)
+          .join("")}</table>`
       : `<p class="dp-empty">Keine Angaben</p>`;
     const edit = `
       <button class="dp-head-btn" data-dp="info-edit" data-id="${e(dev.id)}" title="Geräteinformation bearbeiten"
@@ -5362,6 +5366,8 @@ const STYLES = `
     padding: 6px 8px 6px 16px; white-space: nowrap; vertical-align: top; width: 1%;
   }
   table.dp-info td { padding: 6px 16px 6px 8px; text-align: right; word-break: break-word; }
+  /* Strich über der Integration (trennt sie von den Geräteangaben) */
+  table.dp-info tr.dp-sep > * { border-top: 1px solid var(--divider-color); padding-top: 10px; }
   .dp-link {
     border: none; background: none; padding: 0; cursor: pointer; font: inherit;
     color: var(--primary-color); text-decoration: none;
