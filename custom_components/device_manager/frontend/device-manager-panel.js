@@ -1632,6 +1632,7 @@ class DeviceManagerPanel extends HTMLElement {
       const ids = (r.data[kind] || []).slice();
       if (!ids.length) return "";
       const name = (id) => {
+        if (r.names && r.names[id]) return r.names[id];
         const st = this._hass.states[id];
         return (st && st.attributes.friendly_name) || id;
       };
@@ -1664,7 +1665,22 @@ class DeviceManagerPanel extends HTMLElement {
     let entry;
     try {
       const res = await this._hass.callWS({ type: "search/related", item_type: "device", item_id: deviceId });
-      entry = { data: res || {} };
+      entry = { data: res || {}, names: {} };
+      // Reine Namen aus der Entitäten-Registry (eigener Name, sonst Name der
+      // Automation/des Skripts/der Szene) – der Anzeigename im Zustand kann
+      // den Gerätenamen vorangestellt haben
+      const ids = RELATED_GROUPS.flatMap(([kind]) => entry.data[kind] || []);
+      if (ids.length) {
+        try {
+          const entries = await this._hass.callWS({ type: "config/entity_registry/get_entries", entity_ids: ids });
+          for (const [id, reg] of Object.entries(entries || {})) {
+            const name = reg && (reg.name || reg.original_name);
+            if (name) entry.names[id] = name;
+          }
+        } catch (_e) {
+          /* dann eben die Anzeigenamen */
+        }
+      }
     } catch (err) {
       entry = { error: this._errMsg(err) };
     }
