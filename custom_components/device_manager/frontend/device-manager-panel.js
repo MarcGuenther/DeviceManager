@@ -130,6 +130,62 @@ const DT_ATTR_LABELS = {
   entity_category: "Entitätskategorie",
 };
 
+/**
+ * Unterebenen eines Geräts im Baum (in allen Ansichten):
+ *   Geräteinformation  Name + Eigenschaften, im Baum bearbeitbar (Stift)
+ *   Zugehörig          Automationen, Skripte, Szenen (HA-Suche „search/related“)
+ *   Entitäten          gruppiert wie auf der Geräteseite von HA
+ * Auf-/zugeklappt merkt sich der Browser (LS_TREE_OPEN).
+ */
+const LS_TREE_OPEN = "device_manager.device_tree";
+const INFO_FIELDS = [
+  ["name", "Name"],
+  ["manufacturer", "Hersteller"],
+  ["model", "Modell"],
+  ["model_id", "Modell-ID"],
+  ["sw_version", "Firmware"],
+  ["hw_version", "Hardware-Version"],
+  ["serial_number", "Seriennummer"],
+];
+// Gruppen wie auf der Geräteseite von HA: Kategorie Konfiguration/Diagnose,
+// sonst nach Domain (event → Ereignisse, sensor/binary_sensor → Sensoren)
+const ENTITY_GROUPS = [
+  ["control", "Steuerelemente", "mdi:tune-variant"],
+  ["sensor", "Sensoren", "mdi:eye-outline"],
+  ["event", "Ereignisse", "mdi:bell-outline"],
+  ["config", "Konfiguration", "mdi:cog-outline"],
+  ["diagnostic", "Diagnose", "mdi:stethoscope"],
+];
+const SENSOR_DOMAINS = ["sensor", "binary_sensor"];
+const RELATED_GROUPS = [
+  ["automation", "Automationen", "mdi:robot"],
+  ["script", "Skripte", "mdi:script-text-outline"],
+  ["scene", "Szenen", "mdi:palette"],
+];
+// Ersatz-Icons je Domain, wenn die Entität selbst keins hat
+const DOMAIN_ICONS = {
+  automation: "mdi:robot",
+  binary_sensor: "mdi:checkbox-blank-circle-outline",
+  button: "mdi:gesture-tap-button",
+  camera: "mdi:video",
+  climate: "mdi:thermostat",
+  cover: "mdi:window-shutter",
+  event: "mdi:bell-ring-outline",
+  fan: "mdi:fan",
+  light: "mdi:lightbulb",
+  lock: "mdi:lock",
+  media_player: "mdi:cast",
+  number: "mdi:ray-vertex",
+  scene: "mdi:palette",
+  script: "mdi:script-text-outline",
+  select: "mdi:format-list-bulleted",
+  sensor: "mdi:eye",
+  switch: "mdi:toggle-switch-variant",
+  text: "mdi:form-textbox",
+  update: "mdi:package-up",
+  vacuum: "mdi:robot-vacuum",
+};
+
 // Sortiert wie ein Mensch: ä bei a, "Lampe 2" vor "Lampe 10"
 const COLLATOR = new Intl.Collator("de", { sensitivity: "base", numeric: true });
 
@@ -171,6 +227,12 @@ class DeviceManagerPanel extends HTMLElement {
       if (key !== "categories") this._localCollapsed[key] = new Set(Array.isArray(stored[key]) ? stored[key] : []);
     }
     this._applyViewDefaults(); // gilt auch, wenn das Panel in dieser Ansicht startet
+    // Unterebenen der Geräte (siehe LS_TREE_OPEN): aufgeklappte Knoten
+    const open = this._lsGet(LS_TREE_OPEN, []);
+    this._open = new Set(Array.isArray(open) ? open : []);
+    this._edit = null; // Bearbeiten im Baum: { deviceId, key, value }
+    this._related = new Map(); // Gerät → { loading } | { data } | { error }
+    this._entsByDev = null; // Gerät → Entitäten (aus this._data.entities)
     this.attachShadow({ mode: "open" });
   }
 
@@ -216,7 +278,9 @@ class DeviceManagerPanel extends HTMLElement {
     try {
       this._data = await this._hass.callWS({ type: "device_manager/data" });
       this._error = null;
+      this._entsByDev = null;
       if (this._selected && !this._device(this._selected)) this._selected = null;
+      this._pruneOpen();
     } catch (err) {
       this._error = this._errMsg(err);
     }
@@ -233,6 +297,7 @@ class DeviceManagerPanel extends HTMLElement {
       const unsubs = await Promise.all([
         conn.subscribeEvents(onChange, EVENT_UPDATED),
         conn.subscribeEvents(onChange, "device_registry_updated"),
+        conn.subscribeEvents(onChange, "entity_registry_updated"), // Entitäten im Baum
         conn.subscribeEvents(onChange, "area_registry_updated"),
         conn.subscribeEvents(onChange, "label_registry_updated"),
         conn.subscribeEvents(onChange, "floor_registry_updated"),
@@ -910,6 +975,20 @@ class DeviceManagerPanel extends HTMLElement {
     this._aside.addEventListener("dragleave", (ev) => this._onDragLeave(ev));
     this._aside.addEventListener("drop", (ev) => this._onDrop(ev));
     this._aside.addEventListener("dragend", () => this._endDrag());
+    // Textfeld beim Bearbeiten im Baum: Text merken, Enter = Speichern, Esc = Abbrechen
+    this._aside.addEventListener("input", (ev) => {
+      if (this._edit && ev.target.matches && ev.target.matches("input[data-edit]")) this._edit.value = ev.target.value;
+    });
+    this._aside.addEventListener("keydown", (ev) => {
+      if (!this._edit || !ev.target.matches || !ev.target.matches("input[data-edit]")) return;
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        this._saveEdit();
+      } else if (ev.key === "Escape") {
+        ev.stopPropagation(); // nicht zusätzlich die Mehrfachauswahl aufheben
+        this._cancelEdit();
+      }
+    });
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
@@ -1037,6 +1116,7 @@ class DeviceManagerPanel extends HTMLElement {
         fixed: true,
       });
     this._renderToggleAll();
+    this._refocusEdit();
   }
 
   /**
@@ -1195,16 +1275,7 @@ class DeviceManagerPanel extends HTMLElement {
     devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
 
     const items = devices.length
-      ? devices
-          .map(
-            (d) => `
-        <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
-            draggable="true" data-device="${e(d.id)}" ${d.disabled ? 'title="Deaktiviert"' : ""}>
-          <span class="dev-name">${e(d.name)}</span>
-          ${this._deviceToolsHtml(d, id)}
-        </li>`
-          )
-          .join("")
+      ? devices.map((d) => this._deviceRowHtml(d, id)).join("")
       : `<li class="empty">Geräte hierher ziehen</li>`;
 
     const tools = fixed
@@ -1280,6 +1351,373 @@ class DeviceManagerPanel extends HTMLElement {
         </div>
         ${body}
       </section>`;
+  }
+
+  // ------------------------------------------------------------ Unterebenen der Geräte
+
+  /** Gerätezeile mit Pfeil zum Aufklappen; aufgeklappt folgt der Unterbaum. */
+  _deviceRowHtml(d, sectionId) {
+    const e = (v) => this._escape(v);
+    const key = `d:${d.id}`;
+    const open = this._isOpen(key);
+    return `
+      <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
+          draggable="true" data-device="${e(d.id)}" ${d.disabled ? 'title="Deaktiviert"' : ""}>
+        <button class="chev-btn" data-action="node-toggle" data-key="${e(key)}"
+                title="${open ? "Zuklappen" : "Aufklappen"}" aria-expanded="${open}">
+          <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+        </button>
+        <span class="dev-name">${e(d.name)}</span>
+        ${this._deviceToolsHtml(d, sectionId)}
+      </li>
+      ${open ? this._deviceTreeHtml(d) : ""}`;
+  }
+
+  /**
+   * Knoten zugeklappt/aufgeklappt? defOpen: ohne Eingriff offen (Entitätsgruppen);
+   * gemerkt wird dann das Zuklappen ("!" + key).
+   */
+  _isOpen(key, defOpen = false) {
+    return defOpen ? !this._open.has(`!${key}`) : this._open.has(key);
+  }
+
+  _toggleNode(key, defOpen) {
+    const k = defOpen ? `!${key}` : key;
+    if (this._open.has(k)) this._open.delete(k);
+    else this._open.add(k);
+    // „Zugehörig“ beim Aufklappen jedes Mal frisch laden
+    if (key.endsWith(":rel") && this._isOpen(key, defOpen)) this._related.delete(key.split(":")[1]);
+    this._lsSet(LS_TREE_OPEN, [...this._open]);
+    this._renderTree();
+  }
+
+  /** Gemerkte Knoten von Geräten, die es nicht mehr gibt, vergessen. */
+  _pruneOpen() {
+    if (!this._data) return;
+    const ids = new Set(this._data.devices.map((d) => d.id));
+    let changed = false;
+    for (const k of [...this._open]) {
+      if (!ids.has(k.replace(/^!/, "").split(":")[1])) {
+        this._open.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) this._lsSet(LS_TREE_OPEN, [...this._open]);
+    if (this._edit && !ids.has(this._edit.deviceId)) this._edit = null;
+  }
+
+  /** Knoten mit Pfeil; bodyFn liefert die Kind-Zeilen (nur wenn offen). */
+  _nodeHtml({ key, lvl, icon, label, count = null, defOpen = false, bodyFn }) {
+    const e = (v) => this._escape(v);
+    const open = this._isOpen(key, defOpen);
+    return `
+      <li class="node" style="--lvl:${lvl}">
+        <div class="node-row node-head" data-action="node-toggle" data-key="${e(key)}" ${defOpen ? 'data-def="1"' : ""}
+             aria-expanded="${open}">
+          <ha-icon class="node-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+          <ha-icon class="node-icon" icon="${e(icon)}"></ha-icon>
+          <span class="node-label">${e(label)}</span>
+          ${count !== null ? `<span class="count">·&nbsp;${count}</span>` : ""}
+        </div>
+        ${open ? `<ul class="node-list">${bodyFn()}</ul>` : ""}
+      </li>`;
+  }
+
+  _leafNoteHtml(lvl, text, cls = "") {
+    return `<li class="node-row leaf node-note ${cls}" style="--lvl:${lvl}"><span class="node-spacer"></span>${this._escape(text)}</li>`;
+  }
+
+  _deviceTreeHtml(d) {
+    const base = `d:${d.id}`;
+    const ents = this._entitiesOf(d.id);
+    const rel = this._related.get(d.id);
+    const relCount = rel && rel.data ? RELATED_GROUPS.reduce((n, [k]) => n + (rel.data[k] || []).length, 0) : null;
+    return `
+      <li class="dev-tree">
+        <ul class="node-list">
+          ${this._nodeHtml({
+            key: `${base}:info`,
+            lvl: 1,
+            icon: "mdi:information-outline",
+            label: "Geräteinformation",
+            bodyFn: () => this._infoRowsHtml(d),
+          })}
+          ${this._nodeHtml({
+            key: `${base}:rel`,
+            lvl: 1,
+            icon: "mdi:link-variant",
+            label: "Zugehörig",
+            count: relCount,
+            bodyFn: () => this._relatedHtml(d),
+          })}
+          ${this._nodeHtml({
+            key: `${base}:ent`,
+            lvl: 1,
+            icon: "mdi:shape-outline",
+            label: "Entitäten",
+            count: ents.length,
+            bodyFn: () => this._entityGroupsHtml(d, ents),
+          })}
+        </ul>
+      </li>`;
+  }
+
+  /** Geräteinformation: je Eigenschaft eine Zeile, Stift → Textfeld im Baum. */
+  _infoRowsHtml(d) {
+    const e = (v) => this._escape(v);
+    return INFO_FIELDS.map(([key, label]) => {
+      const value = key === "name" ? d.name : (d.info || {})[key];
+      const own = key === "name" ? !!d.renamed : (d.overridden || []).includes(key);
+      const editing = this._edit && this._edit.deviceId === d.id && this._edit.key === key;
+      if (editing) {
+        return `
+          <li class="node-row leaf info editing" style="--lvl:2">
+            <span class="node-spacer"></span>
+            <span class="info-key">${e(label)}</span>
+            <span class="inline-edit">
+              <input class="inline-input" data-edit="1" value="${e(this._edit.value)}" aria-label="${e(label)}"
+                     placeholder="${key === "name" ? e(d.name_original || "") : "leer"}" />
+              <button class="inline-btn save" data-action="info-save" title="Speichern (Enter)" aria-label="Speichern">
+                <ha-icon icon="mdi:check"></ha-icon>
+              </button>
+              <button class="inline-btn" data-action="info-cancel" title="Abbrechen (Esc)" aria-label="Abbrechen">
+                <ha-icon icon="mdi:close"></ha-icon>
+              </button>
+            </span>
+          </li>`;
+      }
+      const ownTitle =
+        key === "name"
+          ? `Eigener Name – Name der Integration: ${d.name_original || "—"}`
+          : "Vom Device Manager überschrieben";
+      const resetTitle = key === "name" ? "Name der Integration wiederherstellen" : "Wert der Integration wiederherstellen";
+      return `
+        <li class="node-row leaf info" style="--lvl:2">
+          <span class="node-spacer"></span>
+          <span class="info-key">${e(label)}</span>
+          <span class="info-val${value ? "" : " none"}" title="${e(value || "")}">${e(value || "—")}</span>
+          ${own ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(ownTitle)}"></ha-icon>` : ""}
+          <span class="tools">
+            ${
+              own
+                ? `<button class="icon-btn" data-action="info-reset" data-id="${e(d.id)}" data-key="${key}"
+                           title="${resetTitle}" aria-label="${resetTitle}">
+                     <ha-icon icon="mdi:restore"></ha-icon>
+                   </button>`
+                : ""
+            }
+            <button class="icon-btn" data-action="info-edit" data-id="${e(d.id)}" data-key="${key}"
+                    title="Bearbeiten" aria-label="${e(label)} bearbeiten">
+              <ha-icon icon="mdi:pencil"></ha-icon>
+            </button>
+          </span>
+        </li>`;
+    }).join("");
+  }
+
+  /** Zugehörig: Automationen, Skripte, Szenen, die das Gerät verwenden. */
+  _relatedHtml(d) {
+    const e = (v) => this._escape(v);
+    const r = this._related.get(d.id);
+    if (!r) this._loadRelated(d.id); // setzt sofort „lädt“, kein zweiter Aufruf
+    if (!r || r.loading) return this._leafNoteHtml(2, "Lade …");
+    if (r.error) return this._leafNoteHtml(2, `Fehler: ${r.error}`, "error");
+    const html = RELATED_GROUPS.map(([kind, label, icon]) => {
+      const ids = (r.data[kind] || []).slice();
+      if (!ids.length) return "";
+      const name = (id) => {
+        const st = this._hass.states[id];
+        return (st && st.attributes.friendly_name) || id;
+      };
+      ids.sort((a, b) => COLLATOR.compare(name(a), name(b)));
+      return this._nodeHtml({
+        key: `d:${d.id}:rel:${kind}`,
+        lvl: 2,
+        icon,
+        label,
+        count: ids.length,
+        defOpen: true,
+        bodyFn: () =>
+          ids
+            .map(
+              (id) => `
+            <li class="node-row leaf link" style="--lvl:3" data-action="related-open" data-entity="${e(id)}" title="${e(id)}">
+              <span class="node-spacer"></span>
+              <ha-icon class="node-icon" icon="${icon}"></ha-icon>
+              <span class="node-label">${e(name(id))}</span>
+            </li>`
+            )
+            .join(""),
+      });
+    }).join("");
+    return html || this._leafNoteHtml(2, "Keine Automationen, Skripte oder Szenen");
+  }
+
+  async _loadRelated(deviceId) {
+    if (this._related.has(deviceId)) return;
+    this._related.set(deviceId, { loading: true });
+    let entry;
+    try {
+      const res = await this._hass.callWS({ type: "search/related", item_type: "device", item_id: deviceId });
+      entry = { data: res || {} };
+    } catch (err) {
+      entry = { error: this._errMsg(err) };
+    }
+    this._related.set(deviceId, entry);
+    this._renderTree();
+  }
+
+  /** Automation/Szene/Skript im Editor von HA öffnen (sonst Infodialog). */
+  _openRelated(entityId) {
+    const st = this._hass.states[entityId];
+    const [domain, objectId] = entityId.split(".");
+    const id = st && st.attributes.id;
+    if (domain === "automation" && id) return this._navigate(`/config/automation/edit/${encodeURIComponent(id)}`);
+    if (domain === "scene" && id) return this._navigate(`/config/scene/edit/${encodeURIComponent(id)}`);
+    if (domain === "script") return this._navigate(`/config/script/edit/${encodeURIComponent(objectId)}`);
+    return this._moreInfo(entityId);
+  }
+
+  /** Infodialog von HA für eine Entität öffnen. */
+  _moreInfo(entityId) {
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true })
+    );
+  }
+
+  _entitiesOf(deviceId) {
+    if (!this._entsByDev) {
+      this._entsByDev = new Map();
+      for (const ent of (this._data && this._data.entities) || []) {
+        if (!this._entsByDev.has(ent.device_id)) this._entsByDev.set(ent.device_id, []);
+        this._entsByDev.get(ent.device_id).push(ent);
+      }
+    }
+    return this._entsByDev.get(deviceId) || [];
+  }
+
+  _entityGroup(ent) {
+    if (ent.category === "config" || ent.category === "diagnostic") return ent.category;
+    const domain = ent.id.split(".")[0];
+    if (domain === "event") return "event";
+    if (SENSOR_DOMAINS.includes(domain)) return "sensor";
+    return "control";
+  }
+
+  /**
+   * Anzeigename wie auf der Geräteseite: eigener oder Original-Name der
+   * Entität, sonst ihr Anzeigename; der Gerätename vorne fällt weg.
+   */
+  _entityName(ent, dev) {
+    let name = ent.name;
+    if (!name) {
+      const st = this._hass.states[ent.id];
+      name = st && st.attributes.friendly_name;
+    }
+    if (!name) return ent.id;
+    for (const prefix of [dev.name, dev.name_original]) {
+      if (prefix && name.length > prefix.length + 1 && name.startsWith(`${prefix} `)) {
+        return name.slice(prefix.length + 1);
+      }
+    }
+    return name;
+  }
+
+  _entityGroupsHtml(d, ents) {
+    const e = (v) => this._escape(v);
+    if (!ents.length) return this._leafNoteHtml(2, "Keine Entitäten");
+    const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
+    for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, d) });
+    return ENTITY_GROUPS.map(([kind, label, icon]) => {
+      const list = byGroup.get(kind);
+      if (!list.length) return "";
+      list.sort((a, b) => COLLATOR.compare(a.name, b.name));
+      return this._nodeHtml({
+        key: `d:${d.id}:ent:${kind}`,
+        lvl: 2,
+        icon,
+        label,
+        count: list.length,
+        defOpen: true,
+        bodyFn: () =>
+          list
+            .map(({ ent, name }) => {
+              const st = this._hass.states[ent.id];
+              const entIcon =
+                ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
+              const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
+              return `
+                <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:3"
+                    data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
+                  <span class="node-spacer"></span>
+                  <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
+                  <span class="node-label">${e(name)}</span>
+                  ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
+                </li>`;
+            })
+            .join(""),
+      });
+    }).join("");
+  }
+
+  // ---------------------------------------------- Geräteinformation bearbeiten
+
+  _startEdit(deviceId, key) {
+    const d = this._device(deviceId);
+    if (!d) return;
+    const value = key === "name" ? d.name : (d.info || {})[key] || "";
+    this._edit = { deviceId, key, value };
+    this._renderTree();
+    const input = this._tree.querySelector("input[data-edit]");
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  _cancelEdit() {
+    if (!this._edit) return;
+    this._edit = null;
+    this._renderTree();
+  }
+
+  /** Textfeld nach einem Neuzeichnen wieder fokussieren (Cursor ans Ende). */
+  _refocusEdit() {
+    if (!this._edit || !this._tree) return;
+    const input = this._tree.querySelector("input[data-edit]");
+    if (input && this.shadowRoot.activeElement !== input) {
+      input.focus();
+      const n = input.value.length;
+      input.setSelectionRange(n, n);
+    }
+  }
+
+  async _saveEdit() {
+    const ed = this._edit;
+    if (!ed) return;
+    const input = this._tree.querySelector("input[data-edit]");
+    const value = (input ? input.value : ed.value).trim();
+    this._edit = null;
+    const d = this._device(ed.deviceId);
+    const old = d ? (ed.key === "name" ? d.name : (d.info || {})[ed.key]) || "" : "";
+    if (!d || value === old) {
+      this._renderTree();
+      return;
+    }
+    // Sofort anzeigen; die echten Werte kommen mit dem Neuladen
+    if (ed.key === "name") {
+      d.name = value || d.name_original || d.name;
+      d.renamed = !!value && value !== d.name_original;
+    } else {
+      d.info = { ...(d.info || {}), [ed.key]: value || null };
+    }
+    this._renderTree();
+    await this._call({ type: "device_manager/device/update_info", device_id: d.id, key: ed.key, value: value || null });
+  }
+
+  async _resetInfo(deviceId, key) {
+    this._edit = null;
+    await this._call({ type: "device_manager/device/update_info", device_id: deviceId, key, reset: true });
   }
 
   /**
@@ -2326,6 +2764,28 @@ class DeviceManagerPanel extends HTMLElement {
           return;
         case "plus-menu":
           return; // öffnet nur das Menü (per CSS), sonst nichts
+        // Unterebenen der Geräte (in allen Ansichten gleich)
+        case "node-toggle":
+          this._toggleNode(actionEl.dataset.key, actionEl.dataset.def === "1");
+          return;
+        case "info-edit":
+          this._startEdit(id, actionEl.dataset.key);
+          return;
+        case "info-save":
+          this._saveEdit();
+          return;
+        case "info-cancel":
+          this._cancelEdit();
+          return;
+        case "info-reset":
+          this._resetInfo(id, actionEl.dataset.key);
+          return;
+        case "entity-open":
+          this._moreInfo(actionEl.dataset.entity);
+          return;
+        case "related-open":
+          this._openRelated(actionEl.dataset.entity);
+          return;
       }
       // Eintrag im Plus-Menü gewählt → Menü schließen (Fokus weg, sonst bleibt es offen)
       if (actionEl.closest(".plus-menu") && this.shadowRoot.activeElement) {
@@ -4347,12 +4807,69 @@ const STYLES = `
     display: flex; align-items: center; gap: 4px;
     /* rechts kein Innenabstand: zusammen mit margin-right steht das
        Verschieben-Symbol so genau unter dem Löschen-Symbol der Kategorie */
-    padding: 2px 0 2px calc(44px + var(--dm-indent, 0px));
+    /* 16 px + Pfeil (24 px) + Abstand (4 px) = Name bei 44 px wie bisher */
+    padding: 2px 0 2px calc(16px + var(--dm-indent, 0px));
     min-height: 32px;
     cursor: grab;
     border-radius: 0 16px 16px 0;
     margin-right: 8px;
   }
+  /* Pfeil zum Aufklappen der Unterebenen eines Geräts */
+  .chev-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; flex: none; padding: 0;
+    border: none; background: none; border-radius: 50%; cursor: pointer;
+    color: var(--secondary-text-color); --mdc-icon-size: 18px;
+  }
+  .chev-btn:hover { background: var(--divider-color); color: var(--primary-text-color); }
+
+  /* Unterebenen der Geräte: Geräteinformation, Zugehörig, Entitäten.
+     --lvl = Ebene unter dem Gerät; Ebene 1 beginnt unter dem Gerätenamen. */
+  li.dev-tree { list-style: none; }
+  ul.node-list { list-style: none; margin: 0; padding: 0; }
+  .node-row {
+    display: flex; align-items: center; gap: 6px;
+    min-height: 28px; box-sizing: border-box;
+    padding: 1px 0 1px calc(26px + var(--dm-indent, 0px) + var(--lvl, 1) * 18px);
+    margin-right: 8px; border-radius: 0 14px 14px 0;
+    font-size: 13px;
+  }
+  .node-head { cursor: pointer; user-select: none; color: var(--secondary-text-color); }
+  .node-head:hover, .node-row.link:hover, .node-row.info:hover { background: var(--secondary-background-color); }
+  .node-row.link { cursor: pointer; }
+  .node-chev, .node-spacer { --mdc-icon-size: 18px; width: 18px; flex: none; color: var(--secondary-text-color); }
+  .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+  .node-head .node-icon { color: var(--secondary-text-color); }
+  .node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node-note { font-style: italic; color: var(--secondary-text-color); }
+  .node-note.error { color: var(--error-color, #db4437); font-style: normal; }
+  .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--primary-color); }
+  .node-flag.muted { color: var(--secondary-text-color); }
+  .node-row.ent.disabled .node-label { opacity: 0.5; font-style: italic; }
+  .node-row.hidden-ent .node-label { opacity: 0.7; }
+  .node-row:hover .icon-btn { opacity: 1; }
+  .info-key { flex: none; width: 112px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info-val.none { color: var(--secondary-text-color); }
+  /* Textfeld beim Bearbeiten, Speichern/Abbrechen sitzen im Feld */
+  .inline-edit {
+    flex: 1; min-width: 0; display: flex; align-items: center;
+    height: 26px; box-sizing: border-box; padding-left: 6px;
+    border: 1px solid var(--primary-color); border-radius: 6px;
+    background: var(--card-background-color);
+  }
+  .inline-input {
+    flex: 1; min-width: 0; border: none; outline: none; background: none; padding: 0;
+    color: var(--primary-text-color); font: inherit; font-size: 13px;
+  }
+  .inline-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; flex: none; padding: 0;
+    border: none; background: none; border-radius: 4px; cursor: pointer;
+    color: var(--secondary-text-color); --mdc-icon-size: 16px;
+  }
+  .inline-btn.save { color: var(--primary-color); }
+  .inline-btn:hover { background: var(--divider-color); }
   .device:hover { background: var(--secondary-background-color); }
   .device.selected {
     background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);

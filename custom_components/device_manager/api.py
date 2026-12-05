@@ -21,6 +21,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import async_device_tools_inventory, build_import
@@ -40,6 +41,10 @@ ICON_SCHEMA = vol.Any(None, "", cv.icon)
 PARENT_SCHEMA = vol.Any(None, cv.string)
 # „Geräte anbieten für …“: je Ansicht true/false/null (null = wie übergeordnet)
 OFFER_SCHEMA = vol.Schema({vol.Optional(view): vol.Any(None, cv.boolean) for view in OFFER_VIEWS})
+
+# Geräteinformationen, die der Baum im Panel zeigt und bearbeiten lässt
+# (der Name kommt extra: er wird in HA direkt als eigener Name gesetzt)
+DEVICE_INFO_ATTRS = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
 
 
 @callback
@@ -64,6 +69,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_area_delete,
         ws_area_move,
         ws_device_set_labels,
+        ws_device_update_info,
         ws_label_create,
         ws_label_update,
         ws_label_delete,
@@ -125,12 +131,15 @@ async def ws_data(
     # Labels, die der Device Manager pflegt (Personen, Kategorien, Unterbereiche),
     # werden in der Label-Ansicht ausgeblendet (auch an den Geräten)
     managed_ids = sync.managed_label_ids()
+    own_overrides = store.overrides["devices"]
 
     devices = [
         {
             "id": device.id,
             # Wie HA selbst: vom Nutzer vergebener Name, sonst Name der Integration
             "name": device.name_by_user or device.name or "(ohne Namen)",
+            "name_original": device.name,  # Name der Integration
+            "renamed": bool(device.name_by_user),
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
             # Bereich aus HA – oder der Label-Unterbereich, zu dem es gehört
@@ -138,8 +147,31 @@ async def ws_data(
             "labels": sorted(device.labels - managed_ids),
             # Person kommt aus unserem eigenen Store
             "person_id": store.person_of(device.id),
+            # Geräteinformationen für den Baum; overridden = vom Device Manager überschrieben
+            "info": {key: _info_value(getattr(device, key, None)) for key in DEVICE_INFO_ATTRS},
+            "overridden": sorted(
+                key
+                for key in ((own_overrides.get(device.id) or {}).get("attrs") or {})
+                if key in DEVICE_INFO_ATTRS
+            ),
         }
         for device in all_devices
+    ]
+
+    # Entitäten mit Gerät (für die Unterebenen der Geräte im Baum), auch
+    # deaktivierte und ausgeblendete – wie auf der Geräteseite von HA
+    entities = [
+        {
+            "id": entry.entity_id,
+            "device_id": entry.device_id,
+            "name": entry.name or entry.original_name,
+            "icon": entry.icon or entry.original_icon,
+            "category": entry.entity_category.value if entry.entity_category else None,
+            "disabled": entry.disabled_by is not None,
+            "hidden": entry.hidden_by is not None,
+        }
+        for entry in er.async_get(hass).entities.values()
+        if entry.device_id
     ]
 
     # Bereiche von HA plus Unterbereiche (je nach Einstellung eigene HA-Bereiche
@@ -169,6 +201,7 @@ async def ws_data(
             "categories": store.categories,
             "unassigned_collapsed": store.unassigned_collapsed,
             "devices": devices,
+            "entities": entities,
             "areas": areas,
             "labels": labels,
             # Personen von HA, ergänzt um die bei uns gespeicherte Farbe
@@ -682,6 +715,64 @@ async def ws_device_set_labels(
         return
     try:
         await _get_sync(hass).async_set_device_labels(msg["device_ids"], msg["add"], msg["remove"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+def _info_value(value: Any) -> str | None:
+    """Geräteinformation als Text (None/"" = nicht gesetzt)."""
+    if value is None or value == "":
+        return None
+    return str(value)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/update_info",
+        vol.Required("device_id"): cv.string,
+        # "name" oder eine der Geräteinformationen (DEVICE_INFO_ATTRS)
+        vol.Required("key"): vol.In(("name", *DEVICE_INFO_ATTRS)),
+        # neuer Wert; "" / null = leer
+        vol.Optional("value"): vol.Any(None, vol.All(cv.string, vol.Length(max=250))),
+        # true = eigenen Wert entfernen, Wert der Integration gilt wieder
+        vol.Optional("reset", default=False): cv.boolean,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_update_info(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Name oder Geräteinformation eines Geräts ändern (Bearbeiten im Baum).
+
+    Name: wird in HA als eigener Name gesetzt (wie Umbenennen in HA);
+          leer oder reset = wieder der Name der Integration.
+    Übrige Informationen (Hersteller, Modell, …): gehören der Integration und
+          würden von ihr zurückgesetzt – deshalb über die Überschreib-Mechanik
+          (Sollwert in den eigenen Daten, Original wird gemerkt).
+    """
+    if _get_store(hass, connection, msg) is None:
+        return
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get(msg["device_id"])
+    if device is None:
+        connection.send_error(msg["id"], "not_found", "Das Gerät gibt es nicht mehr.")
+        return
+    value = (msg.get("value") or "").strip() or None
+    if msg["key"] == "name":
+        if msg["reset"] or value == device.name:
+            value = None
+        dev_reg.async_update_device(device.id, name_by_user=value)
+        connection.send_result(msg["id"])
+        return
+    try:
+        await hass.data[DOMAIN]["engine"].async_set_device_attr(
+            device.id, msg["key"], value, reset=msg["reset"]
+        )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return

@@ -303,6 +303,58 @@ class OverrideEngine:
             return True
         return False
 
+    # ------------------------------------------------------------------ Bearbeiten
+
+    async def async_set_device_attr(
+        self, device_id: str, key: str, value: Any, reset: bool = False
+    ) -> None:
+        """Eine Geräte-Eigenschaft (Hersteller, Modell, …) überschreiben.
+
+        reset=True oder Wert = Original: eigenen Sollwert entfernen, das
+        Original kommt zurück. Sonst wird der Sollwert gespeichert und sofort
+        gesetzt (das Original merkt sich der Abgleich).
+        """
+        if key not in DEVICE_ATTRIBUTES:
+            raise StoreError("invalid_key", f"„{key}“ lässt sich nicht überschreiben.")
+        if not self.active:
+            raise StoreError(
+                "overrides_inactive",
+                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
+            )
+        device = dr.async_get(self._hass).async_get(device_id)
+        if device is None:
+            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        devices = self._ov["devices"]
+        rec = devices.get(device_id)
+        attrs = (rec or {}).get("attrs") or {}
+        # Original: gemerkt, sonst (noch nicht überschrieben) der aktuelle Wert
+        stored = self._ov["originals"]["devices"].get(device_id, {})
+        if key in stored:
+            original = stored[key]
+        elif key not in attrs:
+            original = _plain(getattr(device, key, None))
+        else:
+            original = object()  # unbekannt → nie gleich
+        if reset or value == original:
+            attrs.pop(key, None)
+        else:
+            if rec is None:
+                rec = devices[device_id] = {
+                    "name": device.name_by_user or device.name,
+                    "custom": False,
+                    "attrs": {},
+                    "merge_from": [],
+                    "source": "device_manager",
+                }
+            rec.setdefault("attrs", {})[key] = value
+        self._reconcile_device(device_id, external=False)
+        # Leeren Eintrag wieder entfernen (Originale sind dann schon zurückgeschrieben)
+        if rec is not None and not rec.get("attrs") and not rec.get("merge_from") \
+                and not rec.get("custom") and not rec.get("replaces"):
+            devices.pop(device_id, None)
+        self._cancel_save()
+        await self._store.async_save()
+
     # ------------------------------------------------------------------ Ein/Aus
 
     async def async_set_active(self, active: bool, device_tools_entries: int) -> None:
