@@ -119,6 +119,7 @@ const LS_COLLAPSED = "device_manager.collapsed";
 const LS_ASIDE_WIDTH = "device_manager.aside_width";
 const LS_ASIDE_COLLAPSED = "device_manager.aside_collapsed";
 const LS_DEVICE_PAGE = "device_manager.device_page"; // "own" | "ha"
+const LS_SELECTED = "device_manager.selected"; // zuletzt angezeigtes Gerät
 const ASIDE_DEFAULT = 320;
 const ASIDE_MIN = 220;
 const ASIDE_MAX = 800;
@@ -204,7 +205,10 @@ class DeviceManagerPanel extends HTMLElement {
     this._narrow = false;
     this._data = null; // Antwort von device_manager/data
     this._error = null;
-    this._selected = null; // ID des Geräts, dessen Seite rechts angezeigt wird
+    // ID des Geräts, dessen Seite rechts angezeigt wird. Gemerkt (LS_SELECTED),
+    // weil HA das Panel beim Wegnavigieren verwirft und neu anlegt
+    this._sel = this._lsGet(LS_SELECTED, null) || null;
+    this._scrollToSel = true; // nach dem Laden das Gerät links in Sicht bringen
     // Rechter Bereich zeigt statt einer Geräteseite die Übersicht (⇄) oder die Einstellungen
     this._mainMode = null; // null | "overview" | "settings"
     this._ovData = null; // Antwort von device_manager/overrides/overview
@@ -251,6 +255,15 @@ class DeviceManagerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
   }
 
+  get _selected() {
+    return this._sel;
+  }
+
+  set _selected(id) {
+    this._sel = id || null;
+    this._lsSet(LS_SELECTED, this._sel);
+  }
+
   // ------------------------------------------------------------ Eigenschaften von HA
 
   set hass(hass) {
@@ -279,6 +292,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   // HA hängt das Panel beim Wechsel auf eine andere Seite aus und später wieder ein
   connectedCallback() {
+    this._scrollToSel = true;
     if (this._hass && !this._subscribed) {
       this._subscribe();
       this._load();
@@ -1115,6 +1129,12 @@ class DeviceManagerPanel extends HTMLElement {
     this._renderTree();
     this._renderMain();
     if (this._dialog) this._renderDialog();
+    // Nach dem Zurückkehren: zuletzt angesehenes Gerät links in Sicht bringen
+    if (this._scrollToSel && this._data && this._tree) {
+      this._scrollToSel = false;
+      const li = this._tree.querySelector("li.device.selected");
+      if (li) requestAnimationFrame(() => li.scrollIntoView({ block: "nearest" }));
+    }
   }
 
   _renderTree() {
