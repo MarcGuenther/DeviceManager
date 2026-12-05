@@ -22,6 +22,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integrations
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import async_device_tools_inventory, build_import
@@ -134,6 +135,20 @@ async def ws_data(
     managed_ids = sync.managed_label_ids()
     own_overrides = store.overrides["devices"]
 
+    # Integration je Gerät (für die Geräteseite: Logo und Name), über den
+    # wichtigsten Konfigurationseintrag des Geräts
+    def _entry_domain(device: dr.DeviceEntry) -> str | None:
+        entry_id = getattr(device, "primary_config_entry", None) or next(iter(device.config_entries), None)
+        entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
+        return entry.domain if entry else None
+
+    domains = {device.id: _entry_domain(device) for device in all_devices}
+    integration_names: dict[str, str] = {}
+    wanted = {d for d in domains.values() if d}
+    if wanted:
+        for domain, integration in (await async_get_integrations(hass, wanted)).items():
+            integration_names[domain] = getattr(integration, "name", None) or domain
+
     devices = [
         {
             "id": device.id,
@@ -152,6 +167,11 @@ async def ws_data(
             "person_id": store.person_of(device.id),
             # Geräteinformationen für den Baum; overridden = vom Device Manager überschrieben
             "info": {key: _info_value(getattr(device, key, None)) for key in DEVICE_INFO_ATTRS},
+            # Für die eigene Geräteseite
+            "via_device_id": device.via_device_id,
+            "configuration_url": device.configuration_url,
+            "integration": domains.get(device.id),
+            "integration_name": integration_names.get(domains.get(device.id) or ""),
             "overridden": sorted(
                 key
                 for key in ((own_overrides.get(device.id) or {}).get("attrs") or {})

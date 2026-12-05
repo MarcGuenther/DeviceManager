@@ -118,6 +118,7 @@ const LS_COLLAPSED = "device_manager.collapsed";
 // (Hamburger-Knopf; auf dem Handy klappt sie nach oben zusammen)
 const LS_ASIDE_WIDTH = "device_manager.aside_width";
 const LS_ASIDE_COLLAPSED = "device_manager.aside_collapsed";
+const LS_DEVICE_PAGE = "device_manager.device_page"; // "own" | "ha"
 const ASIDE_DEFAULT = 320;
 const ASIDE_MIN = 220;
 const ASIDE_MAX = 800;
@@ -240,6 +241,12 @@ class DeviceManagerPanel extends HTMLElement {
     this._open = new Set((Array.isArray(open) ? open : []).filter((k) => !String(k).startsWith("!")));
     this._edit = null; // Bearbeiten im Baum: { deviceId, key, value }
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
+    // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
+    this._devicePage = this._lsGet(LS_DEVICE_PAGE, "own") === "ha" ? "ha" : "own";
+    this._ownFor = null; // Gerät, dessen eigene Seite gerade steht
+    this._activity = null; // Logbuch der eigenen Geräteseite
+    this._actFor = null;
+    this._actUnsub = null;
     this._related = new Map(); // Gerät → { loading } | { data } | { error }
     this._entsByDev = null; // Gerät → Entitäten (aus this._data.entities)
     this.attachShadow({ mode: "open" });
@@ -254,6 +261,7 @@ class DeviceManagerPanel extends HTMLElement {
     // Eingebettete Geräteseite braucht jeden neuen Zustand (live Werte)
     if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
     this._refreshUpdateBadge();
+    this._updateOwnStates(); // eigene Geräteseite: Zustände live
     if (first) {
       this._renderShell();
       this._load();
@@ -280,6 +288,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._unsubscribe();
+    this._unsubActivity();
   }
 
   // ------------------------------------------------------------ Daten
@@ -933,6 +942,9 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
+        <button class="header-btn" id="page-btn" title="Geräteseite von Home Assistant zeigen" aria-label="Geräteseite von Home Assistant zeigen">
+          <ha-icon icon="mdi:home-assistant"></ha-icon>
+        </button>
         <button class="header-btn" id="update-btn" title="Update suchen und installieren" aria-label="Update suchen und installieren">
           <ha-icon icon="mdi:update"></ha-icon><span class="update-dot"></span>
         </button>
@@ -1028,6 +1040,10 @@ class DeviceManagerPanel extends HTMLElement {
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
     root.getElementById("dt-btn").addEventListener("click", () => this._openOverview());
     root.getElementById("update-btn").addEventListener("click", () => this._openUpdate());
+    root.getElementById("page-btn").addEventListener("click", () =>
+      this._setDevicePage(this._devicePage === "own" ? "ha" : "own")
+    );
+    this._renderPageBtn();
     this._main.addEventListener("click", (ev) => this._onMainClick(ev));
     this._main.addEventListener("input", (ev) => this._onMainInput(ev));
     this._main.addEventListener("change", (ev) => this._onMainInput(ev));
@@ -1686,6 +1702,7 @@ class DeviceManagerPanel extends HTMLElement {
     }
     this._related.set(deviceId, entry);
     this._renderTree();
+    if (this._ownFor === deviceId) this._renderMain(); // Karte „Zugehörig“ der Geräteseite
   }
 
   /** Automation/Szene/Skript im Editor von HA öffnen (sonst Infodialog). */
@@ -1889,6 +1906,407 @@ class DeviceManagerPanel extends HTMLElement {
     await this._call({ type: "device_manager/device/update_info", device_id: deviceId, key, reset: true });
   }
 
+  // ------------------------------------------------------------ Eigene Geräteseite
+  //
+  // Aufbau wie die Geräteseite von HA: oben links der Bereich (mit Etage) und
+  // der Gerätename, rechts das Logo der Integration. Darunter Karten in
+  // Spalten, je nach Breite des rechten Bereichs:
+  //   3 Spalten: Geräteinformation + Zugehörig | Entitätsgruppen | Aktivität
+  //   2 Spalten: Geräteinformation + Zugehörig + Aktivität | Entitätsgruppen
+  //   1 Spalte:  Geräteinformation, Zugehörig, Entitätsgruppen, Aktivität
+  // Zustände der Entitäten laufen live mit (set hass → _updateOwnStates),
+  // die Aktivität kommt als Abo aus dem Logbuch (logbook/event_stream).
+
+  /** Spaltenzahl aus der Breite des rechten Bereichs. */
+  _ownCols() {
+    const w = this._main ? this._main.clientWidth : 0;
+    if (w >= 1180) return 3;
+    if (w >= 760) return 2;
+    return 1;
+  }
+
+  _setDevicePage(mode) {
+    this._devicePage = mode === "ha" ? "ha" : "own";
+    this._lsSet(LS_DEVICE_PAGE, this._devicePage);
+    this._renderPageBtn();
+    this._renderMain();
+  }
+
+  /** Kopfzeilen-Knopf „Eigene Geräteseite ⇄ Geräteseite von HA“. */
+  _renderPageBtn() {
+    const btn = this.shadowRoot && this.shadowRoot.getElementById("page-btn");
+    if (!btn) return;
+    const own = this._devicePage === "own";
+    const text = own ? "Geräteseite von Home Assistant zeigen" : "Geräteseite des Device Managers zeigen";
+    btn.title = text;
+    btn.setAttribute("aria-label", text);
+    btn.querySelector("ha-icon").setAttribute("icon", own ? "mdi:home-assistant" : "mdi:view-dashboard-outline");
+  }
+
+  /** Aufräumen, wenn rechts etwas anderes als die eigene Geräteseite kommt. */
+  _leaveOwnDevicePage() {
+    if (!this._ownFor) return;
+    this._ownFor = null;
+    this._unsubActivity();
+    if (this._ownSizeObserver) {
+      this._ownSizeObserver.disconnect();
+      this._ownSizeObserver = null;
+    }
+    if (this._main) {
+      this._main.classList.remove("own-device");
+      this._main.innerHTML = "";
+    }
+  }
+
+  _renderOwnDevicePage(dev) {
+    const same = this._ownFor === dev.id;
+    const scroll = same ? this._main.scrollTop : 0;
+    // Eingebettete HA-Seite (falls da) abbauen
+    this._deviceEl = null;
+    this._deviceElFor = null;
+    this._stopSizeWatch();
+    this._main.classList.remove("device-mode");
+    this._main.classList.add("own-device");
+    if (!same) {
+      this._unsubActivity();
+      this._related.delete(dev.id); // Zugehörig frisch laden
+    }
+    this._ownFor = dev.id;
+    const cols = this._ownCols();
+    this._ownColsNow = cols;
+
+    const info = this._dpInfoCard(dev);
+    const related = this._dpRelatedCard(dev);
+    const entities = this._dpEntityCards(dev);
+    const activity = `<div class="dp-card" id="dp-activity">${this._dpActivityHtml()}</div>`;
+    const col = (parts) => `<div class="dp-col">${parts.join("")}</div>`;
+    let columns;
+    if (cols === 3) columns = [col([info, related]), col(entities), col([activity])];
+    else if (cols === 2) columns = [col([info, related, activity]), col(entities)];
+    else columns = [col([info, related, ...entities, activity])];
+
+    this._main.innerHTML = `
+      <div class="dp">
+        ${this._dpHeadHtml(dev)}
+        <div class="dp-cols cols-${cols}">${columns.join("")}</div>
+      </div>`;
+    const img = this._main.querySelector(".dp-brand");
+    if (img) img.addEventListener("error", () => (img.style.display = "none"));
+    this._main.scrollTop = scroll;
+    this._watchOwnSize();
+    this._subscribeActivity(dev.id);
+  }
+
+  /** Neu aufbauen, wenn sich durch die Breite die Spaltenzahl ändert. */
+  _watchOwnSize() {
+    if (this._ownSizeObserver || typeof ResizeObserver === "undefined") return;
+    this._ownSizeObserver = new ResizeObserver(() => {
+      if (!this._ownFor || this._ownCols() === this._ownColsNow) return;
+      const dev = this._device(this._ownFor);
+      if (dev) this._renderOwnDevicePage(dev);
+    });
+    this._ownSizeObserver.observe(this._main);
+  }
+
+  /** Bereich als „Etage › Bereich › Unterbereich“ (soweit vorhanden). */
+  _dpAreaPath(dev) {
+    const area = dev.area_id ? this._area(dev.area_id) : null;
+    if (!area) return null;
+    const parts = [];
+    const main = area.parent_id ? this._area(area.parent_id) : area;
+    const floor = main && main.floor_id ? (this._data.floors || []).find((f) => f.id === main.floor_id) : null;
+    if (floor) parts.push(floor.name);
+    if (area.parent_id && main) parts.push(main.name, area.short_name || area.name);
+    else parts.push(area.name);
+    return { text: parts.join(" › "), icon: area.icon || (main && main.icon) || "mdi:texture-box" };
+  }
+
+  _dpBrandUrl(domain) {
+    if (!domain) return null;
+    if (domain === "device_manager") return "/device_manager_brand/icon.png";
+    return `https://brands.home-assistant.io/_/${encodeURIComponent(domain)}/icon.png`;
+  }
+
+  _dpHeadHtml(dev) {
+    const e = (v) => this._escape(v);
+    const area = this._dpAreaPath(dev);
+    const brand = this._dpBrandUrl(dev.integration);
+    return `
+      <div class="dp-head">
+        <div class="dp-title">
+          <div class="dp-area">
+            <ha-icon icon="${e(area ? area.icon : "mdi:map-marker-off-outline")}"></ha-icon>
+            <span>${e(area ? area.text : "Kein Bereich")}</span>
+          </div>
+          <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
+        </div>
+        ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
+      </div>`;
+  }
+
+  _dpCard(title, body, extraHead = "") {
+    return `
+      <div class="dp-card">
+        <div class="dp-card-head"><span>${title}</span>${extraHead}</div>
+        ${body}
+      </div>`;
+  }
+
+  /** Geräteinformation: nur Zeilen mit Inhalt, Titel links, Wert rechts. */
+  _dpInfoCard(dev) {
+    const e = (v) => this._escape(v);
+    const rows = [];
+    for (const [key, label] of INFO_FIELDS) {
+      if (key === "name") continue; // steht als Überschrift
+      const v = (dev.info || {})[key];
+      if (v) rows.push([label, e(v)]);
+    }
+    if (dev.via_device_id) {
+      const via = this._device(dev.via_device_id);
+      rows.push([
+        "Verbunden über",
+        via ? `<button class="dp-link" data-dp="device" data-id="${e(via.id)}">${e(via.name)}</button>` : "—",
+      ]);
+    }
+    if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration)]);
+    if (dev.configuration_url) {
+      const url = String(dev.configuration_url);
+      rows.push([
+        "Konfiguration",
+        url.startsWith("homeassistant://")
+          ? `<button class="dp-link" data-dp="nav" data-path="/${e(url.slice("homeassistant://".length))}">Öffnen</button>`
+          : `<a class="dp-link" href="${e(url)}" target="_blank" rel="noopener noreferrer">Öffnen</a>`,
+      ]);
+    }
+    const body = rows.length
+      ? `<table class="dp-info">${rows.map(([k, v]) => `<tr><th>${e(k)}</th><td>${v}</td></tr>`).join("")}</table>`
+      : `<p class="dp-empty">Keine Angaben</p>`;
+    return this._dpCard("Geräteinformation", body);
+  }
+
+  _dpRelatedCard(dev) {
+    const e = (v) => this._escape(v);
+    const r = this._related.get(dev.id);
+    if (!r) this._loadRelated(dev.id);
+    let body;
+    if (!r || r.loading) body = `<p class="dp-empty">Lade …</p>`;
+    else if (r.error) body = `<p class="dp-empty error">Fehler: ${e(r.error)}</p>`;
+    else {
+      const name = (id) => (r.names && r.names[id]) || ((this._hass.states[id] || {}).attributes || {}).friendly_name || id;
+      body = RELATED_GROUPS.map(([kind, label, icon]) => {
+        const ids = (r.data[kind] || []).slice().sort((a, b) => COLLATOR.compare(name(a), name(b)));
+        if (!ids.length) return "";
+        return `
+          <div class="dp-sub-head">${e(label)} <span class="dp-count">${ids.length}</span></div>
+          ${ids
+            .map(
+              (id) => `
+            <button class="dp-row" data-dp="related" data-entity="${e(id)}" title="${e(id)}">
+              <ha-icon icon="${icon}"></ha-icon><span class="dp-row-name">${e(name(id))}</span>
+              <ha-icon class="dp-chev" icon="mdi:chevron-right"></ha-icon>
+            </button>`
+            )
+            .join("")}`;
+      }).join("");
+      if (!body) body = `<p class="dp-empty">Keine Automationen, Skripte oder Szenen</p>`;
+    }
+    return this._dpCard("Zugehörig", body);
+  }
+
+  /** Zustand einer Entität als Text (wie HA ihn formatiert). */
+  _dpState(ent) {
+    if (ent.disabled) return "deaktiviert";
+    const st = this._hass.states[ent.id];
+    if (!st) return "—";
+    try {
+      if (this._hass.formatEntityState) return this._hass.formatEntityState(st);
+    } catch (_e) {
+      /* unten einfach */
+    }
+    const unit = st.attributes.unit_of_measurement;
+    return unit ? `${st.state} ${unit}` : st.state;
+  }
+
+  /** Je Entitätsgruppe eine Karte; deaktivierte unten, zugeklappt. */
+  _dpEntityCards(dev) {
+    const e = (v) => this._escape(v);
+    const ents = this._entitiesOf(dev.id);
+    if (!ents.length) return [this._dpCard("Entitäten", `<p class="dp-empty">Keine Entitäten</p>`)];
+    const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
+    for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, dev) });
+    const row = ({ ent, name }) => {
+      const st = this._hass.states[ent.id];
+      const icon = ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
+      return `
+        <button class="dp-row${ent.disabled ? " disabled" : ""}" data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
+          ${ent.moved ? `<ha-icon class="dp-flag" icon="mdi:swap-horizontal" title="Vom Device Manager hierher verschoben"></ha-icon>` : ""}
+          <ha-icon icon="${e(icon)}"></ha-icon>
+          <span class="dp-row-name">${e(name)}</span>
+          ${ent.hidden ? `<ha-icon class="dp-flag muted" icon="mdi:eye-off-outline" title="Ausgeblendet"></ha-icon>` : ""}
+          <span class="dp-state" data-state-of="${e(ent.id)}">${e(this._dpState(ent))}</span>
+        </button>`;
+    };
+    return ENTITY_GROUPS.map(([kind, label]) => {
+      const list = byGroup.get(kind);
+      if (!list.length) return "";
+      list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
+      const active = list.filter((x) => !x.ent.disabled);
+      const inactive = list.filter((x) => x.ent.disabled);
+      const key = `p:${dev.id}:${kind}`;
+      const open = this._inactiveOpen.has(key);
+      const inactiveHtml = inactive.length
+        ? `<button class="dp-inactive" data-dp="inactive" data-key="${e(key)}" aria-expanded="${open}">
+             <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+             Deaktiviert <span class="dp-count">${inactive.length}</span>
+           </button>
+           ${open ? inactive.map(row).join("") : ""}`
+        : "";
+      return this._dpCard(
+        `${e(label)} <span class="dp-count">${list.length}</span>`,
+        active.map(row).join("") + inactiveHtml
+      );
+    }).filter(Boolean);
+  }
+
+  /** Zustände der Entitäten live nachführen (ohne die Seite neu aufzubauen). */
+  _updateOwnStates() {
+    if (!this._ownFor || !this._main) return;
+    const dev = this._device(this._ownFor);
+    if (!dev) return;
+    const byId = new Map(this._entitiesOf(dev.id).map((x) => [x.id, x]));
+    for (const el of this._main.querySelectorAll("[data-state-of]")) {
+      const ent = byId.get(el.dataset.stateOf);
+      if (!ent) continue;
+      const text = this._dpState(ent);
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
+
+  // ---------------------------------------------- Aktivität (Logbuch)
+
+  async _subscribeActivity(deviceId) {
+    if (this._actFor === deviceId) return;
+    this._unsubActivity();
+    this._actFor = deviceId;
+    this._activity = { loading: true, events: [] };
+    const start = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+    try {
+      const unsub = await this._hass.connection.subscribeMessage(
+        (msg) => {
+          if (this._actFor !== deviceId) return;
+          const events = (msg && msg.events) || [];
+          const all = [...this._activity.events, ...events].sort((a, b) => b.when - a.when).slice(0, 100);
+          this._activity = { events: all };
+          this._renderActivity();
+        },
+        { type: "logbook/event_stream", start_time: start, device_ids: [deviceId] }
+      );
+      if (this._actFor !== deviceId) {
+        unsub();
+        return;
+      }
+      this._actUnsub = unsub;
+      if (this._activity.loading) {
+        this._activity = { events: [] };
+        this._renderActivity();
+      }
+    } catch (err) {
+      if (this._actFor === deviceId) {
+        this._activity = { error: this._errMsg(err), events: [] };
+        this._renderActivity();
+      }
+    }
+  }
+
+  _unsubActivity() {
+    if (this._actUnsub) {
+      try {
+        this._actUnsub();
+      } catch (_e) {
+        /* Verbindung schon weg */
+      }
+    }
+    this._actUnsub = null;
+    this._actFor = null;
+  }
+
+  _renderActivity() {
+    const card = this._main && this._main.querySelector("#dp-activity");
+    if (card) card.innerHTML = this._dpActivityHtml();
+  }
+
+  _dpActivityHtml() {
+    const e = (v) => this._escape(v);
+    const a = this._activity || { loading: true, events: [] };
+    const head = `<div class="dp-card-head"><span>Aktivität</span></div>`;
+    if (a.loading) return `${head}<p class="dp-empty">Lade …</p>`;
+    if (a.error) return `${head}<p class="dp-empty error">Fehler: ${e(a.error)}</p>`;
+    if (!a.events.length) return `${head}<p class="dp-empty">Keine Aktivität in den letzten 3 Tagen</p>`;
+    const dev = this._device(this._ownFor);
+    const ents = dev ? new Map(this._entitiesOf(dev.id).map((x) => [x.id, x])) : new Map();
+    const today = new Date().toDateString();
+    let lastDay = "";
+    const rows = a.events.map((ev) => {
+      const when = new Date(ev.when * 1000);
+      const day = when.toDateString();
+      const dayHead =
+        day !== lastDay
+          ? `<div class="dp-day">${e(
+              day === today ? "Heute" : when.toLocaleDateString("de", { weekday: "long", day: "numeric", month: "long" })
+            )}</div>`
+          : "";
+      lastDay = day;
+      const ent = ev.entity_id ? ents.get(ev.entity_id) : null;
+      const name = ent && dev ? this._entityName(ent, dev) : ev.name || ev.entity_id || "";
+      let msg = ev.message || "";
+      if (!msg && ev.state !== undefined && ev.entity_id) {
+        let s = ev.state;
+        const st = this._hass.states[ev.entity_id];
+        try {
+          if (st && this._hass.formatEntityState) s = this._hass.formatEntityState(st, ev.state);
+        } catch (_e) {
+          /* Rohwert */
+        }
+        msg = `→ ${s}`;
+      }
+      return `${dayHead}
+        <div class="dp-act">
+          <span class="dp-act-time">${e(when.toLocaleTimeString("de", { hour: "2-digit", minute: "2-digit" }))}</span>
+          <span class="dp-act-text"><b>${e(name)}</b> ${e(msg)}</span>
+        </div>`;
+    });
+    return head + rows.join("");
+  }
+
+  /** Klicks auf der eigenen Geräteseite. true = erledigt. */
+  _onOwnPageClick(ev) {
+    const el = ev.target.closest("[data-dp]");
+    if (!el) return false;
+    switch (el.dataset.dp) {
+      case "entity":
+        this._moreInfo(el.dataset.entity);
+        return true;
+      case "related":
+        this._openRelated(el.dataset.entity);
+        return true;
+      case "device":
+        this._openDeviceFromMain(el.dataset.id);
+        return true;
+      case "nav":
+        this._navigate(el.dataset.path);
+        return true;
+      case "inactive": {
+        const key = el.dataset.key;
+        if (this._inactiveOpen.has(key)) this._inactiveOpen.delete(key);
+        else this._inactiveOpen.add(key);
+        const dev = this._device(this._ownFor);
+        if (dev) this._renderOwnDevicePage(dev);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Rechter Bereich: die Geräteseite von Home Assistant für das markierte Gerät.
    *
@@ -1911,6 +2329,12 @@ class DeviceManagerPanel extends HTMLElement {
   _renderMain() {
     if (!this._main) return;
     const dev = this._selected ? this._device(this._selected) : null;
+    // Eigene Geräteseite (Standard) – die HA-Seite gibt es per Knopf in der Kopfzeile
+    if (!this._mainMode && dev && this._devicePage === "own") {
+      this._renderOwnDevicePage(dev);
+      return;
+    }
+    this._leaveOwnDevicePage();
     if (this._mainMode || !dev) {
       this._deviceEl = null;
       this._deviceElFor = null;
@@ -2807,6 +3231,7 @@ class DeviceManagerPanel extends HTMLElement {
   // ---------------------------------------------- Klicks und Eingaben im rechten Bereich
 
   _onMainClick(ev) {
+    if (this._ownFor && this._onOwnPageClick(ev)) return;
     if (!this._mainMode) return;
     // Gerät öffnen (Übersicht und Assistent)
     const devLink = ev.target.closest('[data-dt="device"]');
@@ -4902,6 +5327,88 @@ const STYLES = `
     /* Handy: Leiste oben, Geräteseite darunter mit fester Höhe */
     main.device-mode { height: calc(100vh - 56px); }
   }
+  /* ---------- Eigene Geräteseite (Stil angelehnt an die Geräteseite von HA) */
+  main.own-device { padding: 16px 16px 24px; overflow-y: auto; min-width: 0; }
+  .dp { max-width: 1600px; margin: 0 auto; }
+  .dp-head { display: flex; align-items: flex-start; gap: 16px; margin: 0 4px 16px; }
+  .dp-title { flex: 1; min-width: 0; }
+  .dp-area {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--secondary-text-color); font-size: 14px; --mdc-icon-size: 18px;
+  }
+  .dp-head h1 {
+    margin: 4px 0 0; font-size: 24px; font-weight: 400; line-height: 32px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dp-head h1.disabled { opacity: 0.6; }
+  .dp-sub { font-size: 14px; color: var(--secondary-text-color); }
+  .dp-brand { width: 48px; height: 48px; object-fit: contain; flex: none; }
+  .dp-cols { display: grid; gap: 16px; align-items: start; }
+  .dp-cols.cols-1 { grid-template-columns: minmax(0, 1fr); }
+  .dp-cols.cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dp-cols.cols-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); }
+  .dp-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .dp-card {
+    background: var(--ha-card-background, var(--card-background-color));
+    border-radius: var(--ha-card-border-radius, 12px);
+    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color));
+    box-shadow: var(--ha-card-box-shadow, none);
+    padding: 4px 0 8px; overflow: hidden;
+  }
+  .dp-card-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px 8px; font-size: 20px; line-height: 28px; font-weight: 400;
+  }
+  .dp-count { font-size: 14px; color: var(--secondary-text-color); font-weight: 400; }
+  .dp-sub-head { padding: 10px 16px 2px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
+  .dp-empty { margin: 4px 16px 8px; color: var(--secondary-text-color); font-style: italic; }
+  .dp-empty.error { color: var(--error-color, #db4437); font-style: normal; }
+  table.dp-info { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.dp-info th {
+    text-align: left; font-weight: 400; color: var(--secondary-text-color);
+    padding: 6px 8px 6px 16px; white-space: nowrap; vertical-align: top; width: 1%;
+  }
+  table.dp-info td { padding: 6px 16px 6px 8px; text-align: right; word-break: break-word; }
+  .dp-link {
+    border: none; background: none; padding: 0; cursor: pointer; font: inherit;
+    color: var(--primary-color); text-decoration: none;
+  }
+  .dp-link:hover { text-decoration: underline; }
+  .dp-row {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    min-height: 40px; padding: 4px 16px; box-sizing: border-box;
+    border: none; background: none; cursor: pointer; text-align: left;
+    font: inherit; font-size: 14px; color: var(--primary-text-color);
+    --mdc-icon-size: 22px;
+  }
+  .dp-row:hover { background: var(--secondary-background-color); }
+  .dp-row > ha-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+  .dp-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dp-state {
+    flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--secondary-text-color);
+  }
+  .dp-row.disabled .dp-row-name, .dp-row.disabled .dp-state { opacity: 0.5; font-style: italic; }
+  .dp-row > .dp-flag { --mdc-icon-size: 14px; color: var(--primary-color); margin-right: -8px; }
+  .dp-row > .dp-flag.muted { color: var(--secondary-text-color); margin: 0; }
+  .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
+  .dp-inactive {
+    display: flex; align-items: center; gap: 6px; width: 100%;
+    padding: 6px 16px; margin-top: 4px; box-sizing: border-box;
+    border: none; border-top: 1px dashed var(--divider-color); background: none; cursor: pointer;
+    font: inherit; font-size: 13px; font-style: italic; color: var(--secondary-text-color);
+    --mdc-icon-size: 18px; text-align: left;
+  }
+  .dp-inactive:hover { background: var(--secondary-background-color); }
+  .dp-day {
+    padding: 10px 16px 2px; font-size: 12px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--secondary-text-color);
+  }
+  .dp-act { display: flex; gap: 12px; padding: 4px 16px; font-size: 14px; }
+  .dp-act-time { flex: none; width: 44px; color: var(--secondary-text-color); }
+  .dp-act-text { flex: 1; min-width: 0; word-break: break-word; }
+  .dp-act-text b { font-weight: 500; }
+
   /* Griff zum Ändern der Breite: liegt über dem rechten Rand der Leiste */
   .resizer {
     flex: none; width: 7px; margin: 0 -4px 0 -3px;
