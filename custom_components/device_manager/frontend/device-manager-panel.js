@@ -1572,10 +1572,11 @@ class DeviceManagerPanel extends HTMLElement {
       const resetTitle = key === "name" ? "Name der Integration wiederherstellen" : "Wert der Integration wiederherstellen";
       return `
         <li class="node-row leaf info" style="--lvl:2">
-          <span class="node-spacer"></span>
+          <span class="node-spacer">${
+            own ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(ownTitle)}"></ha-icon>` : ""
+          }</span>
           <span class="info-key">${e(label)}</span>
           <span class="info-val${value ? "" : " none"}" title="${e(value || "")}">${e(value || "—")}</span>
-          ${own ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(ownTitle)}"></ha-icon>` : ""}
           <span class="tools">
             ${
               own
@@ -4953,6 +4954,8 @@ const STYLES = `
   .node-head:hover, .node-row.link:hover, .node-row.info:hover { background: var(--secondary-background-color); }
   .node-row.link { cursor: pointer; }
   .node-chev, .node-spacer { --mdc-icon-size: 18px; width: 18px; flex: none; color: var(--secondary-text-color); }
+  /* Platzhalter statt Pfeil; trägt bei Geräteinformationen das ⇄-Zeichen */
+  .node-spacer { display: inline-flex; align-items: center; justify-content: center; }
   .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .node-head .node-icon { color: var(--secondary-text-color); }
   .node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
