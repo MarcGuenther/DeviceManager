@@ -1871,7 +1871,11 @@ class DeviceManagerPanel extends HTMLElement {
     if (floor) parts.push(floor.name);
     if (area.parent_id && main) parts.push(main.name, area.short_name || area.name);
     else parts.push(area.name);
-    return { text: parts.join(" › "), icon: area.icon || (main && main.icon) || "mdi:texture-box" };
+    // Ziel des Links: der Bereich in HA. Unterbereiche im Label-Modus gibt es
+    // in HA nicht als Bereich – dann der Hauptbereich.
+    const labelSub = area.parent_id && this._settings().subarea_mode === "label";
+    const haId = labelSub && main ? main.id : area.id;
+    return { text: parts.join(" › "), icon: area.icon || (main && main.icon) || "mdi:texture-box", haId };
   }
 
   _dpBrandUrl(domain) {
@@ -1887,10 +1891,14 @@ class DeviceManagerPanel extends HTMLElement {
     return `
       <div class="dp-head">
         <div class="dp-title">
-          <div class="dp-area">
-            <ha-icon icon="${e(area ? area.icon : "mdi:map-marker-off-outline")}"></ha-icon>
-            <span>${e(area ? area.text : "Kein Bereich")}</span>
-          </div>
+          ${
+            area
+              ? `<button class="dp-area dp-area-link" data-dp="nav" data-path="/config/areas/area/${e(encodeURIComponent(area.haId))}"
+                         title="Bereich in Home Assistant öffnen">
+                   <ha-icon icon="${e(area.icon)}"></ha-icon><span>${e(area.text)}</span>
+                 </button>`
+              : `<div class="dp-area"><ha-icon icon="mdi:map-marker-off-outline"></ha-icon><span>Kein Bereich</span></div>`
+          }
           <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
         </div>
         ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
@@ -5303,6 +5311,13 @@ const STYLES = `
     display: flex; align-items: center; gap: 6px;
     color: var(--secondary-text-color); font-size: 14px; --mdc-icon-size: 18px;
   }
+  /* Bereich als Link (blau) zur Bereichsseite von HA */
+  .dp-area-link {
+    border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 14px;
+    color: var(--primary-color); max-width: 100%;
+  }
+  .dp-area-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dp-area-link:hover span { text-decoration: underline; }
   .dp-head h1 {
     margin: 4px 0 0; font-size: 24px; font-weight: 400; line-height: 32px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
