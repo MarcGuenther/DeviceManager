@@ -141,11 +141,17 @@ class DeviceManagerPanel extends HTMLElement {
     this._data = null; // Antwort von device_manager/data
     this._error = null;
     this._selected = null; // ID des Geräts, dessen Seite rechts angezeigt wird
-    // Rechter Bereich zeigt statt einer Geräteseite die Device-Tools-Übersicht
-    this._mainMode = null; // null | "devicetools"
-    this._dt = null; // Antwort von device_manager/device_tools/inventory
-    this._dtError = null;
-    this._dtLoading = false;
+    // Rechter Bereich zeigt statt einer Geräteseite die Übersicht (⇄) oder die Einstellungen
+    this._mainMode = null; // null | "overview" | "settings"
+    this._ovData = null; // Antwort von device_manager/overrides/overview
+    this._ovError = null;
+    this._set = null; // Einstellungsseite: { page, step, s, changes }
+    this._wiz = null; // Stand des Import-Assistenten (device_manager/import/device_tools/status)
+    this._wizError = null;
+    this._wizBusy = false;
+    this._wizDetails = false; // Daten von Device Tools im Assistenten aufgeklappt
+    this._dt = null; // Bestandsaufnahme von Device Tools (device_manager/device_tools/inventory)
+    this._dtImportResult = null;
     this._multi = new Set(); // Mehrfachauswahl (Strg-/Shift-Klick)
     this._anchor = null; // Ausgangspunkt für Shift-Klick
     this._drag = null; // { kind: "device" | "category", id }
@@ -844,7 +850,7 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
-        <button class="header-btn" id="dt-btn" title="Änderungen durch Device Tools" aria-label="Änderungen durch Device Tools">
+        <button class="header-btn" id="dt-btn" title="Überschriebene Geräte und Entitäten" aria-label="Überschriebene Geräte und Entitäten">
           <ha-icon icon="mdi:swap-horizontal-bold"></ha-icon>
         </button>
         <button class="header-btn" id="settings-btn" title="Einstellungen" aria-label="Einstellungen">
@@ -907,8 +913,10 @@ class DeviceManagerPanel extends HTMLElement {
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
-    root.getElementById("dt-btn").addEventListener("click", () => this._openDeviceTools());
+    root.getElementById("dt-btn").addEventListener("click", () => this._openOverview());
     this._main.addEventListener("click", (ev) => this._onMainClick(ev));
+    this._main.addEventListener("input", (ev) => this._onMainInput(ev));
+    this._main.addEventListener("change", (ev) => this._onMainInput(ev));
     root.getElementById("brand-link").addEventListener("click", () => this._openMarketplacePage());
     this._dialogHost.addEventListener("input", (ev) => this._onDialogInput(ev));
     this._dialogHost.addEventListener("change", (ev) => this._onDialogInput(ev)); // <select>
@@ -1296,13 +1304,17 @@ class DeviceManagerPanel extends HTMLElement {
   _renderMain() {
     if (!this._main) return;
     const dev = this._selected ? this._device(this._selected) : null;
-    if (this._mainMode === "devicetools" || !dev) {
+    if (this._mainMode || !dev) {
       this._deviceEl = null;
       this._deviceElFor = null;
       this._stopSizeWatch();
       this._main.classList.remove("device-mode");
-      if (this._mainMode === "devicetools") {
-        this._renderDeviceTools();
+      if (this._mainMode === "overview") {
+        this._renderOverview();
+        return;
+      }
+      if (this._mainMode === "settings") {
+        this._renderSettingsPage();
         return;
       }
       this._main.innerHTML = `
@@ -1429,175 +1441,77 @@ class DeviceManagerPanel extends HTMLElement {
     return found;
   }
 
-  // ------------------------------------------------------------ Device-Tools-Übersicht
-  // Knopf in der Kopfzeile: listet alle Änderungen der Integration „Device Tools“
-  // (Geräte-Eigenschaften, zugeordnete/zusammengeführte Entitäten, eigene Geräte,
-  // Entitäts-Änderungen) mit Original-, Soll- und aktuellem Wert. Nur Anzeige –
-  // Grundlage für die spätere Übernahme in den Device Manager.
+  // ------------------------------------------------------------ Rechter Bereich: Übersicht und Einstellungen
+  // Statt einer Geräteseite kann der rechte Bereich zeigen (this._mainMode):
+  //   "overview"  ⇄-Knopf: eigene Sollwerte des Device Managers (Geräte-
+  //               Eigenschaften, umgehängte Entitäten, Zusammenführungen) mit
+  //               Original / Soll / Aktuell und dem Schalter „Überschreiben“
+  //   "settings"  Zahnrad: Einstellungsbaum links – „Einstellungen“ (globale
+  //               Optionen) und „Import › Device Tools“ (Assistent für den
+  //               Umstieg; nur solange Device Tools installiert ist)
 
-  _openDeviceTools() {
-    this._mainMode = "devicetools";
+  _showMain(mode) {
+    this._mainMode = mode;
     this._selected = null;
     this._renderTree();
     this._renderMain();
-    this._loadDeviceTools();
   }
 
-  async _loadDeviceTools() {
-    this._dtLoading = true;
-    if (this._mainMode === "devicetools") this._renderMain();
-    try {
-      this._dt = await this._hass.callWS({ type: "device_manager/device_tools/inventory" });
-      this._dtError = null;
-    } catch (err) {
-      this._dtError = this._errMsg(err);
-    }
-    this._dtLoading = false;
-    if (this._mainMode === "devicetools") this._renderMain();
-  }
-
-  /** Sollwerte aller Einträge in den eigenen Speicher übernehmen (HA bleibt unverändert). */
-  async _importDeviceTools() {
-    if (this._dtImporting) return;
-    this._dtImporting = true;
+  /** Gerät aus Übersicht/Assistent heraus öffnen (nur wenn es das Gerät gibt). */
+  _openDeviceFromMain(id) {
+    if (!this._device(id)) return;
+    this._mainMode = null;
+    this._selected = id;
+    this._anchor = id;
+    this._multi.clear();
+    this._renderTree();
     this._renderMain();
-    const res = await this._call({ type: "device_manager/device_tools/import" });
-    this._dtImporting = false;
-    if (res) {
-      this._dtImportResult = res;
-      this._toast(`Übernommen: ${res.entries} Einträge (${res.devices} Geräte, ${res.entities} Entitäten)`);
+  }
+
+  // ---------------------------------------------- ⇄ Übersicht der eigenen Daten
+
+  _openOverview() {
+    this._showMain("overview");
+    this._loadOverview();
+  }
+
+  async _loadOverview() {
+    try {
+      this._ovData = await this._hass.callWS({ type: "device_manager/overrides/overview" });
+      this._ovError = null;
+    } catch (err) {
+      this._ovError = this._errMsg(err);
     }
-    await this._loadDeviceTools();
+    if (this._mainMode === "overview") this._renderMain();
   }
 
   async _setOverridesActive(active) {
     const res = await this._call({ type: "device_manager/overrides/set_active", active });
     if (res) this._toast(active ? "Überschreiben ist aktiv." : "Überschreiben ist aus, Originale zurückgeschrieben.");
-    await this._loadDeviceTools();
+    if (this._mainMode === "overview") await this._loadOverview();
+    if (this._mainMode === "settings") await this._loadWizard();
+    return !!res;
   }
 
-  /** Klicks im rechten Bereich (nur in der Übersicht relevant). */
-  _onMainClick(ev) {
-    if (this._mainMode !== "devicetools") return;
-    const el = ev.target.closest("[data-dt]");
-    if (!el) return;
-    switch (el.dataset.dt) {
-      case "reload":
-        this._loadDeviceTools();
-        break;
-      case "close":
-        this._mainMode = null;
-        this._renderMain();
-        break;
-      case "import":
-        this._importDeviceTools();
-        break;
-      case "activate":
-        if (
-          confirm(
-            "Überschreiben einschalten?\n\nDer Device Manager setzt dann die gespeicherten Werte in HA " +
-              "(Geräte-Eigenschaften, Entitäten umhängen) und merkt sich die Originalwerte. " +
-              "Werte, die schon dem aktuellen Stand entsprechen, werden vorher aus den eigenen Daten entfernt."
-          )
-        )
-          this._setOverridesActive(true);
-        break;
-      case "deactivate":
-        if (
-          confirm(
-            "Überschreiben ausschalten?\n\nAlle gemerkten Originalwerte werden in HA zurückgeschrieben " +
-              "(Entitäten wandern zurück zu ihren ursprünglichen Geräten). Die Sollwerte bleiben gespeichert."
-          )
-        )
-          this._setOverridesActive(false);
-        break;
-      case "device":
-        // Gerät öffnen (nur wenn es das Gerät gibt)
-        if (this._device(el.dataset.id)) {
-          this._mainMode = null;
-          this._selected = el.dataset.id;
-          this._anchor = el.dataset.id;
-          this._multi.clear();
-          this._renderTree();
-          this._renderMain();
-        }
-        break;
-      default:
-        break;
-    }
+  _confirmActivate() {
+    return confirm(
+      "Überschreiben einschalten?\n\nDer Device Manager setzt dann die gespeicherten Werte in HA " +
+        "(Geräte-Eigenschaften, Entitäten umhängen) und merkt sich die Originalwerte. " +
+        "Werte, die schon dem aktuellen Stand entsprechen, werden vorher aus den eigenen Daten entfernt."
+    );
   }
 
-  _renderDeviceTools() {
+  /**
+   * Hilfen zum Darstellen von Werten. names: { device_id: { name, exists } }.
+   * originalTitle: Tooltip, wenn ein Original (noch) nicht bekannt ist.
+   */
+  _fmt(names, originalTitle) {
     const e = (s) => this._escape(s);
-    const head = `
-      <div class="dt-head">
-        <ha-icon icon="mdi:swap-horizontal-bold"></ha-icon>
-        <h2>Änderungen durch Device Tools</h2>
-        <span class="header-spacer"></span>
-        <button class="head-btn" data-dt="reload" title="Neu laden" aria-label="Neu laden"><ha-icon icon="mdi:refresh"></ha-icon></button>
-        <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
-      </div>
-      <p class="hint">Diese Änderungen nimmt Device Tools derzeit vor. „Übernehmen“ speichert die
-        Sollwerte im Device Manager – in HA ändert sich dabei nichts, Device Tools bleibt zuständig.</p>`;
-
-    if (this._dtError) {
-      this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._dtError)}</p></div>`;
-      return;
-    }
-    const dt = this._dt;
-    if (!dt) {
-      this._main.innerHTML = `<div class="dt">${head}<p class="hint">Lade …</p></div>`;
-      return;
-    }
-    // --- Eigene Mechanik des Device Managers (Ein/Aus)
-    const ov = dt.overrides || { active: false, devices: 0, entities: 0, merges: 0, originals: 0, given_up: [] };
-    const canActivate = !dt.entries.length && (ov.devices || ov.entities);
-    const engine = `
-      <div class="dt-engine${ov.active ? " on" : ""}">
-        <ha-icon icon="${ov.active ? "mdi:shield-check" : "mdi:shield-off-outline"}"></ha-icon>
-        <div class="dt-engine-text">
-          <b>Überschreiben durch den Device Manager: ${ov.active ? "aktiv" : "aus"}</b>
-          <span class="dt-sub">
-            Gespeichert: ${ov.devices} Geräte (davon ${ov.merges} mit Zusammenführung), ${ov.entities} Entitäten
-            · ${ov.originals} Originalwerte gemerkt
-          </span>
-          ${
-            !ov.active && dt.entries.length
-              ? `<span class="dt-sub">Einschalten geht erst, wenn Device Tools keine Einträge mehr hat.</span>`
-              : ""
-          }
-          ${
-            ov.given_up && ov.given_up.length
-              ? `<span class="dt-warn-text">Aufgegeben wegen ständigem Zurücksetzen: ${e(ov.given_up.join(", "))}</span>`
-              : ""
-          }
-        </div>
-        ${
-          ov.active
-            ? `<button class="dt-btn dt-btn-plain" data-dt="deactivate">Ausschalten</button>`
-            : `<button class="dt-btn" data-dt="activate" ${canActivate ? "" : "disabled"}>Einschalten</button>`
-        }
-      </div>`;
-
-    if (!dt.entries.length) {
-      const msg = dt.installed
-        ? "Device Tools ist installiert, hat aber keine Änderungen."
-        : "Device Tools ist nicht installiert – es gibt nichts zu übernehmen.";
-      this._main.innerHTML = `<div class="dt">${head}${engine}<p class="hint">${msg}</p></div>`;
-      return;
-    }
-
-    // --- Hilfen zum Darstellen von Werten
     const devName = (id) => {
       if (!id) return "—";
-      const info = dt.devices[id];
+      const info = names[id];
       if (!info || !info.exists) return `<span class="dt-missing" title="${e(id)}">Gerät fehlt (${e(id.slice(0, 8))}…)</span>`;
       return `<button class="dt-link" data-dt="device" data-id="${e(id)}">${e(info.name)}</button>`;
-    };
-    const entName = (id) => {
-      const info = dt.entities[id];
-      if (!info || !info.exists) return `<span class="dt-missing">${e(id)}</span> <span class="dt-sub">(fehlt)</span>`;
-      return `${e(info.name || id)} <span class="dt-sub">${e(id)}</span>`;
     };
     const CATEGORY = { null: "Standard", config: "Konfiguration", diagnostic: "Diagnose" };
     const ENTRY_TYPE = { null: "Gerät", service: "Dienst" };
@@ -1607,18 +1521,17 @@ class DeviceManagerPanel extends HTMLElement {
       if (attr === "entry_type") return e(ENTRY_TYPE[v ?? null] || v);
       return v === null || v === undefined || v === "" ? "—" : e(v);
     };
-    // Original: bei Device Tools 1.x nicht bekannt (nur in dessen Arbeitsspeicher)
-    const UNKNOWN = `<span class="dt-sub" title="Device Tools 1.x speichert Originalwerte nicht">unbekannt</span>`;
-    const original = (attr, c) => (c.original_known === false ? UNKNOWN : value(attr, c.original));
+    const unknown = `<span class="dt-sub" title="${e(originalTitle)}">unbekannt</span>`;
+    const original = (attr, c) => (c.original_known === false ? unknown : value(attr, c.original));
     const status = (c) =>
       c.applied
         ? `<ha-icon class="dt-ok" icon="mdi:check" title="In HA aktiv"></ha-icon>`
         : `<ha-icon class="dt-warn" icon="mdi:alert-outline" title="In HA steht ein anderer Wert"></ha-icon>`;
-    const changesTable = (changes) =>
+    const changesTable = (changes, desiredTitle) =>
       !changes.length
         ? ""
         : `<table class="dt-table">
-            <thead><tr><th>Eigenschaft</th><th>Original</th><th>Device Tools</th><th>Aktuell in HA</th><th></th></tr></thead>
+            <thead><tr><th>Eigenschaft</th><th>Original</th><th>${e(desiredTitle)}</th><th>Aktuell in HA</th><th></th></tr></thead>
             <tbody>${changes
               .map(
                 (c) => `<tr>
@@ -1631,6 +1544,11 @@ class DeviceManagerPanel extends HTMLElement {
               )
               .join("")}</tbody>
           </table>`;
+    // rows: { entity_id, name?, exists?, original, original_known, current, applied, source_device_id? }
+    const entLabel = (r) =>
+      r.exists === false
+        ? `<span class="dt-missing">${e(r.entity_id || r.registry_id)}</span> <span class="dt-sub">(fehlt)</span>`
+        : `${e(r.name || r.entity_id)} <span class="dt-sub">${e(r.entity_id)}</span>`;
     const entityTable = (rows, withSource) =>
       !rows.length
         ? ""
@@ -1639,49 +1557,543 @@ class DeviceManagerPanel extends HTMLElement {
             <tbody>${rows
               .map(
                 (r) => `<tr>
-                  <td>${entName(r.entity_id)}</td>
+                  <td>${entLabel(r)}</td>
                   ${withSource ? `<td>${devName(r.source_device_id)}</td>` : ""}
-                  <td>${r.original_known === false ? UNKNOWN : devName(r.original)}</td>
+                  <td>${original("device_id", r)}</td>
                   <td>${devName(r.current)}</td>
                   <td>${status(r)}</td>
                 </tr>`
               )
               .join("")}</tbody>
           </table>`;
+    return { e, devName, value, original, status, changesTable, entityTable, entLabel };
+  }
+
+  /** Kasten „Überschreiben durch den Device Manager: aus/aktiv“ mit Schalter. */
+  _engineBoxHtml(st, blockReason) {
+    const e = (s) => this._escape(s);
+    return `
+      <div class="dt-engine${st.active ? " on" : ""}">
+        <ha-icon icon="${st.active ? "mdi:shield-check" : "mdi:shield-off-outline"}"></ha-icon>
+        <div class="dt-engine-text">
+          <b>Überschreiben durch den Device Manager: ${st.active ? "aktiv" : "aus"}</b>
+          <span class="dt-sub">
+            Gespeichert: ${st.devices} Geräte (davon ${st.merges} mit Zusammenführung), ${st.entities} Entitäten
+            · ${st.originals} Originalwerte gemerkt
+          </span>
+          ${!st.active && blockReason ? `<span class="dt-sub">${e(blockReason)}</span>` : ""}
+          ${
+            st.given_up && st.given_up.length
+              ? `<span class="dt-warn-text">Aufgegeben wegen ständigem Zurücksetzen: ${e(st.given_up.join(", "))}</span>`
+              : ""
+          }
+        </div>
+        ${
+          st.active
+            ? `<button class="dt-btn dt-btn-plain" data-dt="deactivate">Ausschalten</button>`
+            : `<button class="dt-btn" data-dt="activate" ${blockReason ? "disabled" : ""}>Einschalten</button>`
+        }
+      </div>`;
+  }
+
+  _renderOverview() {
+    const e = (s) => this._escape(s);
+    const head = `
+      <div class="dt-head">
+        <ha-icon icon="mdi:swap-horizontal-bold"></ha-icon>
+        <h2>Überschriebene Geräte und Entitäten</h2>
+        <span class="header-spacer"></span>
+        <button class="head-btn" data-dt="reload" title="Neu laden" aria-label="Neu laden"><ha-icon icon="mdi:refresh"></ha-icon></button>
+        <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      <p class="hint">Was der Device Manager in Home Assistant überschreibt – je Wert Original,
+        Sollwert und aktueller Stand in HA.</p>`;
+    if (this._ovError) {
+      this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._ovError)}</p></div>`;
+      return;
+    }
+    const ov = this._ovData;
+    if (!ov) {
+      this._main.innerHTML = `<div class="dt">${head}<p class="hint">Lade …</p></div>`;
+      return;
+    }
+    const st = ov.status;
+    const empty = !st.devices && !st.entities;
+    const blockReason = empty
+      ? "Es sind noch keine Daten gespeichert."
+      : ov.device_tools_entries
+        ? "Einschalten geht erst, wenn Device Tools keine Einträge mehr hat (Assistent unter Einstellungen › Import)."
+        : ov.restart_pending
+          ? "Erst Home Assistant neu starten."
+          : "";
+    const engine = this._engineBoxHtml(st, blockReason);
+    if (empty) {
+      this._main.innerHTML = `<div class="dt">${head}${engine}
+        <p class="hint">Noch nichts gespeichert. Daten aus Device Tools übernimmst du unter
+          Einstellungen › Import › Device Tools.</p></div>`;
+      return;
+    }
+
+    const f = this._fmt(ov.names, st.active ? "Noch nicht überschrieben" : "Wird beim Einschalten gemerkt");
+    const deviceCard = (d) => {
+      const badges = [
+        d.replaces ? `<span class="dt-badge dt-badge-ok" title="Ersetzt ein Gerät, das Device Tools angelegt hatte">Ersatzgerät</span>` : "",
+        d.custom ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört noch Device Tools – Ersatzgerät im Assistenten anlegen">Ersatz fehlt</span>` : "",
+      ].join("");
+      const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
+      let body =
+        f.changesTable(d.changes, "Soll") +
+        (d.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${d.entities.length}):</p>` : "") +
+        f.entityTable(d.entities, false);
+      if (d.sources.length) {
+        body +=
+          `<p class="dt-line">Zusammengeführt aus: ${d.sources.map((s) => f.devName(s)).join(", ")}` +
+          (d.merged.length ? ` – ${d.merged.length} Entitäten` : "") +
+          `</p>` +
+          f.entityTable(d.merged, true);
+      }
+      return `
+        <div class="dt-card">
+          <div class="dt-card-head"><span class="dt-target">${target}</span>${badges}</div>
+          ${body || `<p class="dt-line dt-sub">Keine Werte gespeichert.</p>`}
+        </div>`;
+    };
+    const entityCard = (it) => `
+      <div class="dt-card">
+        <div class="dt-card-head"><span class="dt-target">${f.entLabel(it)}</span></div>
+        ${f.changesTable(it.changes, "Soll")}
+      </div>`;
+
+    const rows = [...ov.devices.flatMap((d) => [...d.changes, ...d.entities, ...d.merged]), ...ov.entities.flatMap((x) => x.changes)];
+    const notApplied = st.active ? rows.filter((r) => !r.applied).length : 0;
+    this._main.innerHTML = `
+      <div class="dt">
+        ${head}
+        ${engine}
+        ${notApplied ? `<p class="dt-warn-text">${notApplied} Werte weichen in HA vom Sollwert ab.</p>` : ""}
+        ${
+          ov.devices.length
+            ? `<h3 class="dt-group"><ha-icon icon="mdi:devices"></ha-icon>Geräte <span class="dt-sub">${ov.devices.length}</span></h3>
+               ${ov.devices.map(deviceCard).join("")}`
+            : ""
+        }
+        ${
+          ov.entities.length
+            ? `<h3 class="dt-group"><ha-icon icon="mdi:shape-outline"></ha-icon>Entitäten <span class="dt-sub">${ov.entities.length}</span></h3>
+               ${ov.entities.map(entityCard).join("")}`
+            : ""
+        }
+      </div>`;
+  }
+
+  // ---------------------------------------------- Einstellungen (Zahnrad)
+
+  _openSettings() {
+    if (!this._data) return;
+    this._set = {
+      page: (this._set && this._set.page) || "general",
+      step: "edit",
+      s: { ...this._settings() },
+      changes: [],
+    };
+    this._showMain("settings");
+    this._loadWizard();
+  }
+
+  _renderSettingsPage() {
+    const e = (s) => this._escape(s);
+    const set = this._set;
+    const dtInstalled = !!(this._wiz && this._wiz.installed);
+    if (set.page === "import-dt" && this._wiz && !dtInstalled) set.page = "general";
+    const node = (page, icon, label, sub) => `
+      <button class="set-node${sub ? " sub" : ""}${set.page === page ? " current" : ""}" data-set="page" data-page="${page}">
+        <ha-icon icon="${icon}"></ha-icon><span>${e(label)}</span>
+      </button>`;
+    const tree = `
+      <nav class="set-tree">
+        ${node("general", "mdi:tune-variant", "Einstellungen")}
+        ${
+          dtInstalled
+            ? `<div class="set-group"><ha-icon icon="mdi:database-import-outline"></ha-icon><span>Import</span></div>
+               ${node("import-dt", "mdi:swap-horizontal-bold", "Device Tools", true)}`
+            : ""
+        }
+      </nav>`;
+    let content;
+    if (set.page === "import-dt") {
+      content = this._wizardHtml();
+    } else {
+      const parts = this._settingsDialogParts(set, `<button class="secondary" data-action="dlg-cancel">Zurücksetzen</button>`);
+      content = `
+        <h3 class="set-title">${parts.title}</h3>
+        ${parts.body}
+        <p class="error" id="set-error"></p>
+        <div class="actions">${parts.actions}</div>`;
+    }
+    this._main.innerHTML = `
+      <div class="dt set-wrap">
+        <div class="dt-head">
+          <ha-icon icon="mdi:cog"></ha-icon>
+          <h2>Einstellungen</h2>
+          <span class="header-spacer"></span>
+          <button class="head-btn" data-set="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
+        </div>
+        <div class="set-layout">
+          ${tree}
+          <section class="set-content">${content}</section>
+        </div>
+      </div>`;
+  }
+
+  _setError(text) {
+    const el = this._main.querySelector("#set-error");
+    if (el) el.textContent = text;
+  }
+
+  /** „Speichern“: Vorschau holen; gibt es Änderungen in HA, erst bestätigen lassen. */
+  async _saveSettings() {
+    const set = this._set;
+    try {
+      const res = await this._hass.callWS({ type: "device_manager/settings/preview", settings: set.s });
+      if (res.changes && res.changes.length) {
+        set.step = "confirm";
+        set.changes = res.changes;
+        this._renderMain();
+        return;
+      }
+      await this._applySettings();
+    } catch (err) {
+      this._setError(this._errMsg(err));
+    }
+  }
+
+  async _applySettings() {
+    const set = this._set;
+    try {
+      await this._hass.callWS({ type: "device_manager/settings/save", settings: set.s });
+      this._toast("Einstellungen übernommen");
+      await this._load();
+      set.step = "edit";
+      set.changes = [];
+      set.s = { ...this._settings() };
+      this._renderMain();
+    } catch (err) {
+      this._setError(this._errMsg(err));
+    }
+  }
+
+  /** Eingaben im Einstellungsformular sofort in this._set.s mitschreiben. */
+  _onMainInput(ev) {
+    if (this._mainMode !== "settings" || !this._set || this._set.page !== "general") return;
+    const s = this._set.s;
+    const t = ev.target;
+    const before = JSON.stringify(s);
+    if (t.name === "dm-subarea-mode" && t.checked) s.subarea_mode = t.value;
+    else if (t.id === "dlg-set-person") s.person_labels = t.checked;
+    else if (t.id === "dlg-set-category") s.category_labels = t.checked;
+    // Farbauswahl ein-/ausblenden (input + change feuern beide → nur bei Änderung)
+    if (JSON.stringify(s) !== before) this._renderMain();
+  }
+
+  // ---------------------------------------------- Assistent „Import › Device Tools“
+
+  async _loadWizard() {
+    try {
+      this._wiz = await this._hass.callWS({ type: "device_manager/import/device_tools/status" });
+      this._wizError = null;
+    } catch (err) {
+      this._wizError = this._errMsg(err);
+    }
+    if (this._mainMode === "settings") this._renderMain();
+  }
+
+  async _loadDtInventory() {
+    try {
+      this._dt = await this._hass.callWS({ type: "device_manager/device_tools/inventory" });
+    } catch (err) {
+      this._dt = null;
+      this._toast(this._errMsg(err));
+    }
+    if (this._mainMode === "settings") this._renderMain();
+  }
+
+  /** Schritt des Assistenten ausführen und danach den Stand neu holen. */
+  async _wizRun(msg, done) {
+    if (this._wizBusy) return;
+    this._wizBusy = true;
+    this._renderMain();
+    const res = await this._call(msg);
+    this._wizBusy = false;
+    if (res) {
+      const text = done(res);
+      if (text) this._toast(text);
+    }
+    await this._loadWizard();
+    if (this._wizDetails) await this._loadDtInventory();
+  }
+
+  async _onWizardAction(action) {
+    const w = this._wiz;
+    switch (action) {
+      case "refresh":
+        await this._loadWizard();
+        if (this._wizDetails) await this._loadDtInventory();
+        break;
+      case "details":
+        this._wizDetails = !this._wizDetails;
+        this._renderMain();
+        if (this._wizDetails) await this._loadDtInventory();
+        break;
+      case "import":
+        await this._wizRun({ type: "device_manager/device_tools/import" }, (res) => {
+          this._dtImportResult = res;
+          return `Übernommen: ${res.entries} Einträge (${res.devices} Geräte, ${res.entities} Entitäten)`;
+        });
+        break;
+      case "replace":
+        await this._wizRun({ type: "device_manager/import/device_tools/replace_devices" }, (res) =>
+          `${res.created.length} Ersatzgeräte angelegt`
+        );
+        break;
+      case "remove":
+        if (
+          !confirm(
+            `Alle ${w.entries} Einträge von Device Tools löschen?\n\nDevice Tools nimmt dabei seine Änderungen zurück: ` +
+              "Entitäten wandern zu ihren ursprünglichen Geräten, die von Device Tools angelegten Geräte verschwinden. " +
+              "Danach muss Home Assistant neu gestartet werden."
+          )
+        )
+          return;
+        await this._wizRun({ type: "device_manager/import/device_tools/remove_entries" }, (res) =>
+          `${res.removed} Einträge von Device Tools gelöscht`
+        );
+        break;
+      case "restart":
+        if (!confirm("Home Assistant jetzt neu starten?\n\nDas Panel ist danach kurz nicht erreichbar.")) return;
+        try {
+          // Nach dem Neustart (Verbindung wieder da) den Stand automatisch neu holen
+          const conn = this._hass.connection;
+          const onReady = () => {
+            conn.removeEventListener("ready", onReady);
+            setTimeout(() => this._loadWizard(), 2000);
+          };
+          conn.addEventListener("ready", onReady);
+          await this._hass.callService("homeassistant", "restart");
+          this._toast("Home Assistant startet neu …");
+        } catch (err) {
+          this._toast(this._errMsg(err));
+        }
+        break;
+      case "activate":
+        if (!this._confirmActivate()) return;
+        this._wizBusy = true;
+        this._renderMain();
+        await this._setOverridesActive(true);
+        this._wizBusy = false;
+        this._renderMain();
+        break;
+      case "overview":
+        this._openOverview();
+        break;
+      case "backup":
+        this._navigate("/config/backup");
+        break;
+      case "hacs": {
+        // Startseite des Marketplace (HACS); dort Device Tools entfernen
+        const panels = Object.values((this._hass && this._hass.panels) || {});
+        const hacs = panels.find(
+          (p) =>
+            p.url_path === "hacs" ||
+            (p.config && p.config._panel_custom && p.config._panel_custom.name === "hacs-frontend")
+        );
+        this._navigate(`/${hacs ? hacs.url_path : "hacs"}`);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  /** Inhalt des Assistenten: Schritte mit Stand aus dem Backend (nichts wird „gemerkt“). */
+  _wizardHtml() {
+    const e = (s) => this._escape(s);
+    const w = this._wiz;
+    const intro = `
+      <h3 class="set-title">Import aus Device Tools</h3>
+      <p class="hint">Der Assistent führt dich Schritt für Schritt vom Add-on „Device Tools“ zur eigenen
+        Verwaltung im Device Manager. Erledigte Schritte erkennt er selbst.</p>`;
+    if (this._wizError) return `${intro}<p class="error">Fehler: ${e(this._wizError)}</p>`;
+    if (!w) return `${intro}<p class="hint">Lade …</p>`;
+    const busy = this._wizBusy ? "disabled" : "";
+    const btn = (action, label, icon, enabled = true, plain = false) =>
+      `<button class="dt-btn${plain ? " dt-btn-plain" : ""}" data-wiz="${action}" ${enabled ? busy : "disabled"}>
+         ${icon ? `<ha-icon icon="${icon}"></ha-icon>` : ""}${e(label)}</button>`;
+    const KIND = { automation: "Automation", script: "Skript", scene: "Szene" };
+    const refs = w.references.length
+      ? `<p class="dt-line">Diese Automationen, Skripte und Szenen verwenden ein Gerät, das Device Tools angelegt
+           hat. Die Ersatzgeräte haben eine neue ID – bitte nach dem Umstieg dort das Gerät neu auswählen:</p>
+         <ul class="wiz-refs">${w.references
+           .map(
+             (r) => `<li><span class="dt-badge">${e(KIND[r.kind] || r.kind)}</span>
+               ${r.path ? `<button class="dt-link" data-wiz-path="${e(r.path)}">${e(r.name)}</button>` : e(r.name)}
+               <span class="dt-sub">${e(r.entity_id)}</span></li>`
+           )
+           .join("")}</ul>`
+      : `<p class="dt-line dt-sub">Keine Automationen, Skripte oder Szenen verwenden diese Geräte direkt.</p>`;
+
+    const imported = w.imported;
+    const replacedDone = imported && !w.custom_pending.length;
+    const removedDone = imported && w.entries === 0;
+    const restartDone = removedDone && !w.restart_pending;
+    const activeDone = w.active;
+    const checkDone = activeDone && !(w.overrides.given_up || []).length;
+
+    const steps = [
+      {
+        title: "Backup erstellen",
+        done: imported,
+        body: `<p class="dt-line">Bevor etwas geändert wird: ein Backup von Home Assistant erstellen.</p>
+               ${btn("backup", "Zu den Backups", "mdi:backup-restore", true, true)}`,
+      },
+      {
+        title: "Daten von Device Tools übernehmen",
+        done: imported,
+        doneText: `${w.imported_entries} Einträge übernommen (${w.devices} Geräte, ${w.entities} Entitäten).`,
+        body: `<p class="dt-line">Die Sollwerte aller ${w.entries} Einträge werden im Device Manager gespeichert.
+                 In Home Assistant ändert sich dabei nichts.</p>
+               ${btn("import", imported ? "Erneut übernehmen" : "Daten übernehmen", "mdi:database-import-outline", w.entries > 0 && !w.dt_removed_at)}
+               ${
+                 this._dtImportResult && this._dtImportResult.skipped.length
+                   ? `<div class="dt-skipped"><b>Nicht übernommen:</b><ul>${this._dtImportResult.skipped
+                       .map((s) => `<li>${e(s)}</li>`)
+                       .join("")}</ul></div>`
+                   : ""
+               }`,
+      },
+      {
+        title: "Ersatzgeräte anlegen",
+        done: replacedDone,
+        doneText: w.replaced.length
+          ? `${w.replaced.length} Ersatzgeräte angelegt.`
+          : "Keine von Device Tools angelegten Geräte – nichts zu tun.",
+        body: `<p class="dt-line">Diese Geräte hat Device Tools selbst angelegt; sie verschwinden mit ihm. Der Device
+                 Manager legt dafür eigene Geräte an (gleicher Name, Hersteller, Modell, Bereich, Labels,
+                 Kategorie, Person):</p>
+               <ul class="wiz-refs">${w.custom_pending.map((d) => `<li>${e(d.name)}</li>`).join("")}</ul>
+               ${btn("replace", `Ersatzgeräte anlegen (${w.custom_pending.length})`, "mdi:plus-box-multiple-outline", imported)}`,
+        extra: refs,
+      },
+      {
+        title: "Einträge von Device Tools löschen",
+        done: removedDone,
+        doneText: "Device Tools hat keine Einträge mehr.",
+        body: `<p class="dt-line">Device Tools nimmt dabei seine Änderungen zurück (Entitäten wandern zu ihren
+                 ursprünglichen Geräten, seine eigenen Geräte verschwinden).</p>
+               ${btn("remove", `Einträge löschen (${w.entries})`, "mdi:delete-outline", replacedDone)}`,
+      },
+      {
+        title: "Home Assistant neu starten",
+        done: restartDone,
+        doneText: "Neu gestartet.",
+        body: `<p class="dt-line">Erst nach dem Neustart setzen alle Integrationen ihre echten Werte. Daran erkennt
+                 der Device Manager, was er wirklich überschreiben muss.</p>
+               ${btn("restart", "Jetzt neu starten", "mdi:restart", removedDone)}`,
+      },
+      {
+        title: "Überschreiben einschalten",
+        done: activeDone,
+        doneText: "Der Device Manager überschreibt jetzt selbst.",
+        body: `<p class="dt-line">Der Device Manager entfernt Sollwerte, die nichts ändern, merkt sich die
+                 Originale und setzt die übrigen Werte.</p>
+               ${btn("activate", "Überschreiben einschalten", "mdi:shield-check", restartDone)}`,
+      },
+      {
+        title: "Ergebnis prüfen",
+        done: checkDone,
+        doneText: "Alles aktiv.",
+        body: `<p class="dt-line">In der Übersicht sollten alle Werte grün sein.</p>
+               ${
+                 (w.overrides.given_up || []).length
+                   ? `<p class="dt-warn-text">Aufgegeben wegen ständigem Zurücksetzen: ${e(w.overrides.given_up.join(", "))}</p>`
+                   : ""
+               }
+               ${btn("overview", "Übersicht öffnen", "mdi:swap-horizontal-bold", activeDone, true)}`,
+      },
+      {
+        title: "Device Tools deinstallieren",
+        done: false,
+        body: `<p class="dt-line">Device Tools im Marketplace (HACS) entfernen und Home Assistant neu starten.
+                 Danach verschwindet dieser Import aus den Einstellungen.</p>
+               ${btn("hacs", "Marketplace öffnen", "mdi:open-in-new", checkDone, true)}`,
+        extra: w.references.length ? refs : "",
+      },
+    ];
+    const current = steps.findIndex((s, i) => i > 0 && !s.done);
+    const finished = checkDone;
+    const html = steps
+      .map((s, i) => {
+        // Backup (Schritt 1) ist nur ein Hinweis: offen angezeigt, blockiert aber nicht
+        const state = s.done ? "done" : i === current || i === 0 ? "current" : "todo";
+        const body = state === "current" ? s.body + (s.extra || "") : state === "done" ? (s.doneText ? `<p class="dt-line dt-sub">${e(s.doneText)}</p>` : "") + (i === 2 && w.references.length ? refs : "") : "";
+        return `
+          <li class="wiz-step ${state}">
+            <span class="wiz-num">${s.done ? '<ha-icon icon="mdi:check"></ha-icon>' : i + 1}</span>
+            <div class="wiz-body"><b>${e(s.title)}</b>${body}</div>
+          </li>`;
+      })
+      .join("");
+    const details = this._wizDetails
+      ? this._dt
+        ? this._dtDetailsHtml(this._dt)
+        : `<p class="hint">Lade …</p>`
+      : "";
+    return `
+      ${intro}
+      ${finished ? `<div class="wiz-finished"><ha-icon icon="mdi:check-decagram"></ha-icon><span><b>Abgeschlossen.</b> Der Device Manager hat Device Tools abgelöst – es fehlt nur noch das Deinstallieren.</span></div>` : ""}
+      <ol class="wiz">${html}</ol>
+      <div class="wiz-tools">
+        ${btn("refresh", "Stand prüfen", "mdi:refresh", true, true)}
+        <button class="dt-btn dt-btn-plain" data-wiz="details">
+          <ha-icon icon="${this._wizDetails ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
+          ${this._wizDetails ? "Daten von Device Tools ausblenden" : "Daten von Device Tools anzeigen"}
+        </button>
+      </div>
+      ${details}`;
+  }
+
+  /** Karten mit allen Einträgen von Device Tools (Details im Assistenten). */
+  _dtDetailsHtml(dt) {
+    const e = (s) => this._escape(s);
+    if (!dt.entries.length) return `<p class="hint">Device Tools hat keine Einträge.</p>`;
+    // Gerätenamen aus der Bestandsaufnahme; Entitäten-Infos für die Zeilen ergänzen
+    const f = this._fmt(dt.devices, "Device Tools 1.x speichert Originalwerte nicht");
+    const entRow = (r) => ({ ...r, ...(dt.entities[r.entity_id] || {}), entity_id: r.entity_id });
     const badges = (it) =>
       [
         it.imported ? `<span class="dt-badge dt-badge-ok" title="Übernommen am ${e(new Date(it.imported).toLocaleString())}">übernommen</span>` : "",
         it.custom_device
-          ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört Device Tools und muss beim Umstieg neu angelegt werden (neue Geräte-ID)">selbst angelegt</span>`
+          ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört Device Tools und wird beim Umstieg ersetzt (neue Geräte-ID)">selbst angelegt</span>`
           : "",
         it.disabled ? `<span class="dt-badge">deaktiviert</span>` : "",
         !it.disabled && it.state !== "loaded" ? `<span class="dt-badge">${e(it.state)}</span>` : "",
       ].join("");
-
-    // --- Karten je Änderung
     const card = (it) => {
       let target;
       let body = "";
       if (it.type === "entity") {
-        target = entName(it.target_id);
-        body = changesTable(it.changes);
-      } else if (it.type === "merge") {
-        target = devName(it.target_id);
-        body =
-          `<p class="dt-line">Zusammengeführt aus: ${
-            it.sources
-              .map((s) => `${devName(s.device_id)}${s.entity_ids ? ` <span class="dt-sub">(${s.entity_ids.length})</span>` : ""}`)
-              .join(", ") || "—"
-          }</p>` + entityTable(it.entities, true);
+        target = f.entLabel(entRow({ entity_id: it.target_id }));
+        body = f.changesTable(it.changes, "Device Tools");
       } else {
-        target = it.target_id ? devName(it.target_id) : `<span class="dt-missing">${e(it.target_name || "Gerät fehlt")}</span>`;
+        target = it.target_id ? f.devName(it.target_id) : `<span class="dt-missing">${e(it.target_name || "Gerät fehlt")}</span>`;
         body =
-          changesTable(it.changes) +
+          f.changesTable(it.changes, "Device Tools") +
           (it.sources.length
-            ? `<p class="dt-line">Zusammengeführt aus: ${it.sources.map((s) => devName(s.device_id)).join(", ")}</p>`
+            ? `<p class="dt-line">Zusammengeführt aus: ${it.sources
+                .map((s) => `${f.devName(s.device_id)}${s.entity_ids ? ` <span class="dt-sub">(${s.entity_ids.length})</span>` : ""}`)
+                .join(", ")}</p>`
             : "") +
-          (it.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${it.entities.length}):</p>` : "") +
-          entityTable(it.entities, false);
+          (it.entities.length ? `<p class="dt-line">Entitäten (${it.entities.length}):</p>` : "") +
+          f.entityTable(it.entities.map(entRow), it.type === "merge");
         if (!body) body = `<p class="dt-line dt-sub">Keine Änderungen gespeichert.</p>`;
       }
       return `
@@ -1694,81 +2106,103 @@ class DeviceManagerPanel extends HTMLElement {
           ${body}
         </div>`;
     };
-
-    const groups = [
-      { title: "Selbst angelegte Geräte", icon: "mdi:plus-box-outline", items: dt.entries.filter((i) => i.type === "device" && i.custom_device) },
-      { title: "Geräte (Eigenschaften und Entitäten)", icon: "mdi:devices", items: dt.entries.filter((i) => i.type === "device" && !i.custom_device) },
-      { title: "Zusammengeführte Geräte", icon: "mdi:merge", items: dt.entries.filter((i) => i.type === "merge") },
-      { title: "Entitäten", icon: "mdi:shape-outline", items: dt.entries.filter((i) => i.type === "entity") },
-    ];
-    const unknown = dt.entries.filter((i) => !["device", "merge", "entity"].includes(i.type));
-    if (unknown.length) groups.push({ title: "Unbekannter Typ", icon: "mdi:help-circle-outline", items: unknown });
-
-    // --- Zusammenfassung: betroffene Geräte und Entitäten
-    const devIds = new Set();
-    const entIds = new Set();
-    for (const it of dt.entries) {
-      if (it.type === "entity") entIds.add(it.target_id);
-      else if (it.target_id) devIds.add(it.target_id);
-      for (const s of it.sources) devIds.add(s.device_id);
-      for (const r of it.entities) entIds.add(r.entity_id);
-      for (const c of it.changes) if (c.attr === "via_device_id" && c.desired) devIds.add(c.desired);
-    }
-    const importedCount = dt.entries.filter((it) => it.imported).length;
-    const customCount = dt.entries.filter((it) => it.custom_device).length;
-    const notApplied =
-      dt.entries.reduce((n, it) => n + it.changes.filter((c) => !c.applied).length + it.entities.filter((r) => !r.applied).length, 0);
-    const summary = `
-      <div class="dt-summary">
-        <span><b>${dt.entries.length}</b> Änderungen</span>
-        <span><b>${devIds.size}</b> Geräte betroffen</span>
-        <span><b>${entIds.size}</b> Entitäten betroffen</span>
-        ${notApplied ? `<span class="dt-warn-text"><b>${notApplied}</b> Werte weichen in HA ab</span>` : ""}
-        ${dt.loaded ? "" : `<span class="dt-warn-text">Device Tools ist nicht geladen</span>`}
-      </div>
-      ${engine}
-      <div class="dt-import">
-        <button class="dt-btn" data-dt="import" ${this._dtImporting || ov.active ? "disabled" : ""}>
-          <ha-icon icon="mdi:database-import-outline"></ha-icon>
-          ${importedCount ? "Erneut übernehmen" : "In Device Manager übernehmen"}
-        </button>
-        <span class="dt-sub">
-          ${
-            importedCount
-              ? `${importedCount} von ${dt.entries.length} übernommen` +
-                (importedCount < dt.entries.length ? " – erneutes Übernehmen ersetzt den bisherigen Stand" : "")
-              : "Noch nichts übernommen"
-          }
-          · ${customCount} selbst angelegte Geräte
-        </span>
-      </div>
-      ${
-        this._dtImportResult && this._dtImportResult.skipped.length
-          ? `<div class="dt-skipped"><b>Nicht übernommen:</b><ul>${this._dtImportResult.skipped
-              .map((s) => `<li>${e(s)}</li>`)
-              .join("")}</ul></div>`
-          : ""
-      }
+    return `
       ${
         dt.entries.some((it) => it.legacy)
           ? `<p class="hint">Device Tools 1.x: Originalwerte hält es nur im Arbeitsspeicher, sie sind hier unbekannt.
              Bei den Geräte-Eigenschaften sind alle sechs gespeichert – auch die, die nie geändert wurden.</p>`
           : ""
-      }`;
+      }
+      ${dt.entries.map(card).join("")}`;
+  }
 
-    this._main.innerHTML = `
-      <div class="dt">
-        ${head}
-        ${summary}
-        ${groups
-          .filter((g) => g.items.length)
-          .map(
-            (g) => `
-            <h3 class="dt-group"><ha-icon icon="${g.icon}"></ha-icon>${e(g.title)} <span class="dt-sub">${g.items.length}</span></h3>
-            ${g.items.map(card).join("")}`
+  // ---------------------------------------------- Klicks und Eingaben im rechten Bereich
+
+  _onMainClick(ev) {
+    if (!this._mainMode) return;
+    // Gerät öffnen (Übersicht und Assistent)
+    const devLink = ev.target.closest('[data-dt="device"]');
+    if (devLink) {
+      this._openDeviceFromMain(devLink.dataset.id);
+      return;
+    }
+    if (this._mainMode === "overview") {
+      const el = ev.target.closest("[data-dt]");
+      if (!el) return;
+      switch (el.dataset.dt) {
+        case "reload":
+          this._loadOverview();
+          break;
+        case "close":
+          this._showMain(null);
+          break;
+        case "activate":
+          if (this._confirmActivate()) this._setOverridesActive(true);
+          break;
+        case "deactivate":
+          if (
+            confirm(
+              "Überschreiben ausschalten?\n\nAlle gemerkten Originalwerte werden in HA zurückgeschrieben " +
+                "(Entitäten wandern zurück zu ihren ursprünglichen Geräten). Die Sollwerte bleiben gespeichert."
+            )
           )
-          .join("")}
-      </div>`;
+            this._setOverridesActive(false);
+          break;
+        default:
+          break;
+      }
+      return;
+    }
+    // Einstellungen
+    const setEl = ev.target.closest("[data-set]");
+    if (setEl) {
+      if (setEl.dataset.set === "close") this._showMain(null);
+      else if (setEl.dataset.set === "page") {
+        this._set.page = setEl.dataset.page;
+        this._renderMain();
+        if (this._set.page === "import-dt") this._loadWizard();
+      }
+      return;
+    }
+    const pathEl = ev.target.closest("[data-wiz-path]");
+    if (pathEl) {
+      this._navigate(pathEl.dataset.wizPath);
+      return;
+    }
+    const wizEl = ev.target.closest("[data-wiz]");
+    if (wizEl) {
+      if (!wizEl.disabled) this._onWizardAction(wizEl.dataset.wiz);
+      return;
+    }
+    const a = ev.target.closest("[data-action]");
+    if (!a || !this._set) return;
+    switch (a.dataset.action) {
+      case "dlg-color": {
+        const group = a.closest(".swatches");
+        const target = (group && group.dataset.target) || "color";
+        this._set.s[target] = a.dataset.color || null;
+        if (group) group.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
+        break;
+      }
+      case "dlg-settings-save":
+        this._saveSettings();
+        break;
+      case "dlg-settings-apply":
+        this._applySettings();
+        break;
+      case "dlg-settings-back":
+        this._set.step = "edit";
+        this._renderMain();
+        break;
+      case "dlg-cancel":
+        // „Zurücksetzen“: gespeicherte Einstellungen wieder anzeigen
+        this._set.step = "edit";
+        this._set.s = { ...this._settings() };
+        this._renderMain();
+        break;
+      default:
+        break;
+    }
   }
 
   /** Geräteseite schließen (Zurück-Pfeil): Auswahl aufheben. */
@@ -2279,8 +2713,6 @@ class DeviceManagerPanel extends HTMLElement {
           <ha-icon icon="mdi:plus"></ha-icon> Neues Label anlegen
         </button>`;
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
-    } else if (d.type === "settings") {
-      ({ title, body, actions } = this._settingsDialogParts(d, cancel));
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -2532,13 +2964,9 @@ class DeviceManagerPanel extends HTMLElement {
 
   // ------------------------------------------------------------ Einstellungen (Zahnrad)
 
-  _openSettings() {
-    if (!this._data) return;
-    this._openDialog({ type: "settings", step: "edit", s: { ...this._settings() }, changes: [] });
-  }
-
   /**
-   * Einstellungsdialog. Schritt „edit“: Optionen. Schritt „confirm“: Vorschau,
+   * Einstellungsformular (Seite „Einstellungen“ im rechten Bereich, siehe
+   * _renderSettingsPage). Schritt „edit“: Optionen. Schritt „confirm“: Vorschau,
    * was sich in HA ändern würde (Unterbereiche umwandeln, Labels anlegen/
    * entfernen) – erst „Übernehmen“ ändert etwas.
    */
@@ -2601,35 +3029,6 @@ class DeviceManagerPanel extends HTMLElement {
         </div>`,
       actions: `${cancel}<button data-action="dlg-settings-save">Speichern</button>`,
     };
-  }
-
-  /** „Speichern“: Vorschau holen; gibt es Änderungen in HA, erst bestätigen lassen. */
-  async _saveSettings() {
-    const d = this._dialog;
-    try {
-      const res = await this._hass.callWS({ type: "device_manager/settings/preview", settings: d.s });
-      if (res.changes && res.changes.length) {
-        d.step = "confirm";
-        d.changes = res.changes;
-        this._renderDialog();
-        return;
-      }
-      await this._applySettings();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
-  }
-
-  async _applySettings() {
-    const d = this._dialog;
-    try {
-      await this._hass.callWS({ type: "device_manager/settings/save", settings: d.s });
-      this._closeDialog();
-      this._toast("Einstellungen übernommen");
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
   }
 
   /** Vorschau im Unterbereich-Dialog: So erscheint er in HA (je nach Einstellung). */
@@ -3243,23 +3642,12 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-color": {
         const group = a.closest(".swatches");
         const target = (group && group.dataset.target) || "color";
-        if (this._dialog.type === "settings") this._dialog.s[target] = a.dataset.color || null;
-        else this._dialog[target] = a.dataset.color;
+        this._dialog[target] = a.dataset.color;
         if (group) group.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
         return;
       }
       case "dlg-label-save":
         this._saveLabel();
-        return;
-      case "dlg-settings-save":
-        this._saveSettings();
-        return;
-      case "dlg-settings-apply":
-        this._applySettings();
-        return;
-      case "dlg-settings-back":
-        this._dialog.step = "edit";
-        this._renderDialog();
         return;
       case "dlg-person-save":
         this._savePerson();
@@ -3277,16 +3665,6 @@ class DeviceManagerPanel extends HTMLElement {
   _onDialogInput(ev) {
     const d = this._dialog;
     if (!d) return;
-    if (d.type === "settings") {
-      const t = ev.target;
-      const before = JSON.stringify(d.s);
-      if (t.name === "dm-subarea-mode" && t.checked) d.s.subarea_mode = t.value;
-      else if (t.id === "dlg-set-person") d.s.person_labels = t.checked;
-      else if (t.id === "dlg-set-category") d.s.category_labels = t.checked;
-      // Farbauswahl ein-/ausblenden (input + change feuern beide → nur bei Änderung)
-      if (JSON.stringify(d.s) !== before) this._renderDialog();
-      return;
-    }
     if (d.type === "add-devices") {
       const t = ev.target;
       if (t.id === "dlg-search") {
@@ -3636,6 +4014,72 @@ const STYLES = `
   .dt-engine.on { border-color: var(--success-color, #43a047); }
   .dt-engine.on > ha-icon { color: var(--success-color, #43a047); }
   .dt-engine-text { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+
+  /* Einstellungen im rechten Bereich: Baum links, Inhalt rechts */
+  .set-wrap { max-width: 1200px; }
+  .set-layout { display: flex; gap: 20px; align-items: flex-start; margin-top: 12px; }
+  .set-tree {
+    flex: none; width: 210px; display: flex; flex-direction: column; gap: 2px;
+    position: sticky; top: 0;
+  }
+  .set-node, .set-group {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    border-radius: 8px; font-size: 14px; --mdc-icon-size: 20px;
+  }
+  .set-node {
+    border: none; background: none; cursor: pointer; text-align: left;
+    color: var(--primary-text-color);
+  }
+  .set-node:hover { background: var(--secondary-background-color); }
+  .set-node.current {
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.14);
+    color: var(--primary-color); font-weight: 500;
+  }
+  .set-node.sub { padding-left: 30px; }
+  .set-node ha-icon, .set-group ha-icon { color: var(--secondary-text-color); }
+  .set-node.current ha-icon { color: var(--primary-color); }
+  .set-group { color: var(--secondary-text-color); margin-top: 8px; }
+  .set-content {
+    flex: 1; min-width: 0;
+    background: var(--card-background-color);
+    border: 1px solid var(--divider-color);
+    border-radius: var(--ha-card-border-radius, 12px);
+    padding: 16px 20px;
+  }
+  .set-title { margin: 0 0 12px 0; font-size: 18px; font-weight: 500; }
+  .set-content .hint.small { font-size: 12px; margin: -6px 0 12px 0; }
+  .set-content .radio-row .hint.small { margin: 0; }
+  .set-content .error { padding: 0; min-height: 1em; margin: 8px 0 0 0; }
+  .set-content .actions { justify-content: flex-start; }
+  @media (max-width: 900px) {
+    .set-layout { flex-direction: column; }
+    .set-tree { position: static; width: auto; flex-direction: row; flex-wrap: wrap; }
+    .set-node.sub { padding-left: 12px; }
+  }
+
+  /* Import-Assistent */
+  ol.wiz { list-style: none; margin: 8px 0; padding: 0; }
+  .wiz-step { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--divider-color); }
+  .wiz-step:last-child { border-bottom: none; }
+  .wiz-num {
+    flex: none; width: 26px; height: 26px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 500; --mdc-icon-size: 16px;
+    background: var(--secondary-background-color); color: var(--secondary-text-color);
+  }
+  .wiz-step.done .wiz-num { background: var(--success-color, #43a047); color: #fff; }
+  .wiz-step.current .wiz-num { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .wiz-step.todo .wiz-body > b { color: var(--secondary-text-color); font-weight: 400; }
+  .wiz-body { flex: 1; min-width: 0; padding-top: 3px; }
+  .wiz-body .dt-btn { margin-top: 6px; }
+  ul.wiz-refs { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; }
+  ul.wiz-refs li { margin: 3px 0; }
+  .wiz-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .wiz-finished {
+    display: flex; align-items: center; gap: 10px; margin: 8px 0; padding: 10px 14px;
+    border-radius: 10px; background: rgba(67, 160, 71, 0.14); --mdc-icon-size: 24px;
+  }
+  .wiz-finished ha-icon { color: var(--success-color, #43a047); }
   .dt-btn[disabled] { opacity: 0.5; cursor: default; }
   .dt-skipped {
     margin: 8px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px;

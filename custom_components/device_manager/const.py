@@ -26,6 +26,9 @@ STORAGE_VERSION = 1
 # lädt neu, damit mehrere geöffnete Browserfenster synchron bleiben.
 EVENT_UPDATED = "device_manager_updated"
 
+# hass.data-Schlüssel: Zeitpunkt, zu dem HA (und damit diese Integration) gestartet ist
+BOOT_KEY = f"{DOMAIN}_boot"
+
 # Feste Kategorie für Geräte ohne Zuordnung. Wird nicht gespeichert, sondern
 # ergibt sich aus "kein Eintrag in assignments".
 UNASSIGNED_ID = "unassigned"

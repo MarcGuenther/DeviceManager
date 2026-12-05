@@ -25,6 +25,12 @@ from homeassistant.helpers import device_registry as dr
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import async_device_tools_inventory, build_import
 from .ha_sync import HaSync, get_persons
+from .migration import (
+    async_create_replacements,
+    async_remove_device_tools_entries,
+    async_wizard_status,
+    restart_pending,
+)
 from .store import UNCHANGED, DeviceManagerStore, StoreError
 
 # Name: Text, 1–50 Zeichen. Icon: leer (= Standard) oder "prefix:name", z. B. mdi:lightbulb
@@ -67,6 +73,10 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_device_tools_inventory,
         ws_device_tools_import,
         ws_overrides_set_active,
+        ws_overrides_overview,
+        ws_import_dt_status,
+        ws_import_dt_replace,
+        ws_import_dt_remove,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -902,6 +912,14 @@ async def ws_overrides_set_active(
     if _get_store(hass, connection, msg) is None:
         return
     engine = hass.data[DOMAIN]["engine"]
+    if msg["active"] and restart_pending(hass, hass.data[DOMAIN]["store"]):
+        connection.send_error(
+            msg["id"],
+            "restart_pending",
+            "Erst Home Assistant neu starten – Device Tools wurde gerade entfernt, "
+            "die echten Originalwerte stehen erst nach dem Neustart fest.",
+        )
+        return
     try:
         await engine.async_set_active(
             msg["active"], len(hass.config_entries.async_entries("device_tools"))
@@ -910,6 +928,80 @@ async def ws_overrides_set_active(
         connection.send_error(msg["id"], err.code, str(err))
         return
     connection.send_result(msg["id"], engine.status())
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/overrides/overview"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_overrides_overview(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Eigene Sollwerte mit Original und aktuellem Wert (⇄-Übersicht)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    result = hass.data[DOMAIN]["engine"].overview()
+    result["device_tools_entries"] = len(hass.config_entries.async_entries("device_tools"))
+    result["restart_pending"] = restart_pending(hass, hass.data[DOMAIN]["store"])
+    connection.send_result(msg["id"], result)
+
+
+# ---------------------------------------------------------------------- Import-Assistent Device Tools
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/status"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import_dt_status(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Stand des Umstiegs (der Assistent leitet daraus die Schritte ab)."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    connection.send_result(
+        msg["id"], await async_wizard_status(hass, store, hass.data[DOMAIN]["engine"])
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/replace_devices"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import_dt_replace(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Ersatzgeräte für die von Device Tools angelegten Geräte anlegen."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    try:
+        created = await async_create_replacements(hass, store, _get_sync(hass))
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"created": created})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/remove_entries"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import_dt_remove(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Alle Einträge von Device Tools löschen (Device Tools nimmt seine Änderungen zurück)."""
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    try:
+        removed = await async_remove_device_tools_entries(hass, store)
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"removed": removed})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/import"})

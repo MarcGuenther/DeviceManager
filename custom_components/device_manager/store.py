@@ -112,8 +112,12 @@ def empty_overrides() -> dict[str, Any]:
         }
       },
       "originals": {"devices": {}, "entities": {}},   # Originalwerte (ab Umstieg)
-      "imported": {"<entry_id>": {"title": "...", "at": "<ISO-Zeit>"}}
+      "imported": {"<entry_id>": {"title": "...", "at": "<ISO-Zeit>"}},
+      # Umstieg von Device Tools (Assistent):
+      "replaced": {"<alte Geräte-ID>": "<Ersatzgerät>"},  # selbst angelegte Geräte
+      "dt_removed_at": "<ISO-Zeit>" | null   # Einträge von Device Tools entfernt
     }
+    Ein Ersatzgerät trägt in devices zusätzlich "replaces": "<alte Geräte-ID>".
     """
     return {
         "active": False,
@@ -121,6 +125,8 @@ def empty_overrides() -> dict[str, Any]:
         "entities": {},
         "originals": {"devices": {}, "entities": {}},
         "imported": {},
+        "replaced": {},
+        "dt_removed_at": None,
     }
 
 
@@ -138,6 +144,10 @@ def _clean_overrides(raw: Any) -> dict[str, Any]:
         for key in ("devices", "entities"):
             if isinstance(originals.get(key), dict):
                 result["originals"][key] = originals[key]
+    if isinstance(raw.get("replaced"), dict):
+        result["replaced"] = {str(k): str(v) for k, v in raw["replaced"].items() if v}
+    if raw.get("dt_removed_at"):
+        result["dt_removed_at"] = str(raw["dt_removed_at"])
     return result
 
 

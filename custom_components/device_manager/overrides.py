@@ -380,6 +380,142 @@ class OverrideEngine:
             if not any(k in item for k in ENTITY_ATTRIBUTES):
                 del self._ov["entities"][registry_id]
 
+    # ------------------------------------------------------------------ Übersicht
+
+    def overview(self) -> dict[str, Any]:
+        """Alle eigenen Sollwerte mit Original und aktuellem Wert (für die ⇄-Übersicht).
+
+        Je Gerät: Eigenschaften, eigene zugeordnete Entitäten, Zusammenführungen
+        samt der Entitäten, die dadurch hierher gehören. Dazu Entitäten mit
+        eigenem Eintrag, deren Ziel kein gespeichertes Gerät ist (z. B. nur
+        Entitätskategorie geändert).
+        """
+        dev_reg = dr.async_get(self._hass)
+        ent_reg = er.async_get(self._hass)
+        ov = self._ov
+        orig_dev = ov["originals"]["devices"]
+        orig_ent = ov["originals"]["entities"]
+        names: dict[str, dict[str, Any]] = {}
+
+        def note(device_id: Any) -> None:
+            if isinstance(device_id, str) and device_id not in names:
+                d = dev_reg.async_get(device_id)
+                names[device_id] = (
+                    {"name": d.name_by_user or d.name or "(ohne Namen)", "exists": True}
+                    if d
+                    else {"name": None, "exists": False}
+                )
+
+        def entity_row(entry: er.RegistryEntry | None, registry_id: str, key: str, desired: Any) -> dict[str, Any]:
+            stored = orig_ent.get(registry_id, {})
+            current = _plain(getattr(entry, key)) if entry else None
+            row = {
+                "registry_id": registry_id,
+                "entity_id": entry.entity_id if entry else (ov["entities"].get(registry_id) or {}).get("entity_id"),
+                "name": (entry.name or entry.original_name) if entry else None,
+                "exists": entry is not None,
+                "attr": key,
+                "desired": desired,
+                "current": current,
+                "original": stored.get(key),
+                "original_known": key in stored,
+                "applied": current == desired,
+            }
+            if key == "device_id":
+                for value in (desired, current, stored.get(key)):
+                    note(value)
+            return row
+
+        devices: list[dict[str, Any]] = []
+        shown_entities: set[str] = set()
+        for device_id, rec in ov["devices"].items():
+            note(device_id)
+            device = dev_reg.async_get(device_id)
+            stored = orig_dev.get(device_id, {})
+            changes = []
+            for key, desired in (rec.get("attrs") or {}).items():
+                current = _plain(getattr(device, key, None)) if device else None
+                if key == "via_device_id":
+                    for value in (desired, current, stored.get(key)):
+                        note(value)
+                changes.append(
+                    {
+                        "attr": key,
+                        "desired": desired,
+                        "current": current,
+                        "original": stored.get(key),
+                        "original_known": key in stored,
+                        "applied": current == desired,
+                    }
+                )
+            # Entitäten mit eigenem Eintrag, die auf dieses Gerät sollen
+            entities = []
+            for registry_id, item in ov["entities"].items():
+                if item.get("device_id") == device_id:
+                    entities.append(entity_row(ent_reg.async_get(registry_id), registry_id, "device_id", device_id))
+                    shown_entities.add(registry_id)
+            # Zusammenführen: Entitäten, deren ursprüngliches Gerät eine Quelle ist
+            merged = []
+            sources = rec.get("merge_from") or []
+            for source in sources:
+                note(source)
+            if sources:
+                candidates = {
+                    rid for rid, o in orig_ent.items() if o.get("device_id") in sources
+                }
+                for source in sources:
+                    candidates.update(
+                        e.id for e in er.async_entries_for_device(ent_reg, source, include_disabled_entities=True)
+                    )
+                for registry_id in sorted(candidates):
+                    if registry_id in ov["entities"]:
+                        continue  # eigener Eintrag hat Vorrang
+                    row = entity_row(ent_reg.async_get(registry_id), registry_id, "device_id", device_id)
+                    row["source_device_id"] = orig_ent.get(registry_id, {}).get("device_id") or row["current"]
+                    note(row["source_device_id"])
+                    merged.append(row)
+            devices.append(
+                {
+                    "device_id": device_id,
+                    "name": rec.get("name"),
+                    "exists": device is not None,
+                    "custom": bool(rec.get("custom")),
+                    "replaces": rec.get("replaces"),
+                    "changes": changes,
+                    "entities": entities,
+                    "sources": sources,
+                    "merged": merged,
+                }
+            )
+
+        # Übrige Entitäten (z. B. nur Kategorie geändert oder Ziel ohne Geräte-Eintrag)
+        entities_other = []
+        for registry_id, item in ov["entities"].items():
+            entry = ent_reg.async_get(registry_id)
+            changes = [
+                entity_row(entry, registry_id, key, item[key])
+                for key in ENTITY_ATTRIBUTES
+                if key in item and not (key == "device_id" and registry_id in shown_entities)
+            ]
+            if changes:
+                entities_other.append(
+                    {
+                        "registry_id": registry_id,
+                        "entity_id": changes[0]["entity_id"],
+                        "name": changes[0]["name"],
+                        "exists": entry is not None,
+                        "changes": changes,
+                    }
+                )
+
+        devices.sort(key=lambda d: (names.get(d["device_id"], {}).get("name") or d["name"] or "").casefold())
+        return {
+            "status": self.status(),
+            "devices": devices,
+            "entities": entities_other,
+            "names": names,
+        }
+
     # ------------------------------------------------------------------ Status, Speichern
 
     def status(self) -> dict[str, Any]:

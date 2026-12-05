@@ -12,9 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
 
 from .api import async_register_api
 from .const import (
+    BOOT_KEY,
     BRAND_URL,
     DOMAIN,
     PANEL_ELEMENT,
@@ -49,6 +51,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     # WebSocket-Befehle, über die das Panel mit dem Backend spricht (siehe api.py)
     async_register_api(hass)
+
+    # Startzeit von HA (async_setup läuft einmal je Start). Der Import-Assistent
+    # erkennt daran, ob nach dem Entfernen von Device Tools neu gestartet wurde.
+    hass.data[BOOT_KEY] = dt_util.utcnow()
     return True
 
 

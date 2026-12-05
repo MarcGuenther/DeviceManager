@@ -31,6 +31,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import load_json
 
@@ -54,6 +55,17 @@ ENTITY_ATTRIBUTES = ("device_id", "entity_category")
 
 # Sollwerte, die „leer“ bedeuten
 _EMPTY_SENTINELS = {("entity_category", "default"), ("entry_type", "none")}
+
+
+async def async_dt_installed(hass: HomeAssistant) -> bool:
+    """Ist Device Tools installiert (Dateien vorhanden), egal ob geladen?"""
+    if DT_DOMAIN in hass.config.components:
+        return True
+    try:
+        await async_get_integration(hass, DT_DOMAIN)
+    except IntegrationNotFound:
+        return False
+    return True
 
 
 def _plain(value: Any) -> Any:
@@ -292,7 +304,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
     result.sort(key=lambda i: (order.get(i["type"], 9), (i["title"] or "").casefold()))
 
     return {
-        "installed": DT_DOMAIN in hass.config.components or bool(entries),
+        "installed": await async_dt_installed(hass) or bool(entries),
         "loaded": DT_DOMAIN in hass.config.components,
         "entries": result,
         "devices": device_info,
