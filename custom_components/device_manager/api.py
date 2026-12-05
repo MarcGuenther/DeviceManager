@@ -66,6 +66,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_settings_save,
         ws_device_tools_inventory,
         ws_device_tools_import,
+        ws_overrides_set_active,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -879,8 +880,36 @@ async def ws_device_tools_inventory(
     imported = store.overrides["imported"]
     for item in inventory["entries"]:
         item["imported"] = (imported.get(item["entry_id"]) or {}).get("at")
-    inventory["overrides_active"] = store.overrides["active"]
+    inventory["overrides"] = hass.data[DOMAIN]["engine"].status()
     connection.send_result(msg["id"], inventory)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/overrides/set_active",
+        vol.Required("active"): cv.boolean,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_overrides_set_active(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Überschreiben ein-/ausschalten. Ein geht nur ohne Device-Tools-Einträge;
+    Aus schreibt alle Originalwerte zurück."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    engine = hass.data[DOMAIN]["engine"]
+    try:
+        await engine.async_set_active(
+            msg["active"], len(hass.config_entries.async_entries("device_tools"))
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], engine.status())
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/import"})
@@ -897,6 +926,12 @@ async def ws_device_tools_import(
     Erneutes Übernehmen ersetzt den vorigen Stand.
     """
     if (store := _get_store(hass, connection, msg)) is None:
+        return
+    if store.overrides["active"]:
+        # Nach dem Umstieg würde ein erneutes Übernehmen die eigenen Daten leeren
+        connection.send_error(
+            msg["id"], "overrides_active", "Das Überschreiben ist aktiv – Übernehmen ist nicht mehr möglich."
+        )
         return
     result = build_import(hass, await async_device_tools_inventory(hass))
     await store.async_import_overrides(result["devices"], result["entities"], result["imported"])

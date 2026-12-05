@@ -1470,6 +1470,12 @@ class DeviceManagerPanel extends HTMLElement {
     await this._loadDeviceTools();
   }
 
+  async _setOverridesActive(active) {
+    const res = await this._call({ type: "device_manager/overrides/set_active", active });
+    if (res) this._toast(active ? "Überschreiben ist aktiv." : "Überschreiben ist aus, Originale zurückgeschrieben.");
+    await this._loadDeviceTools();
+  }
+
   /** Klicks im rechten Bereich (nur in der Übersicht relevant). */
   _onMainClick(ev) {
     if (this._mainMode !== "devicetools") return;
@@ -1485,6 +1491,25 @@ class DeviceManagerPanel extends HTMLElement {
         break;
       case "import":
         this._importDeviceTools();
+        break;
+      case "activate":
+        if (
+          confirm(
+            "Überschreiben einschalten?\n\nDer Device Manager setzt dann die gespeicherten Werte in HA " +
+              "(Geräte-Eigenschaften, Entitäten umhängen) und merkt sich die Originalwerte. " +
+              "Werte, die schon dem aktuellen Stand entsprechen, werden vorher aus den eigenen Daten entfernt."
+          )
+        )
+          this._setOverridesActive(true);
+        break;
+      case "deactivate":
+        if (
+          confirm(
+            "Überschreiben ausschalten?\n\nAlle gemerkten Originalwerte werden in HA zurückgeschrieben " +
+              "(Entitäten wandern zurück zu ihren ursprünglichen Geräten). Die Sollwerte bleiben gespeichert."
+          )
+        )
+          this._setOverridesActive(false);
         break;
       case "device":
         // Gerät öffnen (nur wenn es das Gerät gibt)
@@ -1524,11 +1549,41 @@ class DeviceManagerPanel extends HTMLElement {
       this._main.innerHTML = `<div class="dt">${head}<p class="hint">Lade …</p></div>`;
       return;
     }
+    // --- Eigene Mechanik des Device Managers (Ein/Aus)
+    const ov = dt.overrides || { active: false, devices: 0, entities: 0, merges: 0, originals: 0, given_up: [] };
+    const canActivate = !dt.entries.length && (ov.devices || ov.entities);
+    const engine = `
+      <div class="dt-engine${ov.active ? " on" : ""}">
+        <ha-icon icon="${ov.active ? "mdi:shield-check" : "mdi:shield-off-outline"}"></ha-icon>
+        <div class="dt-engine-text">
+          <b>Überschreiben durch den Device Manager: ${ov.active ? "aktiv" : "aus"}</b>
+          <span class="dt-sub">
+            Gespeichert: ${ov.devices} Geräte (davon ${ov.merges} mit Zusammenführung), ${ov.entities} Entitäten
+            · ${ov.originals} Originalwerte gemerkt
+          </span>
+          ${
+            !ov.active && dt.entries.length
+              ? `<span class="dt-sub">Einschalten geht erst, wenn Device Tools keine Einträge mehr hat.</span>`
+              : ""
+          }
+          ${
+            ov.given_up && ov.given_up.length
+              ? `<span class="dt-warn-text">Aufgegeben wegen ständigem Zurücksetzen: ${e(ov.given_up.join(", "))}</span>`
+              : ""
+          }
+        </div>
+        ${
+          ov.active
+            ? `<button class="dt-btn dt-btn-plain" data-dt="deactivate">Ausschalten</button>`
+            : `<button class="dt-btn" data-dt="activate" ${canActivate ? "" : "disabled"}>Einschalten</button>`
+        }
+      </div>`;
+
     if (!dt.entries.length) {
       const msg = dt.installed
         ? "Device Tools ist installiert, hat aber keine Änderungen."
         : "Device Tools ist nicht installiert – es gibt nichts zu übernehmen.";
-      this._main.innerHTML = `<div class="dt">${head}<p class="hint">${msg}</p></div>`;
+      this._main.innerHTML = `<div class="dt">${head}${engine}<p class="hint">${msg}</p></div>`;
       return;
     }
 
@@ -1671,8 +1726,9 @@ class DeviceManagerPanel extends HTMLElement {
         ${notApplied ? `<span class="dt-warn-text"><b>${notApplied}</b> Werte weichen in HA ab</span>` : ""}
         ${dt.loaded ? "" : `<span class="dt-warn-text">Device Tools ist nicht geladen</span>`}
       </div>
+      ${engine}
       <div class="dt-import">
-        <button class="dt-btn" data-dt="import" ${this._dtImporting ? "disabled" : ""}>
+        <button class="dt-btn" data-dt="import" ${this._dtImporting || ov.active ? "disabled" : ""}>
           <ha-icon icon="mdi:database-import-outline"></ha-icon>
           ${importedCount ? "Erneut übernehmen" : "In Device Manager übernehmen"}
         </button>
@@ -3570,6 +3626,16 @@ const STYLES = `
     font-size: 14px; font-weight: 500; --mdc-icon-size: 18px;
   }
   .dt-btn:hover { filter: brightness(1.1); }
+  .dt-btn-plain { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .dt-engine {
+    display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; padding: 10px 14px;
+    border-radius: 12px; border: 1px solid var(--divider-color);
+    --mdc-icon-size: 26px;
+  }
+  .dt-engine > ha-icon { color: var(--secondary-text-color); }
+  .dt-engine.on { border-color: var(--success-color, #43a047); }
+  .dt-engine.on > ha-icon { color: var(--success-color, #43a047); }
+  .dt-engine-text { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
   .dt-btn[disabled] { opacity: 0.5; cursor: default; }
   .dt-skipped {
     margin: 8px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px;

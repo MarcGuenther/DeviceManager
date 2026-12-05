@@ -1,0 +1,413 @@
+"""Geräte und Entitäten in HA überschreiben (Ersatz für die Integration „Device Tools“).
+
+Die Sollwerte stehen in store.overrides (Aufbau siehe store.empty_overrides):
+  devices[device_id].attrs        Hersteller, Modell, … des Geräts
+  devices[device_id].merge_from   Geräte, deren Entitäten hierher gehören
+                                  (auch solche, die später neu dazukommen)
+  entities[registry_id]           device_id und/oder entity_category einer Entität
+
+Ablauf (nur wenn overrides["active"] true ist):
+  1. Abgleich: Für jedes Ziel werden die Sollwerte gesetzt. Vor dem ersten
+     Überschreiben wird der bisherige Wert als Original gespeichert
+     (overrides["originals"]).
+  2. Wache: Ändert jemand anderes (meist die Integration, der das Gerät gehört)
+     einen gesteuerten Wert, wird dessen neuer Wert zum Original und unser
+     Sollwert sofort wieder gesetzt. Eigene Änderungen erkennt man daran, dass
+     danach Ist = Soll gilt – dann ist nichts zu tun.
+  3. Freigabe: Wird ein Sollwert entfernt (oder alles abgeschaltet), kommt das
+     gespeicherte Original zurück.
+
+Vorrang bei Entitäten: eigener Eintrag in entities vor Zusammenführen.
+
+Schutz vor einem Hin und Her mit einem anderen Werkzeug, das dieselben Werte
+steuert (z. B. Device Tools): Wird ein Ziel innerhalb kurzer Zeit zu oft
+zurückgesetzt, gibt der Device Manager es auf und meldet das im Log.
+Einschalten lässt sich die Mechanik nur, wenn Device Tools keine Einträge hat.
+
+Alle Registry-Aufrufe von HA sind synchron (@callback); deshalb ist hier kein
+Lock nötig. Nur das Speichern läuft verzögert im Hintergrund.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from typing import Any
+
+from homeassistant.const import EntityCategory
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.start import async_at_started
+
+from .store import DeviceManagerStore, StoreError
+
+_LOGGER = logging.getLogger(__name__)
+
+DEVICE_ATTRIBUTES = (
+    "manufacturer",
+    "model",
+    "model_id",
+    "sw_version",
+    "hw_version",
+    "serial_number",
+    "via_device_id",
+    "configuration_url",
+    "entry_type",
+)
+ENTITY_ATTRIBUTES = ("device_id", "entity_category")
+
+# Hin-und-her-Schutz: mehr als FIGHT_LIMIT Wiederherstellungen eines Ziels
+# innerhalb von FIGHT_WINDOW Sekunden → aufgeben
+FIGHT_LIMIT = 5
+FIGHT_WINDOW = 30.0
+SAVE_DELAY = 2.0
+
+
+def _plain(value: Any) -> Any:
+    """Enum-Werte (EntityCategory, DeviceEntryType) als Text, sonst unverändert."""
+    return getattr(value, "value", value)
+
+
+def _to_registry(key: str, value: Any) -> Any:
+    """Gespeicherten Wert (Text) in den Typ der Registry umwandeln."""
+    if value is None:
+        return None
+    if key == "entity_category":
+        return EntityCategory(value)
+    if key == "entry_type":
+        return dr.DeviceEntryType(value)
+    return value
+
+
+class OverrideEngine:
+    """Wendet store.overrides auf die Registries von HA an und hält sie aktuell."""
+
+    def __init__(self, hass: HomeAssistant, store: DeviceManagerStore) -> None:
+        self._hass = hass
+        self._store = store
+        self._started = False
+        self._save_pending: Callable[[], None] | None = None
+        # Ziele, die wir wegen Hin und Her aufgegeben haben: {"entity:<id>" | "device:<id>"}
+        self.given_up: set[str] = set()
+        self._fights: dict[str, list[float]] = {}
+
+    # ------------------------------------------------------------------ Kurzzugriffe
+
+    @property
+    def _ov(self) -> dict[str, Any]:
+        return self._store.overrides
+
+    @property
+    def active(self) -> bool:
+        return bool(self._ov["active"])
+
+    def _originals(self, kind: str, target: str) -> dict[str, Any]:
+        return self._ov["originals"][kind].setdefault(target, {})
+
+    # ------------------------------------------------------------------ Start, Events
+
+    @callback
+    def async_start(self) -> list:
+        bus = self._hass.bus
+        unsubs = [
+            bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_entity_event),
+            bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_device_event),
+        ]
+
+        @callback
+        def _started(_hass: HomeAssistant) -> None:
+            self._started = True
+            if self.active:
+                self.async_reconcile_all()
+
+        unsubs.append(async_at_started(self._hass, _started))
+        unsubs.append(self._cancel_save)
+        return unsubs
+
+    @callback
+    def _on_entity_event(self, event: Event) -> None:
+        if not (self._started and self.active):
+            return
+        action = event.data.get("action")
+        if action not in ("create", "update"):
+            return
+        entry = er.async_get(self._hass).async_get(event.data.get("entity_id", ""))
+        if entry is None:
+            return
+        if action == "update":
+            changes = event.data.get("changes") or {}
+            if "entity_id" in changes and entry.id in self._ov["entities"]:
+                # Umbenannt: nur den angezeigten Namen nachziehen
+                self._ov["entities"][entry.id]["entity_id"] = entry.entity_id
+                self._schedule_save()
+            if not any(key in changes for key in ENTITY_ATTRIBUTES):
+                return
+        self._reconcile_entity(entry, external=True)
+
+    @callback
+    def _on_device_event(self, event: Event) -> None:
+        if not (self._started and self.active):
+            return
+        if event.data.get("action") != "update":
+            return
+        device_id = event.data.get("device_id")
+        if device_id not in self._ov["devices"]:
+            return
+        changes = event.data.get("changes") or {}
+        if any(key in changes for key in DEVICE_ATTRIBUTES):
+            self._reconcile_device(device_id, external=True)
+
+    # ------------------------------------------------------------------ Sollwerte
+
+    def desired_entity(self, entry: er.RegistryEntry) -> dict[str, Any]:
+        """Sollwerte einer Entität (leer = nicht gesteuert)."""
+        desired: dict[str, Any] = {}
+        # Zusammenführen: maßgeblich ist das ursprüngliche Gerät der Entität
+        stored = self._ov["originals"]["entities"].get(entry.id, {})
+        home = stored["device_id"] if "device_id" in stored else entry.device_id
+        if home:
+            for target_id, device in self._ov["devices"].items():
+                if home in (device.get("merge_from") or []):
+                    desired["device_id"] = target_id
+        own = self._ov["entities"].get(entry.id) or {}
+        for key in ENTITY_ATTRIBUTES:
+            if key in own:
+                desired[key] = own[key]
+        # Ziel-Gerät muss es geben
+        if desired.get("device_id") and dr.async_get(self._hass).async_get(desired["device_id"]) is None:
+            del desired["device_id"]
+        return desired
+
+    def desired_device(self, device_id: str) -> dict[str, Any]:
+        attrs = dict((self._ov["devices"].get(device_id) or {}).get("attrs") or {})
+        via = attrs.get("via_device_id")
+        if via is not None and (via == device_id or dr.async_get(self._hass).async_get(via) is None):
+            del attrs["via_device_id"]
+        return {k: v for k, v in attrs.items() if k in DEVICE_ATTRIBUTES}
+
+    # ------------------------------------------------------------------ Abgleich
+
+    @callback
+    def async_reconcile_all(self) -> None:
+        """Alle Ziele abgleichen (beim Start und nach dem Einschalten)."""
+        ent_reg = er.async_get(self._hass)
+        for device_id in list(self._ov["devices"]):
+            self._reconcile_device(device_id, external=False)
+        # Entitäten: eigene Einträge, alles mit gespeichertem Original und alle
+        # Entitäten der Quellgeräte beim Zusammenführen
+        ids = set(self._ov["entities"]) | set(self._ov["originals"]["entities"])
+        for device in self._ov["devices"].values():
+            for source in device.get("merge_from") or []:
+                ids.update(e.id for e in er.async_entries_for_device(ent_reg, source, include_disabled_entities=True))
+        for registry_id in ids:
+            if (entry := ent_reg.async_get(registry_id)) is not None:
+                self._reconcile_entity(entry, external=False)
+
+    @callback
+    def _reconcile_entity(self, entry: er.RegistryEntry, external: bool) -> None:
+        desired = self.desired_entity(entry)
+        originals = self._ov["originals"]["entities"].get(entry.id, {})
+        if not desired and not originals:
+            return
+        key_id = f"entity:{entry.id}"
+        if key_id in self.given_up:
+            return
+        updates: dict[str, Any] = {}
+        originals = self._originals("entities", entry.id)
+        for key, value in desired.items():
+            current = _plain(getattr(entry, key))
+            if current == value:
+                # Stimmt schon (oft unsere eigene Änderung). Ist kein Original
+                # bekannt, nichts merken – sonst stünde der Sollwert als Original da.
+                continue
+            if external or key not in originals:
+                # Erstes Überschreiben oder fremde Änderung: Ist-Wert ist das Original
+                originals[key] = current
+            updates[key] = value
+        # Nicht mehr gesteuerte Werte zurückgeben
+        for key in [k for k in originals if k not in desired]:
+            original = originals.pop(key)
+            if _plain(getattr(entry, key)) != original:
+                updates[key] = original
+        if not originals:
+            self._ov["originals"]["entities"].pop(entry.id, None)
+        self._schedule_save()
+        if not updates:
+            return
+        if external and self._fighting(key_id):
+            _LOGGER.warning(
+                "Device Manager: %s wird ständig von außen zurückgesetzt – gebe auf "
+                "(steuert noch ein anderes Werkzeug, z. B. Device Tools, diese Entität?)",
+                entry.entity_id,
+            )
+            return
+        try:
+            er.async_get(self._hass).async_update_entity(
+                entry.entity_id, **{k: _to_registry(k, v) for k, v in updates.items()}
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.warning("Device Manager: %s konnte nicht geändert werden: %s", entry.entity_id, err)
+
+    @callback
+    def _reconcile_device(self, device_id: str, external: bool) -> None:
+        device = dr.async_get(self._hass).async_get(device_id)
+        if device is None:
+            return  # z. B. selbst angelegtes Gerät, das noch nicht neu angelegt ist
+        key_id = f"device:{device_id}"
+        if key_id in self.given_up:
+            return
+        desired = self.desired_device(device_id)
+        originals = self._originals("devices", device_id)
+        updates: dict[str, Any] = {}
+        for key, value in desired.items():
+            current = _plain(getattr(device, key, None))
+            if current == value:
+                continue
+            if external or key not in originals:
+                originals[key] = current
+            updates[key] = value
+        for key in [k for k in originals if k not in desired]:
+            original = originals.pop(key)
+            if _plain(getattr(device, key, None)) != original:
+                updates[key] = original
+        if not originals:
+            self._ov["originals"]["devices"].pop(device_id, None)
+        self._schedule_save()
+        if not updates:
+            return
+        if external and self._fighting(key_id):
+            _LOGGER.warning(
+                "Device Manager: Gerät %s wird ständig von außen zurückgesetzt – gebe auf",
+                device.name_by_user or device.name or device_id,
+            )
+            return
+        try:
+            dr.async_get(self._hass).async_update_device(
+                device_id, **{k: _to_registry(k, v) for k, v in updates.items()}
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.warning("Device Manager: Gerät %s konnte nicht geändert werden: %s", device_id, err)
+
+    def _fighting(self, key_id: str) -> bool:
+        """Zählt fremde Rücksetzungen; True = zu viele → Ziel aufgeben."""
+        now = time.monotonic()
+        hits = [t for t in self._fights.get(key_id, []) if now - t < FIGHT_WINDOW]
+        hits.append(now)
+        self._fights[key_id] = hits
+        if len(hits) > FIGHT_LIMIT:
+            self.given_up.add(key_id)
+            return True
+        return False
+
+    # ------------------------------------------------------------------ Ein/Aus
+
+    async def async_set_active(self, active: bool, device_tools_entries: int) -> None:
+        """Mechanik ein- oder ausschalten.
+
+        Ein:  nur ohne Device-Tools-Einträge. Vorher werden Sollwerte entfernt,
+              die schon dem aktuellen (= ursprünglichen) Wert entsprechen.
+        Aus:  alle Originale zurückschreiben.
+        """
+        if active == self.active:
+            return
+        if active:
+            if device_tools_entries:
+                raise StoreError(
+                    "device_tools_active",
+                    "Erst die Einträge von Device Tools entfernen – sonst setzen sich "
+                    "beide gegenseitig zurück.",
+                )
+            self._prune()
+            self.given_up.clear()
+            self._fights.clear()
+            self._ov["active"] = True
+            self.async_reconcile_all()
+        else:
+            self.async_release_all()
+            self._ov["active"] = False
+        self._cancel_save()
+        await self._store.async_save()
+
+    @callback
+    def async_release_all(self) -> None:
+        """Alle gespeicherten Originale zurückschreiben und vergessen."""
+        ent_reg = er.async_get(self._hass)
+        dev_reg = dr.async_get(self._hass)
+        for registry_id, originals in list(self._ov["originals"]["entities"].items()):
+            if (entry := ent_reg.async_get(registry_id)) is not None and originals:
+                try:
+                    ent_reg.async_update_entity(
+                        entry.entity_id, **{k: _to_registry(k, v) for k, v in originals.items()}
+                    )
+                except (HomeAssistantError, ValueError) as err:
+                    _LOGGER.warning("Device Manager: %s nicht zurückgesetzt: %s", entry.entity_id, err)
+        for device_id, originals in list(self._ov["originals"]["devices"].items()):
+            if dev_reg.async_get(device_id) is not None and originals:
+                try:
+                    dev_reg.async_update_device(
+                        device_id, **{k: _to_registry(k, v) for k, v in originals.items()}
+                    )
+                except (HomeAssistantError, ValueError) as err:
+                    _LOGGER.warning("Device Manager: Gerät %s nicht zurückgesetzt: %s", device_id, err)
+        self._ov["originals"] = {"devices": {}, "entities": {}}
+
+    def _prune(self) -> None:
+        """Sollwerte entfernen, die dem aktuellen Wert entsprechen (keine echte Änderung).
+
+        Nur beim Einschalten sinnvoll: Dann ist Device Tools weg, und die
+        Registry enthält die echten Originalwerte.
+        """
+        dev_reg = dr.async_get(self._hass)
+        ent_reg = er.async_get(self._hass)
+        for device_id, device in self._ov["devices"].items():
+            entry = dev_reg.async_get(device_id)
+            if entry is None:
+                continue
+            attrs = device.get("attrs") or {}
+            for key in [k for k, v in attrs.items() if _plain(getattr(entry, k, None)) == v]:
+                del attrs[key]
+        for registry_id in list(self._ov["entities"]):
+            item = self._ov["entities"][registry_id]
+            entry = ent_reg.async_get(registry_id)
+            if entry is None:
+                continue
+            for key in [k for k in ENTITY_ATTRIBUTES if k in item and _plain(getattr(entry, k)) == item[k]]:
+                del item[key]
+            if not any(k in item for k in ENTITY_ATTRIBUTES):
+                del self._ov["entities"][registry_id]
+
+    # ------------------------------------------------------------------ Status, Speichern
+
+    def status(self) -> dict[str, Any]:
+        ov = self._ov
+        return {
+            "active": self.active,
+            "devices": len(ov["devices"]),
+            "entities": len(ov["entities"]),
+            "merges": sum(1 for d in ov["devices"].values() if d.get("merge_from")),
+            "originals": len(ov["originals"]["devices"]) + len(ov["originals"]["entities"]),
+            "given_up": sorted(self.given_up),
+        }
+
+    @callback
+    def _schedule_save(self) -> None:
+        """Originale verzögert speichern (viele Änderungen = ein Schreibvorgang)."""
+        if self._save_pending is not None:
+            return
+
+        @callback
+        def _run(_now: Any) -> None:
+            self._save_pending = None
+            self._hass.async_create_task(self._store.async_save(fire_event=False))
+
+        self._save_pending = async_call_later(self._hass, SAVE_DELAY, _run)
+
+    @callback
+    def _cancel_save(self) -> None:
+        if self._save_pending is not None:
+            self._save_pending()
+            self._save_pending = None

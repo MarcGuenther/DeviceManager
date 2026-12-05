@@ -25,6 +25,7 @@ from .const import (
     STATIC_URL,
 )
 from .ha_sync import HaSync
+from .overrides import OverrideEngine
 from .store import DeviceManagerStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,7 +67,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for unsub in sync.async_start():
         entry.async_on_unload(unsub)
 
-    hass.data[DOMAIN] = {"version": version, "store": store, "sync": sync}
+    # Geräte/Entitäten überschreiben (Ersatz für Device Tools), siehe overrides.py
+    engine = OverrideEngine(hass, store)
+    for unsub in engine.async_start():
+        entry.async_on_unload(unsub)
+
+    hass.data[DOMAIN] = {"version": version, "store": store, "sync": sync, "engine": engine}
 
     await panel_custom.async_register_panel(
         hass,
