@@ -308,7 +308,7 @@ class DeviceManagerPanel extends HTMLElement {
         )
         .join("") +
       `<button class="tab tab-all" data-tabs-close-all title="Alle Tabs schließen" aria-label="Alle Tabs schließen">
-         <ha-icon icon="mdi:close-box-multiple-outline"></ha-icon>
+         <ha-icon icon="mdi:close"></ha-icon>
        </button>`;
     const active = host.querySelector(".tab.active");
     if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -5461,7 +5461,7 @@ const STYLES = `
   }
   .tab-close:hover { background: var(--divider-color); }
   /* Kleiner Tab am Ende: alle schließen */
-  .tab.tab-all { padding: 0 8px; --mdc-icon-size: 18px; }
+  .tab.tab-all { padding: 0 8px; --mdc-icon-size: 16px; }
   /* Eingebettete Geräteseite: füllt den Bereich, scrollt selbst */
   main.device-mode { padding: 0; overflow: hidden; position: relative; min-width: 0; }
   main.device-mode > ha-config-devices { display: block; height: 100%; }
