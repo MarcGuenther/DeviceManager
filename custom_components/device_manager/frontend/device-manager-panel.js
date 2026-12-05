@@ -118,7 +118,6 @@ const LS_COLLAPSED = "device_manager.collapsed";
 // (Hamburger-Knopf; auf dem Handy klappt sie nach oben zusammen)
 const LS_ASIDE_WIDTH = "device_manager.aside_width";
 const LS_ASIDE_COLLAPSED = "device_manager.aside_collapsed";
-const LS_DEVICE_PAGE = "device_manager.device_page"; // "own" | "ha"
 const LS_SELECTED = "device_manager.selected"; // zuletzt angezeigtes Gerät
 const ASIDE_DEFAULT = 320;
 const ASIDE_MIN = 220;
@@ -245,7 +244,8 @@ class DeviceManagerPanel extends HTMLElement {
     this._open = new Set((Array.isArray(open) ? open : []).filter((k) => !String(k).startsWith("!")));
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
     // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
-    this._devicePage = this._lsGet(LS_DEVICE_PAGE, "own") === "ha" ? "ha" : "own";
+    // Immer die eigene Seite; die von HA gibt es per ↗ neben dem Gerätenamen
+    this._devicePage = "own";
     this._ownFor = null; // Gerät, dessen eigene Seite gerade steht
     this._activity = null; // Logbuch der eigenen Geräteseite
     this._actFor = null;
@@ -954,9 +954,6 @@ class DeviceManagerPanel extends HTMLElement {
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
-        <button class="header-btn" id="page-btn" title="Geräteseite von Home Assistant zeigen" aria-label="Geräteseite von Home Assistant zeigen">
-          <ha-icon icon="mdi:home-assistant"></ha-icon>
-        </button>
         <button class="header-btn" id="update-btn" title="Update suchen und installieren" aria-label="Update suchen und installieren">
           <ha-icon icon="mdi:update"></ha-icon><span class="update-dot"></span>
         </button>
@@ -1038,10 +1035,6 @@ class DeviceManagerPanel extends HTMLElement {
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
     root.getElementById("dt-btn").addEventListener("click", () => this._openOverview());
     root.getElementById("update-btn").addEventListener("click", () => this._openUpdate());
-    root.getElementById("page-btn").addEventListener("click", () =>
-      this._setDevicePage(this._devicePage === "own" ? "ha" : "own")
-    );
-    this._renderPageBtn();
     this._main.addEventListener("click", (ev) => this._onMainClick(ev));
     this._main.addEventListener("input", (ev) => this._onMainInput(ev));
     this._main.addEventListener("change", (ev) => this._onMainInput(ev));
@@ -1798,24 +1791,6 @@ class DeviceManagerPanel extends HTMLElement {
     return 1;
   }
 
-  _setDevicePage(mode) {
-    this._devicePage = mode === "ha" ? "ha" : "own";
-    this._lsSet(LS_DEVICE_PAGE, this._devicePage);
-    this._renderPageBtn();
-    this._renderMain();
-  }
-
-  /** Kopfzeilen-Knopf „Eigene Geräteseite ⇄ Geräteseite von HA“. */
-  _renderPageBtn() {
-    const btn = this.shadowRoot && this.shadowRoot.getElementById("page-btn");
-    if (!btn) return;
-    const own = this._devicePage === "own";
-    const text = own ? "Geräteseite von Home Assistant zeigen" : "Geräteseite des Device Managers zeigen";
-    btn.title = text;
-    btn.setAttribute("aria-label", text);
-    btn.querySelector("ha-icon").setAttribute("icon", own ? "mdi:home-assistant" : "mdi:view-dashboard-outline");
-  }
-
   /** Aufräumen, wenn rechts etwas anderes als die eigene Geräteseite kommt. */
   _leaveOwnDevicePage() {
     if (!this._ownFor) return;
@@ -1919,7 +1894,13 @@ class DeviceManagerPanel extends HTMLElement {
                  </button>`
               : `<div class="dp-area"><ha-icon icon="mdi:map-marker-off-outline"></ha-icon><span>Kein Bereich</span></div>`
           }
-          <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
+          <div class="dp-name">
+            <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
+            <button class="icon-btn dp-ha-link" data-dp="nav" data-path="/config/devices/device/${e(encodeURIComponent(dev.id))}"
+                    title="Geräteseite von Home Assistant öffnen" aria-label="Geräteseite von Home Assistant öffnen">
+              <ha-icon icon="mdi:open-in-new"></ha-icon>
+            </button>
+          </div>
         </div>
         ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
       </div>`;
@@ -5347,6 +5328,11 @@ const STYLES = `
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .dp-head h1.disabled { opacity: 0.6; }
+  /* Name mit ↗ dahinter (zur Geräteseite von HA) */
+  .dp-name { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; }
+  .dp-name h1 { margin: 0; min-width: 0; }
+  .dp-name .dp-ha-link { flex: none; opacity: 1; color: var(--secondary-text-color); }
+  .dp-name .dp-ha-link:hover { color: var(--primary-color); }
   .dp-sub { font-size: 14px; color: var(--secondary-text-color); }
   .dp-brand { width: 48px; height: 48px; object-fit: contain; flex: none; }
   .dp-cols { display: grid; gap: 16px; align-items: start; }
