@@ -134,6 +134,7 @@ async def ws_data(
     # werden in der Label-Ansicht ausgeblendet (auch an den Geräten)
     managed_ids = sync.managed_label_ids()
     own_overrides = store.overrides["devices"]
+    orig_devices = store.overrides["originals"]["devices"]
 
     # Integration je Gerät (für die Geräteseite: Logo und Name), über den
     # wichtigsten Konfigurationseintrag des Geräts
@@ -177,6 +178,13 @@ async def ws_data(
                 for key in ((own_overrides.get(device.id) or {}).get("attrs") or {})
                 if key in DEVICE_INFO_ATTRS
             ),
+            # gemerkte Werte der Integration zu den überschriebenen Feldern
+            # (fehlt ein Schlüssel, ist das Original unbekannt)
+            "info_original": {
+                key: _info_value(value)
+                for key, value in (orig_devices.get(device.id) or {}).items()
+                if key in DEVICE_INFO_ATTRS
+            },
         }
         for device in all_devices
     ]

@@ -3724,20 +3724,33 @@ class DeviceManagerPanel extends HTMLElement {
           const reset = d.reset.has(key);
           const own = dev && !dev.own && (key === "name" ? dev.renamed : (dev.overridden || []).includes(key));
           const placeholder = key === "name" ? (dev && dev.name_original) || "" : "";
+          // Wert, den ↺ zurückbringen würde (Name: Name der Integration)
+          let original = "unbekannt";
+          if (dev && key === "name") original = dev.name_original || "leer";
+          else if (dev && dev.info_original && key in dev.info_original) original = dev.info_original[key] || "leer";
+          const resetTitle = reset
+            ? "Doch eigenen Wert behalten"
+            : `Wert der Integration wiederherstellen: ${original}`;
+          // Rechts immer Platz für ↺ – so sind alle Eingabefelder gleich breit
           return `
             <label class="field info-field">
-              <span>${e(label)}${own && !reset ? ` <ha-icon class="node-flag" icon="mdi:swap-horizontal" title="Überschrieben"></ha-icon>` : ""}</span>
+              <span class="info-label">${e(label)}${
+                own && !reset
+                  ? `<span class="info-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="Vom Device Manager überschrieben"></ha-icon>`
+                  : ""
+              }</span>
               <span class="info-input">
                 <input type="text" maxlength="250" autocomplete="off" data-field="${key}"
-                       value="${e(reset ? "" : d.values[key])}" placeholder="${e(reset ? "Wert der Integration" : placeholder)}"
+                       value="${e(reset ? "" : d.values[key])}"
+                       placeholder="${e(reset ? `Wert der Integration: ${original}` : placeholder)}"
                        ${reset ? "disabled" : ""} />
                 ${
                   own
                     ? `<button type="button" class="icon-btn" data-action="dlg-info-reset" data-key="${key}"
-                               title="${reset ? "Doch eigenen Wert behalten" : "Wert der Integration wiederherstellen"}">
+                               title="${e(resetTitle)}" aria-label="${e(resetTitle)}">
                          <ha-icon icon="${reset ? "mdi:undo" : "mdi:restore"}"></ha-icon>
                        </button>`
-                    : ""
+                    : `<span class="info-slot"></span>`
                 }
               </span>
             </label>`;
@@ -5361,7 +5374,13 @@ const STYLES = `
   /* Dialog „Geräteinformation bearbeiten“: Eingabe + ↺ in einer Zeile */
   .field > .info-input { display: flex; align-items: center; gap: 4px; margin: 0; font-size: inherit; }
   .info-input input { flex: 1; min-width: 0; }
-  .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); vertical-align: -2px; }
+  /* Titel mit „· ⇄“: alles auf einer Mittellinie */
+  .field > .info-label { display: flex; align-items: center; gap: 4px; line-height: 16px; }
+  .info-sep { color: var(--secondary-text-color); }
+  .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); display: inline-flex; }
+  /* Platz rechts für ↺ (gleich breit wie der Knopf), auch wenn keiner da ist */
+  .info-input .icon-btn, .info-slot { flex: none; width: 28px; height: 28px; }
+  .info-input .icon-btn { opacity: 1; }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
   .dp-inactive {
     display: flex; align-items: center; gap: 6px; width: 100%;
