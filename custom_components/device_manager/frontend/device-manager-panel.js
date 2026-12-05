@@ -4715,7 +4715,12 @@ const STYLES = `
   .multi-bar span { flex: 1; }
 
   /* Einrückung je Baumebene: --depth wird an jeder section gesetzt */
-  section.cat { --dm-indent: calc(var(--depth, 0) * 18px); }
+  /* Einheitlicher Schritt je Ebene (gemessen an der Mitte der Pfeile):
+     Kategorie → Unterkategorie → Gerät → Geräteinformation → Gruppe → Eintrag.
+     Pfeil-Mitte: Gruppenkopf 8 + 10 (Pfeil 20 px), Gerät 16 + 12 (Knopf 24 px),
+     Unterebenen Abstand + 9 (Pfeil 18 px) – die Abstände unten sind so gewählt,
+     dass jede Ebene genau --dm-step weiter rechts liegt. */
+  section.cat { --dm-step: 10px; --dm-indent: calc(var(--depth, 0) * var(--dm-step)); }
 
   .cat-head {
     display: flex; align-items: center; gap: 6px;
@@ -4807,8 +4812,9 @@ const STYLES = `
     display: flex; align-items: center; gap: 4px;
     /* rechts kein Innenabstand: zusammen mit margin-right steht das
        Verschieben-Symbol so genau unter dem Löschen-Symbol der Kategorie */
-    /* 16 px + Pfeil (24 px) + Abstand (4 px) = Name bei 44 px wie bisher */
-    padding: 2px 0 2px calc(16px + var(--dm-indent, 0px));
+    /* Pfeil-Mitte = Mitte des Gruppenpfeils (18 px) + ein Schritt:
+       Abstand = 18 + Schritt − 12 (halber Knopf) */
+    padding: 2px 0 2px calc(6px + var(--dm-step, 10px) + var(--dm-indent, 0px));
     min-height: 32px;
     cursor: grab;
     border-radius: 0 16px 16px 0;
@@ -4830,7 +4836,9 @@ const STYLES = `
   .node-row {
     display: flex; align-items: center; gap: 6px;
     min-height: 28px; box-sizing: border-box;
-    padding: 1px 0 1px calc(26px + var(--dm-indent, 0px) + var(--lvl, 1) * 18px);
+    /* Pfeil-Mitte = Gerätepfeil-Mitte (18 + Schritt) + lvl Schritte;
+       Abstand = das − 9 (halber Pfeil) */
+    padding: 1px 0 1px calc(9px + var(--dm-indent, 0px) + (var(--lvl, 1) + 1) * var(--dm-step, 10px));
     margin-right: 8px; border-radius: 0 14px 14px 0;
     font-size: 13px;
   }
