@@ -162,9 +162,20 @@ async def ws_data(
     ]
 
     # Entitäten mit Gerät (für die Unterebenen der Geräte im Baum), auch
-    # deaktivierte und ausgeblendete – wie auf der Geräteseite von HA
+    # deaktivierte und ausgeblendete – wie auf der Geräteseite von HA.
+    # moved: vom Device Manager an dieses Gerät verschoben (gemerktes
+    # Original-Gerät weicht ab); moved_from = ursprüngliches Gerät (oder None)
+    orig_entities = store.overrides["originals"]["entities"]
+
+    def _moved(entry: er.RegistryEntry) -> dict[str, Any]:
+        stored = orig_entities.get(entry.id) or {}
+        if "device_id" in stored and stored["device_id"] != entry.device_id:
+            return {"moved": True, "moved_from": stored["device_id"]}
+        return {}
+
     entities = [
         {
+            **_moved(entry),
             "id": entry.entity_id,
             "device_id": entry.device_id,
             "name": entry.name or entry.original_name,

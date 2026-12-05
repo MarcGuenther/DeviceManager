@@ -1728,10 +1728,20 @@ class DeviceManagerPanel extends HTMLElement {
               const entIcon =
                 ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
               const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
+              // ⇄ davor: vom Device Manager an dieses Gerät verschoben
+              let movedTitle = "";
+              if (ent.moved) {
+                const from = ent.moved_from ? this._device(ent.moved_from) : null;
+                movedTitle = `Vom Device Manager hierher verschoben – ursprünglich: ${
+                  ent.moved_from ? (from ? from.name : "Gerät fehlt") : "ohne Gerät"
+                }`;
+              }
               return `
                 <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:3"
                     data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
-                  <span class="node-spacer"></span>
+                  <span class="node-spacer">${
+                    ent.moved ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>` : ""
+                  }</span>
                   <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
                   <span class="node-label">${e(name)}</span>
                   ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
@@ -4967,6 +4977,8 @@ const STYLES = `
   .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .node-head .node-icon { color: var(--secondary-text-color); }
   .node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Knotenköpfe: Anzahl direkt hinter der Überschrift (wie bei den Gruppen) */
+  .node-head .node-label { flex: 0 1 auto; }
   .node-note { font-style: italic; color: var(--secondary-text-color); }
   .node-note.error { color: var(--error-color, #db4437); font-style: normal; }
   .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--primary-color); }
