@@ -3721,6 +3721,10 @@ class DeviceManagerPanel extends HTMLElement {
     } else if (d.type === "device-info") {
       const dev = this._device(d.deviceId);
       title = "Geräteinformation bearbeiten";
+      const isOwn = (key) =>
+        dev && !dev.own && (key === "name" ? dev.renamed : (dev.overridden || []).includes(key));
+      // Platz für ↺ nur, wenn mindestens ein Feld den Knopf hat – dann bei allen
+      const anyReset = INFO_FIELDS.some(([key]) => isOwn(key));
       body =
         `${
           dev && !dev.own
@@ -3730,7 +3734,7 @@ class DeviceManagerPanel extends HTMLElement {
         }` +
         INFO_FIELDS.map(([key, label]) => {
           const reset = d.reset.has(key);
-          const own = dev && !dev.own && (key === "name" ? dev.renamed : (dev.overridden || []).includes(key));
+          const own = isOwn(key);
           const placeholder = key === "name" ? (dev && dev.name_original) || "" : "";
           // Wert, den ↺ zurückbringen würde (Name: Name der Integration)
           let original = "unbekannt";
@@ -3739,7 +3743,8 @@ class DeviceManagerPanel extends HTMLElement {
           const resetTitle = reset
             ? "Doch eigenen Wert behalten"
             : `Wert der Integration wiederherstellen: ${original}`;
-          // Rechts immer Platz für ↺ – so sind alle Eingabefelder gleich breit
+          // Gibt es irgendwo ↺, bekommt jedes Feld rechts diesen Platz (alle gleich
+          // breit, Knöpfe bündig am rechten Rand); sonst reichen die Felder bis ganz rechts
           return `
             <label class="field info-field">
               <span class="info-label">${e(label)}${
@@ -3758,7 +3763,9 @@ class DeviceManagerPanel extends HTMLElement {
                                title="${e(resetTitle)}" aria-label="${e(resetTitle)}">
                          <ha-icon icon="${reset ? "mdi:undo" : "mdi:restore"}"></ha-icon>
                        </button>`
-                    : `<span class="info-slot"></span>`
+                    : anyReset
+                      ? `<span class="info-slot"></span>`
+                      : ""
                 }
               </span>
             </label>`;
@@ -5394,7 +5401,7 @@ const STYLES = `
   .info-sep { color: var(--secondary-text-color); }
   .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); display: inline-flex; }
   /* Platz rechts für ↺ (gleich breit wie der Knopf), auch wenn keiner da ist */
-  .info-input .icon-btn, .info-slot { flex: none; width: 28px; height: 28px; }
+  .info-input .icon-btn, .info-slot { flex: none; width: 28px; height: 28px; margin-right: -4px; }
   .info-input .icon-btn { opacity: 1; }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
   .dp-inactive {
