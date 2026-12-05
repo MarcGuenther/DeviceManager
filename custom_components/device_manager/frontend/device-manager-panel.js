@@ -238,6 +238,7 @@ class DeviceManagerPanel extends HTMLElement {
     const open = this._lsGet(LS_TREE_OPEN, []);
     this._open = new Set(Array.isArray(open) ? open : []);
     this._edit = null; // Bearbeiten im Baum: { deviceId, key, value }
+    this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
     this._related = new Map(); // Gerät → { loading } | { data } | { error }
     this._entsByDev = null; // Gerät → Entitäten (aus this._data.entities)
     this.attachShadow({ mode: "open" });
@@ -1464,6 +1465,12 @@ class DeviceManagerPanel extends HTMLElement {
     const k = defOpen ? `!${key}` : key;
     if (this._open.has(k)) this._open.delete(k);
     else this._open.add(k);
+    // Zugeklappt → deaktivierte Entitäten darunter beim nächsten Mal wieder zu
+    if (!this._isOpen(key, defOpen)) {
+      for (const x of [...this._inactiveOpen]) {
+        if (x === key || x.startsWith(`${key}:`)) this._inactiveOpen.delete(x);
+      }
+    }
     // „Zugehörig“ beim Aufklappen jedes Mal frisch laden
     if (key.endsWith(":rel") && this._isOpen(key, defOpen)) this._related.delete(key.split(":")[1]);
     this._lsSet(LS_TREE_OPEN, [...this._open]);
@@ -1713,43 +1720,76 @@ class DeviceManagerPanel extends HTMLElement {
     return ENTITY_GROUPS.map(([kind, label, icon]) => {
       const list = byGroup.get(kind);
       if (!list.length) return "";
-      list.sort((a, b) => COLLATOR.compare(a.name, b.name));
+      // Aktive alphabetisch oben, deaktivierte alphabetisch darunter – an der
+      // Grenze ein Pfeil, mit dem sich die deaktivierten auf-/zuklappen lassen
+      list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
+      const key = `d:${d.id}:ent:${kind}`;
+      const active = list.filter((x) => !x.ent.disabled);
+      const inactive = list.filter((x) => x.ent.disabled);
+      const inactiveOpen = this._inactiveOpen.has(key);
+      const rows = (part) => this._entityRowsHtml(part);
+      const inactiveHead = inactive.length
+        ? `
+          <li class="node-row node-head inactive-head" style="--lvl:3" data-action="inactive-toggle" data-key="${e(key)}"
+              aria-expanded="${inactiveOpen}">
+            <ha-icon class="node-chev" icon="mdi:chevron-${inactiveOpen ? "down" : "right"}"></ha-icon>
+            <span class="node-label">Deaktiviert</span>
+            <span class="count">·&nbsp;${inactive.length}</span>
+          </li>`
+        : "";
       return this._nodeHtml({
-        key: `d:${d.id}:ent:${kind}`,
+        key,
         lvl: 2,
         icon,
         label,
         count: list.length,
         defOpen: true,
         bodyFn: () =>
-          list
-            .map(({ ent, name }) => {
-              const st = this._hass.states[ent.id];
-              const entIcon =
-                ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
-              const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
-              // ⇄ davor: vom Device Manager an dieses Gerät verschoben
-              let movedTitle = "";
-              if (ent.moved) {
-                const from = ent.moved_from ? this._device(ent.moved_from) : null;
-                movedTitle = `Vom Device Manager hierher verschoben – ursprünglich: ${
-                  ent.moved_from ? (from ? from.name : "Gerät fehlt") : "ohne Gerät"
-                }`;
-              }
-              return `
-                <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:3"
-                    data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
-                  <span class="node-spacer">${
-                    ent.moved ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>` : ""
-                  }</span>
-                  <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
-                  <span class="node-label">${e(name)}</span>
-                  ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
-                </li>`;
-            })
-            .join(""),
+          rows(active) + inactiveHead + (inactiveOpen ? rows(inactive) : ""),
       });
     }).join("");
+  }
+
+  /** Zeilen der Entitäten einer Gruppe (Liste aus { ent, name }). */
+  _entityRowsHtml(list) {
+    const e = (v) => this._escape(v);
+    return list
+      .map(({ ent, name }) => {
+        const st = this._hass.states[ent.id];
+        const entIcon =
+          ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
+        const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
+        // ⇄ davor: vom Device Manager an dieses Gerät verschoben
+        let movedTitle = "";
+        if (ent.moved) {
+          const from = ent.moved_from ? this._device(ent.moved_from) : null;
+          movedTitle = `Vom Device Manager hierher verschoben – ursprünglich: ${
+            ent.moved_from ? (from ? from.name : "Gerät fehlt") : "ohne Gerät"
+          }`;
+        }
+        return `
+          <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:3"
+              data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
+            <span class="node-spacer">${
+              ent.moved ? `<ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>` : ""
+            }</span>
+            <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
+            <span class="node-label">${e(name)}</span>
+            ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
+          </li>`;
+      })
+      .join("");
+  }
+
+  /**
+   * Deaktivierte Entitäten einer Gruppe auf-/zuklappen. Bewusst nicht
+   * gemerkt: Standard ist zu, und wird ein Knoten darüber zugeklappt,
+   * sind sie beim nächsten Aufklappen wieder zu (siehe _toggleNode).
+   */
+  _toggleInactive(key) {
+    if (this._inactiveOpen.has(key)) this._inactiveOpen.delete(key);
+    else this._inactiveOpen.add(key);
+    this._renderTree();
   }
 
   // ---------------------------------------------- Geräteinformation bearbeiten
@@ -2868,6 +2908,9 @@ class DeviceManagerPanel extends HTMLElement {
         // Unterebenen der Geräte (in allen Ansichten gleich)
         case "node-toggle":
           this._toggleNode(actionEl.dataset.key, actionEl.dataset.def === "1");
+          return;
+        case "inactive-toggle":
+          this._toggleInactive(actionEl.dataset.key);
           return;
         case "info-edit":
           this._startEdit(id, actionEl.dataset.key);
@@ -4979,6 +5022,8 @@ const STYLES = `
   .node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Knotenköpfe: Anzahl direkt hinter der Überschrift (wie bei den Gruppen) */
   .node-head .node-label { flex: 0 1 auto; }
+  /* Grenze zwischen aktiven und deaktivierten Entitäten (mit Pfeil) */
+  .inactive-head { border-top: 1px dashed var(--divider-color); margin-top: 2px; font-style: italic; }
   .node-note { font-style: italic; color: var(--secondary-text-color); }
   .node-note.error { color: var(--error-color, #db4437); font-style: normal; }
   .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--primary-color); }
