@@ -4025,19 +4025,25 @@ class DeviceManagerPanel extends HTMLElement {
       );
       return;
     }
+    // Kein eigener Start-Knopf: der Dialog öffnet und legt gleich los
     this._openDialog({ type: "update", step: "confirm", eid });
+    this._runUpdate();
   }
 
-  /** Während der Schritte lässt sich der Dialog nicht schließen. */
+  /**
+   * Beim Suchen lässt sich noch abbrechen (dann wird nichts installiert);
+   * ab dem Installieren lässt sich der Dialog nicht mehr schließen.
+   */
   _dialogLocked() {
     const d = this._dialog;
-    return !!d && d.type === "update" && ["refreshing", "installing", "restarting"].includes(d.step);
+    return !!d && d.type === "update" && ["installing", "restarting"].includes(d.step);
   }
 
   /** Die drei Schritte nacheinander; der Dialog zeigt jeweils den Stand. */
   async _runUpdate() {
     const d = this._dialog;
-    if (!d || d.type !== "update" || this._dialogLocked()) return;
+    if (!d || d.type !== "update" || d.running) return;
+    d.running = true;
     const show = (step, extra = {}) => {
       Object.assign(d, { step }, extra);
       if (this._dialog === d) this._renderDialog();
@@ -4067,6 +4073,7 @@ class DeviceManagerPanel extends HTMLElement {
       }
     }
     const found = await this._waitForUpdate(d.eid, 20000);
+    if (this._dialog !== d) return; // abgebrochen – nichts installieren
     if (!found) {
       show("uptodate", { installed: attrs().installed_version });
       return;
@@ -4168,16 +4175,14 @@ class DeviceManagerPanel extends HTMLElement {
     };
     switch (d.step) {
       case "confirm":
+      case "refreshing":
         return {
           title: "Update",
           body: `<p>Installiert: <b>${e(a.installed_version || "?")}</b></p>
-                 ${steps(-1)}
-                 <p class="hint small">Gibt es keine neue Version, endet es nach Schritt 1.
-                   Vor dem Neustart ist ein Backup empfehlenswert.</p>`,
-          actions: `${cancel}<button data-action="dlg-update-run">Starten</button>`,
+                 ${steps(0)}
+                 <p class="hint small">Suche nach einer neuen Version … Gibt es keine, endet es hier.</p>`,
+          actions: cancel,
         };
-      case "refreshing":
-        return { title: "Update", body: `${steps(0)}<p class="hint small">Suche nach einer neuen Version …</p>`, actions: "" };
       case "uptodate":
         return {
           title: "Kein Update",
@@ -4856,9 +4861,6 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-backdrop":
         // nur Klick neben den Dialog; nicht während Update/Neustart
         if (ev.target === a && !this._dialogLocked()) this._closeDialog();
-        return;
-      case "dlg-update-run":
-        this._runUpdate();
         return;
       case "dlg-info-save":
         this._saveDeviceInfo();
