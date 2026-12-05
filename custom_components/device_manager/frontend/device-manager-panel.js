@@ -1930,7 +1930,6 @@ class DeviceManagerPanel extends HTMLElement {
         via ? `<button class="dp-link" data-dp="device" data-id="${e(via.id)}">${e(via.name)}</button>` : "—",
       ]);
     }
-    if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration)]);
     if (dev.configuration_url) {
       const url = String(dev.configuration_url);
       rows.push([
