@@ -3688,7 +3688,14 @@ class DeviceManagerPanel extends HTMLElement {
           const resetTitle = reset
             ? "Doch eigenen Wert behalten"
             : `Wert der Integration wiederherstellen: ${original}`;
-          // Alle Felder gleich lang bis zum rechten Rand; ↺ sitzt im Feld am Ende
+          // Alle Felder gleich lang bis zum rechten Rand; Knöpfe sitzen im Feld am
+          // Ende (Name: Automatik aus Hersteller + Modell, dann ↺)
+          const autoBtn =
+            key === "name"
+              ? `<button type="button" class="icon-btn auto-btn" data-action="dlg-info-auto" hidden>
+                   <ha-icon icon="mdi:auto-fix"></ha-icon>
+                 </button>`
+              : "";
           return `
             <label class="field info-field">
               <span class="info-label">${e(label)}${
@@ -3696,19 +3703,19 @@ class DeviceManagerPanel extends HTMLElement {
                   ? `<span class="info-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="Vom Device Manager überschrieben"></ha-icon>`
                   : ""
               }</span>
-              <span class="info-input${own ? " has-reset" : ""}">
+              <span class="info-input">
                 <input type="text" maxlength="250" autocomplete="off" data-field="${key}"
                        value="${e(reset ? "" : d.values[key])}"
                        placeholder="${e(reset ? `Wert der Integration: ${original}` : placeholder)}"
                        ${reset ? "disabled" : ""} />
-                ${
+                <span class="info-btns">${autoBtn}${
                   own
                     ? `<button type="button" class="icon-btn" data-action="dlg-info-reset" data-key="${key}"
                                title="${e(resetTitle)}" aria-label="${e(resetTitle)}">
                          <ha-icon icon="${reset ? "mdi:undo" : "mdi:restore"}"></ha-icon>
                        </button>`
                     : ""
-                }
+                }</span>
               </span>
             </label>`;
         }).join("");
@@ -3887,6 +3894,56 @@ class DeviceManagerPanel extends HTMLElement {
 
     if (hasPicker) this._renderIconField();
     if (d.type === "add-devices") this._updateAddDialog();
+    if (d.type === "device-info") this._syncInfoDialog();
+  }
+
+  /** Name automatisch aus „Hersteller Modell“ – möglich, wenn beide Inhalt haben. */
+  _infoAutoName(d) {
+    const dev = this._device(d.deviceId);
+    const val = (key) => {
+      if (d.reset.has(key)) return ((dev && dev.info_original) || {})[key] || "";
+      return d.values[key] || "";
+    };
+    const mf = val("manufacturer").trim();
+    const model = val("model").trim();
+    return mf && model ? `${mf} ${model}` : null;
+  }
+
+  /**
+   * Dialog „Geräteinformation“ nachführen, ohne neu zu zeichnen (Fokus bleibt):
+   * Automatik-Knopf im Namensfeld zeigen/verstecken, bei aktiver Automatik
+   * den Namen aus Hersteller + Modell bilden, Textende vor den Knöpfen.
+   */
+  _syncInfoDialog() {
+    const d = this._dialog;
+    const host = this._dialogHost;
+    if (!d || d.type !== "device-info" || !host) return;
+    const auto = this._infoAutoName(d);
+    const autoBtn = host.querySelector('[data-action="dlg-info-auto"]');
+    const nameInput = host.querySelector('input[data-field="name"]');
+    const nameReset = d.reset.has("name");
+    if (autoBtn) {
+      autoBtn.hidden = !auto || nameReset;
+      autoBtn.classList.toggle("on", !!d.auto);
+      const t = d.auto
+        ? "Automatischer Name ist an (Hersteller + Modell) – ausschalten"
+        : "Name automatisch aus Hersteller und Modell bilden";
+      autoBtn.title = t;
+      autoBtn.setAttribute("aria-label", t);
+    }
+    const active = !!(d.auto && auto && !nameReset);
+    if (nameInput && !nameReset) {
+      nameInput.readOnly = active;
+      nameInput.classList.toggle("auto", active);
+      if (active && nameInput.value !== auto) nameInput.value = auto;
+    }
+    if (active) d.values.name = auto;
+    // Text endet vor den sichtbaren Knöpfen im Feld
+    for (const span of host.querySelectorAll(".info-input")) {
+      const n = [...span.querySelectorAll(".info-btns > button")].filter((b) => !b.hidden).length;
+      const input = span.querySelector("input");
+      if (input) input.style.paddingRight = n ? `${8 + n * 30}px` : "";
+    }
   }
 
   /**
@@ -4819,6 +4876,14 @@ class DeviceManagerPanel extends HTMLElement {
         this._renderDialog();
         return;
       }
+      case "dlg-info-auto": {
+        const d = this._dialog;
+        d.auto = !d.auto;
+        // Aus: wieder den Namen von vorher zum Bearbeiten
+        if (!d.auto) d.values.name = d.initial.name;
+        this._renderDialog();
+        return;
+      }
       case "dlg-cancel": {
         // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
         const back = this._dialog.returnTo;
@@ -4902,6 +4967,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (d.type === "device-info") {
       const key = ev.target.dataset && ev.target.dataset.field;
       if (key) d.values[key] = ev.target.value;
+      if (key === "manufacturer" || key === "model") this._syncInfoDialog();
       return;
     }
     if (d.type === "add-devices") {
@@ -5027,7 +5093,11 @@ class DeviceManagerPanel extends HTMLElement {
     if (!dev) return;
     const values = {};
     for (const [key] of INFO_FIELDS) values[key] = key === "name" ? dev.name : (dev.info || {})[key] || "";
-    this._openDialog({ type: "device-info", deviceId, values, initial: { ...values }, reset: new Set() });
+    const d = { type: "device-info", deviceId, values, initial: { ...values }, reset: new Set() };
+    // Automatik gilt als an, wenn der Name schon genau „Hersteller Modell“ ist
+    const auto = this._infoAutoName(d);
+    d.auto = !!auto && (values.name || "").trim() === auto;
+    this._openDialog(d);
   }
 
   /** Geänderte Felder nacheinander speichern (je Feld ein Befehl, wie beim Bearbeiten im Baum). */
@@ -5352,11 +5422,16 @@ const STYLES = `
   .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); display: inline-flex; }
   /* ↺ sitzt im Eingabefeld am rechten Ende; der Text endet davor */
   .field > .info-input { position: relative; display: block; }
-  .info-input.has-reset input { padding-right: 36px; }
-  .info-input .icon-btn {
+  /* Knöpfe (Automatik, ↺) im Feld rechts; das Textende setzt _syncInfoDialog davor */
+  .info-btns {
     position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
-    width: 28px; height: 28px; opacity: 1;
+    display: flex; gap: 2px;
   }
+  .info-btns .icon-btn { width: 28px; height: 28px; opacity: 1; }
+  .info-btns .icon-btn[hidden] { display: none; }
+  .info-btns .auto-btn.on { color: var(--primary-color); }
+  /* Name wird automatisch gebildet: nur lesen */
+  .info-input input.auto { color: var(--secondary-text-color); }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
   .dp-inactive {
     display: flex; align-items: center; gap: 6px; width: 100%;
