@@ -2081,7 +2081,12 @@ class DeviceManagerPanel extends HTMLElement {
     const body = rows.length
       ? `<table class="dp-info">${rows.map(([k, v]) => `<tr><th>${e(k)}</th><td>${v}</td></tr>`).join("")}</table>`
       : `<p class="dp-empty">Keine Angaben</p>`;
-    return this._dpCard("Geräteinformation", body);
+    const edit = `
+      <button class="dp-head-btn" data-dp="info-edit" data-id="${e(dev.id)}" title="Geräteinformation bearbeiten"
+              aria-label="Geräteinformation bearbeiten">
+        <ha-icon icon="mdi:pencil"></ha-icon>
+      </button>`;
+    return this._dpCard("Geräteinformation", body, edit);
   }
 
   _dpRelatedCard(dev) {
@@ -2139,9 +2144,14 @@ class DeviceManagerPanel extends HTMLElement {
       const icon = ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
       return `
         <button class="dp-row${ent.disabled ? " disabled" : ""}" data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
-          ${ent.moved ? `<ha-icon class="dp-flag" icon="mdi:swap-horizontal" title="Vom Device Manager hierher verschoben"></ha-icon>` : ""}
           <ha-icon icon="${e(icon)}"></ha-icon>
-          <span class="dp-row-name">${e(name)}</span>
+          <span class="dp-name-wrap">
+            <span class="dp-row-name">${e(name)}</span>${
+              ent.moved
+                ? `<ha-icon class="dp-flag" icon="mdi:swap-horizontal" title="Vom Device Manager hierher verschoben"></ha-icon>`
+                : ""
+            }
+          </span>
           ${ent.hidden ? `<ha-icon class="dp-flag muted" icon="mdi:eye-off-outline" title="Ausgeblendet"></ha-icon>` : ""}
           <span class="dp-state" data-state-of="${e(ent.id)}">${e(this._dpState(ent))}</span>
         </button>`;
@@ -2294,6 +2304,9 @@ class DeviceManagerPanel extends HTMLElement {
         return true;
       case "nav":
         this._navigate(el.dataset.path);
+        return true;
+      case "info-edit":
+        this._openDeviceInfoDialog(el.dataset.id);
         return true;
       case "inactive": {
         const key = el.dataset.key;
@@ -3856,6 +3869,39 @@ class DeviceManagerPanel extends HTMLElement {
       actions += `<button data-action="dlg-labels-save">Übernehmen</button>`;
     } else if (d.type === "update") {
       ({ title, body, actions } = this._updateDialogParts(d, cancel));
+    } else if (d.type === "device-info") {
+      const dev = this._device(d.deviceId);
+      title = "Geräteinformation bearbeiten";
+      body =
+        `${
+          dev && !dev.own
+            ? `<p class="hint small">Name: eigener Name in Home Assistant. Übrige Werte gehören der Integration –
+                 der Device Manager überschreibt sie (⇄); ↺ stellt den Wert der Integration wieder her.</p>`
+            : ""
+        }` +
+        INFO_FIELDS.map(([key, label]) => {
+          const reset = d.reset.has(key);
+          const own = dev && !dev.own && (key === "name" ? dev.renamed : (dev.overridden || []).includes(key));
+          const placeholder = key === "name" ? (dev && dev.name_original) || "" : "";
+          return `
+            <label class="field info-field">
+              <span>${e(label)}${own && !reset ? ` <ha-icon class="node-flag" icon="mdi:swap-horizontal" title="Überschrieben"></ha-icon>` : ""}</span>
+              <span class="info-input">
+                <input type="text" maxlength="250" autocomplete="off" data-field="${key}"
+                       value="${e(reset ? "" : d.values[key])}" placeholder="${e(reset ? "Wert der Integration" : placeholder)}"
+                       ${reset ? "disabled" : ""} />
+                ${
+                  own
+                    ? `<button type="button" class="icon-btn" data-action="dlg-info-reset" data-key="${key}"
+                               title="${reset ? "Doch eigenen Wert behalten" : "Wert der Integration wiederherstellen"}">
+                         <ha-icon icon="${reset ? "mdi:undo" : "mdi:restore"}"></ha-icon>
+                       </button>`
+                    : ""
+                }
+              </span>
+            </label>`;
+        }).join("");
+      actions += `<button data-action="dlg-info-save">Speichern</button>`;
     } else if (d.type === "add-devices") {
       const v = VIEWS[d.view];
       const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
@@ -4950,6 +4996,16 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-update-run":
         this._runUpdate();
         return;
+      case "dlg-info-save":
+        this._saveDeviceInfo();
+        return;
+      case "dlg-info-reset": {
+        const key = a.dataset.key;
+        if (this._dialog.reset.has(key)) this._dialog.reset.delete(key);
+        else this._dialog.reset.add(key);
+        this._renderDialog();
+        return;
+      }
       case "dlg-cancel": {
         // Kam der Dialog aus einem anderen (z. B. „Neues Label“ aus „Labels hinzufügen“), dorthin zurück
         const back = this._dialog.returnTo;
@@ -5030,6 +5086,11 @@ class DeviceManagerPanel extends HTMLElement {
   _onDialogInput(ev) {
     const d = this._dialog;
     if (!d) return;
+    if (d.type === "device-info") {
+      const key = ev.target.dataset && ev.target.dataset.field;
+      if (key) d.values[key] = ev.target.value;
+      return;
+    }
     if (d.type === "add-devices") {
       const t = ev.target;
       if (t.id === "dlg-search") {
@@ -5143,7 +5204,59 @@ class DeviceManagerPanel extends HTMLElement {
       else if (this._dialog.type === "area") this._saveArea();
       else if (this._dialog.type === "label") this._saveLabel();
       else if (this._dialog.type === "person" && this._dialog.mode === "create") this._savePerson();
+      else if (this._dialog.type === "device-info") this._saveDeviceInfo();
     }
+  }
+
+  /** Dialog „Geräteinformation bearbeiten“ (Stift auf der eigenen Geräteseite). */
+  _openDeviceInfoDialog(deviceId) {
+    const dev = this._device(deviceId);
+    if (!dev) return;
+    const values = {};
+    for (const [key] of INFO_FIELDS) values[key] = key === "name" ? dev.name : (dev.info || {})[key] || "";
+    this._openDialog({ type: "device-info", deviceId, values, initial: { ...values }, reset: new Set() });
+  }
+
+  /** Geänderte Felder nacheinander speichern (je Feld ein Befehl, wie beim Bearbeiten im Baum). */
+  async _saveDeviceInfo() {
+    const d = this._dialog;
+    if (!d || d.type !== "device-info" || d.saving) return;
+    const dev = this._device(d.deviceId);
+    if (!dev) {
+      this._closeDialog();
+      return;
+    }
+    const jobs = [];
+    for (const [key] of INFO_FIELDS) {
+      if (d.reset.has(key)) {
+        jobs.push({ key, reset: true });
+        continue;
+      }
+      const value = (d.values[key] || "").trim();
+      if (value === (d.initial[key] || "").trim()) continue;
+      if (key === "name" && dev.own && !value) {
+        this._dialogError("Der Name darf nicht leer sein.");
+        return;
+      }
+      jobs.push({ key, value: value || null });
+    }
+    if (!jobs.length) {
+      this._closeDialog();
+      return;
+    }
+    d.saving = true;
+    for (const job of jobs) {
+      try {
+        await this._hass.callWS({ type: "device_manager/device/update_info", device_id: dev.id, ...job });
+      } catch (err) {
+        d.saving = false;
+        this._dialogError(this._errMsg(err));
+        this._load();
+        return;
+      }
+    }
+    this._closeDialog();
+    this._load();
   }
 
   _dialogError(text) {
@@ -5389,8 +5502,23 @@ const STYLES = `
     color: var(--secondary-text-color);
   }
   .dp-row.disabled .dp-row-name, .dp-row.disabled .dp-state { opacity: 0.5; font-style: italic; }
-  .dp-row > .dp-flag { --mdc-icon-size: 14px; color: var(--primary-color); margin-right: -8px; }
-  .dp-row > .dp-flag.muted { color: var(--secondary-text-color); margin: 0; }
+  /* ⇄ direkt hinter dem Namen der Entität */
+  .dp-name-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .dp-name-wrap .dp-row-name { flex: 0 1 auto; }
+  .dp-name-wrap .dp-flag { flex: none; --mdc-icon-size: 14px; color: var(--primary-color); }
+  .dp-row > .dp-flag.muted { --mdc-icon-size: 14px; color: var(--secondary-text-color); }
+  /* Stift rechts oben in einer Karte (auf Höhe der Überschrift) */
+  .dp-head-btn {
+    margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; padding: 0; border: none; background: none; border-radius: 50%;
+    cursor: pointer; color: var(--secondary-text-color); --mdc-icon-size: 20px;
+  }
+  .dp-head-btn:hover { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  .dp-card-head > span { flex: 1; min-width: 0; }
+  /* Dialog „Geräteinformation bearbeiten“: Eingabe + ↺ in einer Zeile */
+  .info-input { display: flex; align-items: center; gap: 4px; }
+  .info-input input { flex: 1; min-width: 0; }
+  .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); vertical-align: -2px; }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
   .dp-inactive {
     display: flex; align-items: center; gap: 6px; width: 100%;
