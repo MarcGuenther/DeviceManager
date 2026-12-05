@@ -114,6 +114,13 @@ const OFFER_VIEWS = ["areas", "labels", "persons"];
 // (Kategorien speichern ihren Zustand dagegen im Backend).
 const LS_VIEW = "device_manager.view";
 const LS_COLLAPSED = "device_manager.collapsed";
+// Seitenleiste: Breite (per Griff am rechten Rand ziehbar) und eingeklappt
+// (Hamburger-Knopf; auf dem Handy klappt sie nach oben zusammen)
+const LS_ASIDE_WIDTH = "device_manager.aside_width";
+const LS_ASIDE_COLLAPSED = "device_manager.aside_collapsed";
+const ASIDE_DEFAULT = 320;
+const ASIDE_MIN = 220;
+const ASIDE_MAX = 800;
 
 // Anzeigenamen der Eigenschaften, die Device Tools ändern kann
 const DT_ATTR_LABELS = {
@@ -925,6 +932,11 @@ class DeviceManagerPanel extends HTMLElement {
       <div class="layout">
         <aside id="aside">
           <div class="aside-head">
+            <div class="head-left">
+            <button class="head-btn burger" id="aside-toggle" data-action="aside-toggle"
+                    title="Seitenleiste einklappen" aria-label="Seitenleiste einklappen" aria-expanded="true">
+              <ha-icon icon="mdi:menu"></ha-icon>
+            </button>
             <div class="view-wrap">
               <button class="view-switch" id="view-switch" data-action="view-menu"
                       aria-haspopup="menu" aria-expanded="false" title="Gruppierung wechseln">
@@ -938,6 +950,7 @@ class DeviceManagerPanel extends HTMLElement {
                   )
                   .join("")}
               </div>
+            </div>
             </div>
             <span class="head-tools">
               <button class="add" id="add-btn" data-action="group-create">
@@ -953,6 +966,8 @@ class DeviceManagerPanel extends HTMLElement {
           </div>
           <div id="tree"></div>
         </aside>
+        <div class="resizer" id="resizer" role="separator" aria-orientation="vertical"
+             title="Breite ziehen · Doppelklick: Standardbreite"></div>
         <main id="main"></main>
       </div>
       <div id="dialog-host"></div>
@@ -966,6 +981,11 @@ class DeviceManagerPanel extends HTMLElement {
     this._tree = root.getElementById("tree");
     this._main = root.getElementById("main");
     this._dialogHost = root.getElementById("dialog-host");
+
+    // Seitenleiste: gemerkte Breite und eingeklappt/ausgeklappt
+    this._setAsideWidth(Number(this._lsGet(LS_ASIDE_WIDTH, ASIDE_DEFAULT)) || ASIDE_DEFAULT);
+    this._setAsideCollapsed(!!this._lsGet(LS_ASIDE_COLLAPSED, false));
+    this._initResizer();
 
     // Event-Delegation: ein Listener für die ganze Leiste statt einer pro Element
     // (C#: wie ein Handler am Container, der per sender/OriginalSource unterscheidet)
@@ -1015,6 +1035,65 @@ class DeviceManagerPanel extends HTMLElement {
     });
 
     this._renderHead();
+  }
+
+  // ------------------------------------------------------------ Seitenleiste: Breite, einklappen
+
+  /** Breite setzen (begrenzt; rechts bleiben mindestens 300 px). */
+  _setAsideWidth(px) {
+    const max = Math.max(ASIDE_MIN, Math.min(ASIDE_MAX, window.innerWidth - 300));
+    this._asideWidth = Math.round(Math.min(Math.max(px, ASIDE_MIN), max));
+    // als Variable, damit die Handy-Ansicht (width: auto) weiter greift
+    this._aside.style.setProperty("--dm-aside-width", `${this._asideWidth}px`);
+  }
+
+  /** Ein-/ausklappen. Breit: Leiste schrumpft nach links; Handy: nach oben. */
+  _setAsideCollapsed(collapsed, save = false) {
+    this._aside.classList.toggle("collapsed", collapsed);
+    const btn = this.shadowRoot.getElementById("aside-toggle");
+    if (btn) {
+      const text = collapsed ? "Seitenleiste ausklappen" : "Seitenleiste einklappen";
+      btn.title = text;
+      btn.setAttribute("aria-label", text);
+      btn.setAttribute("aria-expanded", String(!collapsed));
+    }
+    if (collapsed) this._showViewMenu(false);
+    if (save) this._lsSet(LS_ASIDE_COLLAPSED, collapsed);
+  }
+
+  /**
+   * Griff zwischen Leiste und rechtem Bereich: ziehen ändert die Breite,
+   * Doppelklick setzt die Standardbreite. Pointer-Capture hält die Maus auch
+   * über der eingebetteten Geräteseite fest.
+   */
+  _initResizer() {
+    const handle = this.shadowRoot.getElementById("resizer");
+    const layout = this.shadowRoot.querySelector(".layout");
+    if (!handle) return;
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const left = this._aside.getBoundingClientRect().left;
+      handle.setPointerCapture(ev.pointerId);
+      handle.classList.add("active");
+      layout.classList.add("resizing");
+      const move = (e) => this._setAsideWidth(e.clientX - left);
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+        handle.classList.remove("active");
+        layout.classList.remove("resizing");
+        this._lsSet(LS_ASIDE_WIDTH, this._asideWidth);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+    handle.addEventListener("dblclick", () => {
+      this._setAsideWidth(ASIDE_DEFAULT);
+      this._lsSet(LS_ASIDE_WIDTH, this._asideWidth);
+    });
   }
 
   _renderAll() {
@@ -2764,6 +2843,9 @@ class DeviceManagerPanel extends HTMLElement {
           return;
         case "plus-menu":
           return; // öffnet nur das Menü (per CSS), sonst nichts
+        case "aside-toggle":
+          this._setAsideCollapsed(!this._aside.classList.contains("collapsed"), true);
+          return;
         // Unterebenen der Geräte (in allen Ansichten gleich)
         case "node-toggle":
           this._toggleNode(actionEl.dataset.key, actionEl.dataset.def === "1");
@@ -4489,9 +4571,31 @@ const STYLES = `
     /* Handy: Leiste oben, Geräteseite darunter mit fester Höhe */
     main.device-mode { height: calc(100vh - 56px); }
   }
+  /* Griff zum Ändern der Breite: liegt über dem rechten Rand der Leiste */
+  .resizer {
+    flex: none; width: 7px; margin: 0 -4px 0 -3px;
+    position: relative; z-index: 3;
+    cursor: col-resize; touch-action: none;
+  }
+  .resizer::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 3px;
+    background: var(--primary-color); opacity: 0; transition: opacity 0.15s;
+  }
+  .resizer:hover::after, .resizer.active::after { opacity: 0.6; }
+  .layout.resizing { cursor: col-resize; user-select: none; }
+  .layout.resizing main { pointer-events: none; }
+  /* Eingeklappt: nur noch der Hamburger-Knopf */
+  aside.collapsed { width: 44px; overflow: hidden; }
+  aside.collapsed #tree, aside.collapsed .view-wrap, aside.collapsed .head-tools { display: none; }
+  aside.collapsed .aside-head { justify-content: center; padding: 12px 0 8px 0; }
+  aside.collapsed + .resizer { display: none; }
   @media (max-width: 700px) {
     .layout { flex-direction: column; height: auto; }
     aside { width: auto; border-right: none; border-bottom: 1px solid var(--divider-color); }
+    .resizer { display: none; }
+    /* Handy: klappt nach oben zusammen – es bleibt eine schmale Zeile */
+    aside.collapsed { width: auto; }
+    aside.collapsed .aside-head { justify-content: flex-start; padding: 6px 12px; }
   }
 
   /* Device-Tools-Übersicht im rechten Bereich */
@@ -4657,6 +4761,9 @@ const STYLES = `
 
   /* Alle auf-/zuklappen und „+“ rechts in der Überschrift */
   .head-tools { display: flex; align-items: center; gap: 2px; }
+  .head-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .head-btn.burger { --mdc-icon-size: 20px; margin-left: -6px; }
+  aside.collapsed .head-btn.burger { margin-left: 0; }
   .head-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 28px; height: 28px; padding: 0;
