@@ -144,7 +144,7 @@ const DT_ATTR_LABELS = {
  *   Entitäten          gruppiert wie auf der Geräteseite von HA
  * Auf-/zugeklappt merkt sich der Browser (LS_TREE_OPEN).
  */
-const LS_TREE_OPEN = "device_manager.device_tree";
+const LS_TREE_OPEN = "device_manager.device_tree"; // alle Knoten starten zugeklappt
 const INFO_FIELDS = [
   ["name", "Name"],
   ["manufacturer", "Hersteller"],
@@ -236,7 +236,8 @@ class DeviceManagerPanel extends HTMLElement {
     this._applyViewDefaults(); // gilt auch, wenn das Panel in dieser Ansicht startet
     // Unterebenen der Geräte (siehe LS_TREE_OPEN): aufgeklappte Knoten
     const open = this._lsGet(LS_TREE_OPEN, []);
-    this._open = new Set(Array.isArray(open) ? open : []);
+    // (Einträge mit "!" stammen von früher offenen Standard-Knoten → weg)
+    this._open = new Set((Array.isArray(open) ? open : []).filter((k) => !String(k).startsWith("!")));
     this._edit = null; // Bearbeiten im Baum: { deviceId, key, value }
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
     this._related = new Map(); // Gerät → { loading } | { data } | { error }
@@ -1636,7 +1637,6 @@ class DeviceManagerPanel extends HTMLElement {
         icon,
         label,
         count: ids.length,
-        defOpen: true,
         bodyFn: () =>
           ids
             .map(
@@ -1754,7 +1754,6 @@ class DeviceManagerPanel extends HTMLElement {
         icon,
         label,
         count: list.length,
-        defOpen: true,
         bodyFn: () =>
           rows(active) + inactiveHead + (inactiveOpen ? rows(inactive) : ""),
       });
