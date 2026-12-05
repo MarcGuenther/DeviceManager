@@ -3723,8 +3723,6 @@ class DeviceManagerPanel extends HTMLElement {
       title = "Geräteinformation bearbeiten";
       const isOwn = (key) =>
         dev && !dev.own && (key === "name" ? dev.renamed : (dev.overridden || []).includes(key));
-      // Platz für ↺ nur, wenn mindestens ein Feld den Knopf hat – dann bei allen
-      const anyReset = INFO_FIELDS.some(([key]) => isOwn(key));
       body =
         `${
           dev && !dev.own
@@ -3743,8 +3741,7 @@ class DeviceManagerPanel extends HTMLElement {
           const resetTitle = reset
             ? "Doch eigenen Wert behalten"
             : `Wert der Integration wiederherstellen: ${original}`;
-          // Gibt es irgendwo ↺, bekommt jedes Feld rechts diesen Platz (alle gleich
-          // breit, Knöpfe bündig am rechten Rand); sonst reichen die Felder bis ganz rechts
+          // Alle Felder gleich lang bis zum rechten Rand; ↺ sitzt im Feld am Ende
           return `
             <label class="field info-field">
               <span class="info-label">${e(label)}${
@@ -3752,7 +3749,7 @@ class DeviceManagerPanel extends HTMLElement {
                   ? `<span class="info-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="Vom Device Manager überschrieben"></ha-icon>`
                   : ""
               }</span>
-              <span class="info-input">
+              <span class="info-input${own ? " has-reset" : ""}">
                 <input type="text" maxlength="250" autocomplete="off" data-field="${key}"
                        value="${e(reset ? "" : d.values[key])}"
                        placeholder="${e(reset ? `Wert der Integration: ${original}` : placeholder)}"
@@ -3763,9 +3760,7 @@ class DeviceManagerPanel extends HTMLElement {
                                title="${e(resetTitle)}" aria-label="${e(resetTitle)}">
                          <ha-icon icon="${reset ? "mdi:undo" : "mdi:restore"}"></ha-icon>
                        </button>`
-                    : anyReset
-                      ? `<span class="info-slot"></span>`
-                      : ""
+                    : ""
                 }
               </span>
             </label>`;
@@ -5394,15 +5389,18 @@ const STYLES = `
   .dp-head-btn:hover { background: var(--secondary-background-color); color: var(--primary-text-color); }
   .dp-card-head > span { flex: 1; min-width: 0; }
   /* Dialog „Geräteinformation bearbeiten“: Eingabe + ↺ in einer Zeile */
-  .field > .info-input { display: flex; align-items: center; gap: 4px; margin: 0; font-size: inherit; }
-  .info-input input { flex: 1; min-width: 0; }
+  .field > .info-input { margin: 0; font-size: inherit; }
   /* Titel mit „· ⇄“: alles auf einer Mittellinie */
   .field > .info-label { display: flex; align-items: center; gap: 4px; line-height: 16px; }
   .info-sep { color: var(--secondary-text-color); }
   .info-field .node-flag { --mdc-icon-size: 14px; color: var(--primary-color); display: inline-flex; }
-  /* Platz rechts für ↺ (gleich breit wie der Knopf), auch wenn keiner da ist */
-  .info-input .icon-btn, .info-slot { flex: none; width: 28px; height: 28px; margin-right: -4px; }
-  .info-input .icon-btn { opacity: 1; }
+  /* ↺ sitzt im Eingabefeld am rechten Ende; der Text endet davor */
+  .field > .info-input { position: relative; display: block; }
+  .info-input.has-reset input { padding-right: 36px; }
+  .info-input .icon-btn {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 28px; height: 28px; opacity: 1;
+  }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
   .dp-inactive {
     display: flex; align-items: center; gap: 6px; width: 100%;
