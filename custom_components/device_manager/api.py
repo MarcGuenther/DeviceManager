@@ -26,6 +26,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import async_device_tools_inventory, build_import
 from .ha_sync import HaSync, get_persons
+from .overrides import is_own_device
 from .migration import (
     async_create_replacements,
     async_remove_device_tools_entries,
@@ -140,6 +141,8 @@ async def ws_data(
             "name": device.name_by_user or device.name or "(ohne Namen)",
             "name_original": device.name,  # Name der Integration
             "renamed": bool(device.name_by_user),
+            # vom Device Manager angelegt: Werte werden direkt gesetzt, nie überschrieben
+            "own": is_own_device(device),
             "disabled": device.disabled_by is not None,
             "category_id": store.category_of(device.id),
             # Bereich aus HA – oder der Label-Unterbereich, zu dem es gehört
@@ -763,6 +766,12 @@ async def ws_device_update_info(
         connection.send_error(msg["id"], "not_found", "Das Gerät gibt es nicht mehr.")
         return
     value = (msg.get("value") or "").strip() or None
+    if msg["key"] == "name" and is_own_device(device):
+        # Eigenes Gerät: der Gerätename selbst ist unserer (leer = unverändert)
+        if value and not msg["reset"]:
+            dev_reg.async_update_device(device.id, name=value, name_by_user=None)
+        connection.send_result(msg["id"])
+        return
     if msg["key"] == "name":
         if msg["reset"] or value == device.name:
             value = None

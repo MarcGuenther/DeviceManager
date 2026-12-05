@@ -43,9 +43,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
+from .const import DOMAIN
 from .store import DeviceManagerStore, StoreError
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def is_own_device(device: dr.DeviceEntry) -> bool:
+    """Vom Device Manager selbst angelegtes Gerät? Dessen Werte gehören uns –
+    keine fremde Integration setzt sie zurück, also wird direkt geschrieben
+    statt überschrieben."""
+    return any(domain == DOMAIN for domain, *_ in device.identifiers)
 
 DEVICE_ATTRIBUTES = (
     "manufacturer",
@@ -121,6 +129,7 @@ class OverrideEngine:
         @callback
         def _started(_hass: HomeAssistant) -> None:
             self._started = True
+            self.async_absorb_own_devices()
             if self.active:
                 self.async_reconcile_all()
 
@@ -316,14 +325,25 @@ class OverrideEngine:
         """
         if key not in DEVICE_ATTRIBUTES:
             raise StoreError("invalid_key", f"„{key}“ lässt sich nicht überschreiben.")
+        dev_reg = dr.async_get(self._hass)
+        device = dev_reg.async_get(device_id)
+        if device is None:
+            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        if is_own_device(device):
+            # Eigenes Gerät: Wert direkt setzen (es gibt kein Original, das zurückkäme).
+            # Ein evtl. noch vorhandener Sollwert würde ihn sonst zurückdrehen.
+            rec = self._ov["devices"].get(device_id) or {}
+            (rec.get("attrs") or {}).pop(key, None)
+            self._ov["originals"]["devices"].get(device_id, {}).pop(key, None)
+            if not reset:
+                dev_reg.async_update_device(device_id, **{key: _to_registry(key, value)})
+            await self._store.async_save()
+            return
         if not self.active:
             raise StoreError(
                 "overrides_inactive",
                 "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
             )
-        device = dr.async_get(self._hass).async_get(device_id)
-        if device is None:
-            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
         devices = self._ov["devices"]
         rec = devices.get(device_id)
         attrs = (rec or {}).get("attrs") or {}
@@ -355,6 +375,45 @@ class OverrideEngine:
         self._cancel_save()
         await self._store.async_save()
 
+    @callback
+    def async_absorb_own_devices(self) -> None:
+        """Sollwerte eigener Geräte fest ins Gerät übernehmen.
+
+        Beim Umstieg von Device Tools hat der Device Manager Ersatzgeräte
+        angelegt; deren übrige Eigenschaften (z. B. Hardware-Version,
+        Seriennummer) standen danach als Überschreibung da. Eigene Geräte
+        brauchen das nicht: Die Werte werden direkt gesetzt, Sollwerte und
+        gemerkte Originale entfallen (sonst kämen beim Ausschalten die leeren
+        Originale zurück). Zusammenführungen bleiben erhalten.
+        """
+        dev_reg = dr.async_get(self._hass)
+        changed = False
+        for device_id, rec in list(self._ov["devices"].items()):
+            device = dev_reg.async_get(device_id)
+            if device is None or not is_own_device(device):
+                continue
+            desired = self.desired_device(device_id)
+            updates = {
+                key: _to_registry(key, value)
+                for key, value in desired.items()
+                if _plain(getattr(device, key, None)) != value
+            }
+            if updates:
+                try:
+                    dev_reg.async_update_device(device_id, **updates)
+                except (HomeAssistantError, ValueError) as err:
+                    _LOGGER.warning("Device Manager: Gerät %s nicht übernommen: %s", device_id, err)
+                    continue
+            if rec.get("attrs") or device_id in self._ov["originals"]["devices"]:
+                rec["attrs"] = {}
+                self._ov["originals"]["devices"].pop(device_id, None)
+                changed = True
+            if not rec.get("merge_from") and not rec.get("custom") and not rec.get("replaces"):
+                self._ov["devices"].pop(device_id, None)
+                changed = True
+        if changed:
+            self._schedule_save()
+
     # ------------------------------------------------------------------ Ein/Aus
 
     async def async_set_active(self, active: bool, device_tools_entries: int) -> None:
@@ -373,6 +432,7 @@ class OverrideEngine:
                     "Erst die Einträge von Device Tools entfernen – sonst setzen sich "
                     "beide gegenseitig zurück.",
                 )
+            self.async_absorb_own_devices()
             self._prune()
             self.given_up.clear()
             self._fights.clear()

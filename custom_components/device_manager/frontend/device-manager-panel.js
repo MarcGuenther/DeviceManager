@@ -1546,7 +1546,9 @@ class DeviceManagerPanel extends HTMLElement {
     const e = (v) => this._escape(v);
     return INFO_FIELDS.map(([key, label]) => {
       const value = key === "name" ? d.name : (d.info || {})[key];
-      const own = key === "name" ? !!d.renamed : (d.overridden || []).includes(key);
+      // ⇄ nur, wo ein fremder Wert überschrieben ist – eigene Geräte (vom
+      // Device Manager angelegt) haben ihre Werte direkt, ohne Original
+      const own = !d.own && (key === "name" ? !!d.renamed : (d.overridden || []).includes(key));
       const editing = this._edit && this._edit.deviceId === d.id && this._edit.key === key;
       if (editing) {
         return `
@@ -1785,7 +1787,13 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     // Sofort anzeigen; die echten Werte kommen mit dem Neuladen
-    if (ed.key === "name") {
+    if (ed.key === "name" && d.own) {
+      if (!value) {
+        this._renderTree(); // eigenes Gerät: Name darf nicht leer sein
+        return;
+      }
+      d.name = value;
+    } else if (ed.key === "name") {
       d.name = value || d.name_original || d.name;
       d.renamed = !!value && value !== d.name_original;
     } else {
