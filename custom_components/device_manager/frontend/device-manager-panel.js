@@ -1535,6 +1535,9 @@ class DeviceManagerPanel extends HTMLElement {
       if (attr === "entry_type") return e(ENTRY_TYPE[v ?? null] || v);
       return v === null || v === undefined || v === "" ? "—" : e(v);
     };
+    // Original: bei Device Tools 1.x nicht bekannt (nur in dessen Arbeitsspeicher)
+    const UNKNOWN = `<span class="dt-sub" title="Device Tools 1.x speichert Originalwerte nicht">unbekannt</span>`;
+    const original = (attr, c) => (c.original_known === false ? UNKNOWN : value(attr, c.original));
     const status = (c) =>
       c.applied
         ? `<ha-icon class="dt-ok" icon="mdi:check" title="In HA aktiv"></ha-icon>`
@@ -1548,7 +1551,7 @@ class DeviceManagerPanel extends HTMLElement {
               .map(
                 (c) => `<tr>
                   <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
-                  <td>${value(c.attr, c.original)}</td>
+                  <td>${original(c.attr, c)}</td>
                   <td><b>${value(c.attr, c.desired)}</b></td>
                   <td>${value(c.attr, c.current)}</td>
                   <td>${status(c)}</td>
@@ -1566,7 +1569,7 @@ class DeviceManagerPanel extends HTMLElement {
                 (r) => `<tr>
                   <td>${entName(r.entity_id)}</td>
                   ${withSource ? `<td>${devName(r.source_device_id)}</td>` : ""}
-                  <td>${devName(r.original)}</td>
+                  <td>${r.original_known === false ? UNKNOWN : devName(r.original)}</td>
                   <td>${devName(r.current)}</td>
                   <td>${status(r)}</td>
                 </tr>`
@@ -1590,12 +1593,17 @@ class DeviceManagerPanel extends HTMLElement {
         target = devName(it.target_id);
         body =
           `<p class="dt-line">Zusammengeführt aus: ${
-            it.sources.map((s) => `${devName(s.device_id)} <span class="dt-sub">(${s.entity_ids.length})</span>`).join(", ") || "—"
+            it.sources
+              .map((s) => `${devName(s.device_id)}${s.entity_ids ? ` <span class="dt-sub">(${s.entity_ids.length})</span>` : ""}`)
+              .join(", ") || "—"
           }</p>` + entityTable(it.entities, true);
       } else {
         target = it.target_id ? devName(it.target_id) : `<span class="dt-missing">${e(it.target_name || "Gerät fehlt")}</span>`;
         body =
           changesTable(it.changes) +
+          (it.sources.length
+            ? `<p class="dt-line">Zusammengeführt aus: ${it.sources.map((s) => devName(s.device_id)).join(", ")}</p>`
+            : "") +
           (it.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${it.entities.length}):</p>` : "") +
           entityTable(it.entities, false);
         if (!body) body = `<p class="dt-line dt-sub">Keine Änderungen gespeichert.</p>`;
@@ -1639,7 +1647,13 @@ class DeviceManagerPanel extends HTMLElement {
         <span><b>${entIds.size}</b> Entitäten betroffen</span>
         ${notApplied ? `<span class="dt-warn-text"><b>${notApplied}</b> Werte weichen in HA ab</span>` : ""}
         ${dt.loaded ? "" : `<span class="dt-warn-text">Device Tools ist nicht geladen</span>`}
-      </div>`;
+      </div>
+      ${
+        dt.entries.some((it) => it.legacy)
+          ? `<p class="hint">Device Tools 1.x: Originalwerte hält es nur im Arbeitsspeicher, sie sind hier unbekannt.
+             Bei den Geräte-Eigenschaften sind alle sechs gespeichert – auch die, die nie geändert wurden.</p>`
+          : ""
+      }`;
 
     this._main.innerHTML = `
       <div class="dt">

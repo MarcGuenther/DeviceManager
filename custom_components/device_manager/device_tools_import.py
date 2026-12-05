@@ -121,12 +121,18 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
                 note_device(entry.device_id)
         return entry
 
-    def entity_change(entity_id: str, key: str, desired: Any) -> dict[str, Any]:
-        """Eine Entitäts-Eigenschaft: Soll / Ist / Original."""
+    def entity_change(
+        entity_id: str, key: str, desired: Any, original_known: bool = True
+    ) -> dict[str, Any]:
+        """Eine Entitäts-Eigenschaft: Soll / Ist / Original.
+
+        original_known=False: Device Tools 1.x hält die Originale nur im
+        Speicher – dann ist das Original hier nicht bekannt.
+        """
         entry = note_entity(entity_id)
         current = _plain(getattr(entry, key, None)) if entry else None
         stored = originals["entities"].get(entity_id, {})
-        original = stored[key] if key in stored else current
+        original = stored[key] if key in stored else (current if original_known else None)
         if key == "device_id":
             note_device(desired)
             note_device(current)
@@ -136,16 +142,18 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
             "desired": desired,
             "current": current,
             "original": original,
-            "original_stored": key in stored,
+            "original_known": original_known or key in stored,
             "applied": current == desired,
         }
 
-    def device_change(device_id: str, key: str, desired: Any) -> dict[str, Any]:
+    def device_change(
+        device_id: str, key: str, desired: Any, original_known: bool = True
+    ) -> dict[str, Any]:
         """Eine Geräte-Eigenschaft: Soll / Ist / Original."""
         device = devices.async_get(device_id)
         current = _plain(getattr(device, key, None)) if device else None
         stored = originals["devices"].get(device_id, {})
-        original = stored[key] if key in stored else current
+        original = stored[key] if key in stored else (current if original_known else None)
         if key == "via_device_id":
             note_device(desired)
             note_device(current)
@@ -155,9 +163,61 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
             "desired": desired,
             "current": current,
             "original": original,
-            "original_stored": key in stored,
+            "original_known": original_known or key in stored,
             "applied": current == desired,
         }
+
+    def _read_legacy(item: dict[str, Any], entry_id: str, mod: dict[str, Any]) -> None:
+        """Device Tools 1.x: ein Eintrag je Gerät, alles in data["device_modification"].
+
+          modification_name       Titel des Eintrags
+          device_id / device_name Zielgerät (None bis zur ersten Ausführung)
+          attribute_modification  {manufacturer, model, sw_version, hw_version,
+                                   serial_number, via_device_id} – beim Anlegen mit
+                                   den damaligen Werten vorbelegt, also alle sechs
+          entity_modification     {"entities": [Registry-IDs]} – Entitäten am Gerät
+          merge_modification      {"devices": [Geräte-IDs]} – deren Entitäten
+                                   kommen auf das Zielgerät
+        Originalwerte hält 1.x nur im Arbeitsspeicher; hier also unbekannt.
+        """
+        item["type"] = "device"
+        item["legacy"] = True
+        item["target_name"] = mod.get("device_name") or mod.get("modification_name")
+        device_id = mod.get("device_id")
+        device = devices.async_get(device_id) if isinstance(device_id, str) else None
+        if device is None:
+            # Selbst angelegtes Gerät, dessen ID noch nicht eingetragen ist
+            device = devices.async_get_device(identifiers={(DT_DOMAIN, entry_id)})
+        if device is not None:
+            device_id = device.id
+            item["custom_device"] = any(ident[0] == DT_DOMAIN for ident in device.identifiers)
+        item["target_id"] = device_id if isinstance(device_id, str) else None
+        note_device(item["target_id"])
+
+        attrs = mod.get("attribute_modification") or {}
+        if item["target_id"] and isinstance(attrs, dict):
+            for key in DEVICE_ATTRIBUTES:
+                if key in attrs:
+                    item["changes"].append(
+                        device_change(item["target_id"], key, attrs[key] or None, original_known=False)
+                    )
+
+        ents = (mod.get("entity_modification") or {}).get("entities") or []
+        for registry_id in dict.fromkeys(ents):
+            # 1.x speichert die interne Registry-ID; async_get kennt beide Formen
+            reg = entities.async_get(registry_id)
+            entity_id = reg.entity_id if reg else registry_id
+            item["entities"].append(
+                {
+                    "entity_id": entity_id,
+                    **entity_change(entity_id, "device_id", item["target_id"], original_known=False),
+                }
+            )
+
+        for source_id in dict.fromkeys((mod.get("merge_modification") or {}).get("devices") or []):
+            note_device(source_id)
+            # Welche Entitäten von dort kamen, merkt sich 1.x nur im Speicher
+            item["sources"].append({"device_id": source_id, "entity_ids": None})
 
     result: list[dict[str, Any]] = []
     for entry in entries:
@@ -169,6 +229,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
             "entry_id": entry.entry_id,
             "title": entry.title,
             "type": mod_type,
+            "legacy": False,
             "target_id": target_id,
             "target_name": data.get("modification_entry_name"),
             "custom_device": bool(data.get("modification_is_custom_entry")),
@@ -176,10 +237,14 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
             "disabled": entry.disabled_by is not None,
             "changes": [],  # Eigenschaften des Ziels
             "entities": [],  # zugeordnete / zusammengeführte Entitäten
-            "sources": [],  # nur merge: Quellgeräte
+            "sources": [],  # merge: Quellgeräte
         }
 
-        if mod_type == "device":
+        legacy = data.get("device_modification") or (entry.options or {}).get("device_modification")
+        if mod_type is None and isinstance(legacy, dict):
+            _read_legacy(item, entry.entry_id, legacy)
+
+        elif mod_type == "device":
             if item["custom_device"]:
                 # Selbst angelegtes Gerät: Kennung ist (device_tools, entry_id)
                 device = devices.async_get_device(identifiers={(DT_DOMAIN, entry.entry_id)})
