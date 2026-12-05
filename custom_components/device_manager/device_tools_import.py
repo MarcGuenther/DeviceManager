@@ -19,7 +19,8 @@ Die Originalwerte (vor der Änderung) liegen in .storage/device_tools.original_d
 Fehlt ein Attribut dort, steuert Device Tools es nicht; dann ist der aktuelle
 Wert aus der Registry das Original.
 
-Hier wird nichts geschrieben – das Ergebnis dient der Übersicht vor der Übernahme.
+Hier wird nichts in HA geschrieben. async_device_tools_inventory() liefert die
+Übersicht, build_import() macht daraus die Sollwerte für den eigenen Speicher.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from homeassistant.util.json import load_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -296,3 +298,72 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
         "devices": device_info,
         "entities": entity_info,
     }
+
+
+def build_import(hass: HomeAssistant, inventory: dict[str, Any]) -> dict[str, Any]:
+    """Aus der Bestandsaufnahme die Sollwerte für den eigenen Speicher bauen.
+
+    Vorrang wie bei Device Tools: Gerät < Zusammenführen < Entität. Die Einträge
+    der Bestandsaufnahme sind schon so sortiert, spätere überschreiben frühere.
+    Originalwerte werden hier nicht übernommen – die stehen erst nach dem
+    Entfernen von Device Tools fest.
+    Liefert {"devices", "entities", "imported", "skipped"} (skipped = Texte).
+    """
+    entities_reg = er.async_get(hass)
+    now = dt_util.utcnow().isoformat()
+    devices: dict[str, dict[str, Any]] = {}
+    entities: dict[str, dict[str, Any]] = {}
+    imported: dict[str, dict[str, Any]] = {}
+    skipped: list[str] = []
+
+    def device_slot(device_id: str, item: dict[str, Any]) -> dict[str, Any]:
+        info = inventory["devices"].get(device_id) or {}
+        return devices.setdefault(
+            device_id,
+            {
+                "name": info.get("name") or item.get("target_name"),
+                "custom": bool(item.get("custom_device")),
+                "attrs": {},
+                "merge_from": [],
+                "source": f"{DT_DOMAIN}:{item['entry_id']}",
+            },
+        )
+
+    def entity_slot(entity_id: str, item: dict[str, Any]) -> dict[str, Any] | None:
+        reg = entities_reg.async_get(entity_id)
+        if reg is None:
+            skipped.append(f"{item['title']}: Entität {entity_id} gibt es nicht mehr")
+            return None
+        slot = entities.setdefault(reg.id, {"entity_id": reg.entity_id})
+        slot["source"] = f"{DT_DOMAIN}:{item['entry_id']}"
+        return slot
+
+    for item in inventory["entries"]:
+        target = item.get("target_id")
+        if item["type"] in ("device", "merge"):
+            if not target:
+                skipped.append(f"{item['title']}: Zielgerät nicht gefunden")
+                continue
+            slot = device_slot(target, item)
+            for change in item["changes"]:
+                slot["attrs"][change["attr"]] = change["desired"]
+            for source in item["sources"]:
+                if source["device_id"] not in slot["merge_from"] and source["device_id"] != target:
+                    slot["merge_from"].append(source["device_id"])
+            # Beim Zusammenführen gilt das ganze Quellgerät (auch künftige
+            # Entitäten) – die einzelnen Entitäten nicht extra speichern.
+            if item["type"] == "device":
+                for row in item["entities"]:
+                    if (eslot := entity_slot(row["entity_id"], item)) is not None:
+                        eslot["device_id"] = target
+        elif item["type"] == "entity":
+            if (eslot := entity_slot(target, item)) is None:
+                continue
+            for change in item["changes"]:
+                eslot[change["attr"]] = change["desired"]
+        else:
+            skipped.append(f"{item['title']}: unbekannter Typ")
+            continue
+        imported[item["entry_id"]] = {"title": item["title"], "at": now}
+
+    return {"devices": devices, "entities": entities, "imported": imported, "skipped": skipped}

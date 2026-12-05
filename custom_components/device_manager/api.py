@@ -23,7 +23,7 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
-from .device_tools_import import async_device_tools_inventory
+from .device_tools_import import async_device_tools_inventory, build_import
 from .ha_sync import HaSync, get_persons
 from .store import UNCHANGED, DeviceManagerStore, StoreError
 
@@ -65,6 +65,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_settings_preview,
         ws_settings_save,
         ws_device_tools_inventory,
+        ws_device_tools_import,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -867,5 +868,44 @@ async def ws_device_tools_inventory(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Alle Änderungen der Integration Device Tools auflisten (nur lesen)."""
-    connection.send_result(msg["id"], await async_device_tools_inventory(hass))
+    """Alle Änderungen der Integration Device Tools auflisten (nur lesen).
+
+    Je Eintrag zusätzlich "imported": wann er in den Device Manager übernommen
+    wurde (oder null).
+    """
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    inventory = await async_device_tools_inventory(hass)
+    imported = store.overrides["imported"]
+    for item in inventory["entries"]:
+        item["imported"] = (imported.get(item["entry_id"]) or {}).get("at")
+    inventory["overrides_active"] = store.overrides["active"]
+    connection.send_result(msg["id"], inventory)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/import"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_tools_import(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Sollwerte aller Device-Tools-Einträge in den eigenen Speicher übernehmen.
+
+    In HA wird dabei nichts geändert (die Mechanik ist noch nicht aktiv).
+    Erneutes Übernehmen ersetzt den vorigen Stand.
+    """
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    result = build_import(hass, await async_device_tools_inventory(hass))
+    await store.async_import_overrides(result["devices"], result["entities"], result["imported"])
+    connection.send_result(
+        msg["id"],
+        {
+            "devices": len(result["devices"]),
+            "entities": len(result["entities"]),
+            "entries": len(result["imported"]),
+            "skipped": result["skipped"],
+        },
+    )

@@ -1456,6 +1456,20 @@ class DeviceManagerPanel extends HTMLElement {
     if (this._mainMode === "devicetools") this._renderMain();
   }
 
+  /** Sollwerte aller Einträge in den eigenen Speicher übernehmen (HA bleibt unverändert). */
+  async _importDeviceTools() {
+    if (this._dtImporting) return;
+    this._dtImporting = true;
+    this._renderMain();
+    const res = await this._call({ type: "device_manager/device_tools/import" });
+    this._dtImporting = false;
+    if (res) {
+      this._dtImportResult = res;
+      this._toast(`Übernommen: ${res.entries} Einträge (${res.devices} Geräte, ${res.entities} Entitäten)`);
+    }
+    await this._loadDeviceTools();
+  }
+
   /** Klicks im rechten Bereich (nur in der Übersicht relevant). */
   _onMainClick(ev) {
     if (this._mainMode !== "devicetools") return;
@@ -1468,6 +1482,9 @@ class DeviceManagerPanel extends HTMLElement {
       case "close":
         this._mainMode = null;
         this._renderMain();
+        break;
+      case "import":
+        this._importDeviceTools();
         break;
       case "device":
         // Gerät öffnen (nur wenn es das Gerät gibt)
@@ -1495,8 +1512,8 @@ class DeviceManagerPanel extends HTMLElement {
         <button class="head-btn" data-dt="reload" title="Neu laden" aria-label="Neu laden"><ha-icon icon="mdi:refresh"></ha-icon></button>
         <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
       </div>
-      <p class="hint">Nur Anzeige: Diese Änderungen soll der Device Manager später übernehmen.
-        Noch wird nichts übernommen und in HA nichts verändert.</p>`;
+      <p class="hint">Diese Änderungen nimmt Device Tools derzeit vor. „Übernehmen“ speichert die
+        Sollwerte im Device Manager – in HA ändert sich dabei nichts, Device Tools bleibt zuständig.</p>`;
 
     if (this._dtError) {
       this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._dtError)}</p></div>`;
@@ -1578,6 +1595,10 @@ class DeviceManagerPanel extends HTMLElement {
           </table>`;
     const badges = (it) =>
       [
+        it.imported ? `<span class="dt-badge dt-badge-ok" title="Übernommen am ${e(new Date(it.imported).toLocaleString())}">übernommen</span>` : "",
+        it.custom_device
+          ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört Device Tools und muss beim Umstieg neu angelegt werden (neue Geräte-ID)">selbst angelegt</span>`
+          : "",
         it.disabled ? `<span class="dt-badge">deaktiviert</span>` : "",
         !it.disabled && it.state !== "loaded" ? `<span class="dt-badge">${e(it.state)}</span>` : "",
       ].join("");
@@ -1638,6 +1659,8 @@ class DeviceManagerPanel extends HTMLElement {
       for (const r of it.entities) entIds.add(r.entity_id);
       for (const c of it.changes) if (c.attr === "via_device_id" && c.desired) devIds.add(c.desired);
     }
+    const importedCount = dt.entries.filter((it) => it.imported).length;
+    const customCount = dt.entries.filter((it) => it.custom_device).length;
     const notApplied =
       dt.entries.reduce((n, it) => n + it.changes.filter((c) => !c.applied).length + it.entities.filter((r) => !r.applied).length, 0);
     const summary = `
@@ -1648,6 +1671,28 @@ class DeviceManagerPanel extends HTMLElement {
         ${notApplied ? `<span class="dt-warn-text"><b>${notApplied}</b> Werte weichen in HA ab</span>` : ""}
         ${dt.loaded ? "" : `<span class="dt-warn-text">Device Tools ist nicht geladen</span>`}
       </div>
+      <div class="dt-import">
+        <button class="dt-btn" data-dt="import" ${this._dtImporting ? "disabled" : ""}>
+          <ha-icon icon="mdi:database-import-outline"></ha-icon>
+          ${importedCount ? "Erneut übernehmen" : "In Device Manager übernehmen"}
+        </button>
+        <span class="dt-sub">
+          ${
+            importedCount
+              ? `${importedCount} von ${dt.entries.length} übernommen` +
+                (importedCount < dt.entries.length ? " – erneutes Übernehmen ersetzt den bisherigen Stand" : "")
+              : "Noch nichts übernommen"
+          }
+          · ${customCount} selbst angelegte Geräte
+        </span>
+      </div>
+      ${
+        this._dtImportResult && this._dtImportResult.skipped.length
+          ? `<div class="dt-skipped"><b>Nicht übernommen:</b><ul>${this._dtImportResult.skipped
+              .map((s) => `<li>${e(s)}</li>`)
+              .join("")}</ul></div>`
+          : ""
+      }
       ${
         dt.entries.some((it) => it.legacy)
           ? `<p class="hint">Device Tools 1.x: Originalwerte hält es nur im Arbeitsspeicher, sie sind hier unbekannt.
@@ -3515,6 +3560,22 @@ const STYLES = `
   }
   .dt-link:hover { text-decoration: underline; }
   .dt-missing { color: var(--error-color, #db4437); }
+  .dt-badge-ok { background: rgba(67, 160, 71, 0.18); color: var(--success-color, #43a047); }
+  .dt-badge-warn { background: rgba(255, 166, 0, 0.18); color: var(--warning-color, #ffa600); }
+  .dt-import { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 12px 0 4px; }
+  .dt-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: none; border-radius: 18px; padding: 8px 16px; cursor: pointer;
+    background: var(--primary-color); color: var(--text-primary-color, #fff);
+    font-size: 14px; font-weight: 500; --mdc-icon-size: 18px;
+  }
+  .dt-btn:hover { filter: brightness(1.1); }
+  .dt-btn[disabled] { opacity: 0.5; cursor: default; }
+  .dt-skipped {
+    margin: 8px 0; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+    background: rgba(255, 166, 0, 0.12);
+  }
+  .dt-skipped ul { margin: 4px 0 0; padding-left: 18px; }
   .dt-ok { color: var(--success-color, #43a047); --mdc-icon-size: 18px; }
   .dt-warn { color: var(--warning-color, #ffa600); --mdc-icon-size: 18px; }
   .dt-warn-text { color: var(--warning-color, #ffa600); }

@@ -27,7 +27,10 @@ Aufbau der Datei (Feld "data"):
   # "person:<id>", "cat:<id>", "sub:<id>"; created = von uns angelegt
   "managed_labels": {"<key>": {"label_id": "...", "created": true}, ...},
   "settings": {...},                  # globale Einstellungen, siehe DEFAULT_SETTINGS
-  "unassigned_collapsed": false
+  "unassigned_collapsed": false,
+  # Änderungen an Geräten/Entitäten in HA (Ersatz für „Device Tools“), siehe
+  # EMPTY_OVERRIDES. Solange "active" false ist, wird nichts angewendet.
+  "overrides": {...}
 }
 
 Ältere Dateien: "person_labels" wird nach "managed_labels" übernommen,
@@ -85,6 +88,59 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 
+def empty_overrides() -> dict[str, Any]:
+    """Leere Änderungsdaten (Geräte/Entitäten in HA überschreiben).
+
+    {
+      "active": false,          # Mechanik an/aus – erst nach dem Umstieg an
+      "devices": {              # je Geräte-ID
+        "<device_id>": {
+          "name": "SONY …",     # Name zur Anzeige / zum Neuanlegen
+          "custom": false,      # true = Gerät stammt von Device Tools und muss
+                                #        beim Umstieg neu angelegt werden
+          "attrs": {"manufacturer": "SONY", ...},   # Sollwerte
+          "merge_from": ["<device_id>", ...],      # Entitäten dieser Geräte hierher
+          "source": "device_tools:<entry_id>"
+        }
+      },
+      "entities": {             # je Registry-ID der Entität (bleibt bei Umbenennung gleich)
+        "<registry_id>": {
+          "entity_id": "sensor.x",    # nur zur Anzeige
+          "device_id": "<device_id>", # Soll-Gerät (fehlt = nicht ändern)
+          "entity_category": null,    # nur wenn gesetzt: null/"config"/"diagnostic"
+          "source": "device_tools:<entry_id>"
+        }
+      },
+      "originals": {"devices": {}, "entities": {}},   # Originalwerte (ab Umstieg)
+      "imported": {"<entry_id>": {"title": "...", "at": "<ISO-Zeit>"}}
+    }
+    """
+    return {
+        "active": False,
+        "devices": {},
+        "entities": {},
+        "originals": {"devices": {}, "entities": {}},
+        "imported": {},
+    }
+
+
+def _clean_overrides(raw: Any) -> dict[str, Any]:
+    """Geladene Änderungsdaten auf die erwartete Form bringen."""
+    result = empty_overrides()
+    if not isinstance(raw, dict):
+        return result
+    result["active"] = bool(raw.get("active", False))
+    for key in ("devices", "entities", "imported"):
+        if isinstance(raw.get(key), dict):
+            result[key] = {str(k): v for k, v in raw[key].items() if isinstance(v, dict)}
+    originals = raw.get("originals")
+    if isinstance(originals, dict):
+        for key in ("devices", "entities"):
+            if isinstance(originals.get(key), dict):
+                result["originals"][key] = originals[key]
+    return result
+
+
 def clean_settings(raw: Any, base: dict[str, Any] | None = None) -> dict[str, Any]:
     """Einstellungen bereinigen; `raw` darf nur einen Teil enthalten."""
     settings = dict(DEFAULT_SETTINGS if base is None else base)
@@ -140,6 +196,7 @@ class DeviceManagerStore:
         self.managed_labels: dict[str, dict[str, Any]] = {}
         self.settings: dict[str, Any] = dict(DEFAULT_SETTINGS)
         self.unassigned_collapsed: bool = False
+        self.overrides: dict[str, Any] = empty_overrides()
 
     # ------------------------------------------------------------------ Laden/Speichern
 
@@ -167,6 +224,7 @@ class DeviceManagerStore:
             self.managed_labels = {}
             self.settings = dict(DEFAULT_SETTINGS)
             self.unassigned_collapsed = False
+            self.overrides = empty_overrides()
             await self._async_save(fire_event=False)
             return
 
@@ -230,6 +288,7 @@ class DeviceManagerStore:
         }
         self.settings = clean_settings(data.get("settings"))
         self.unassigned_collapsed = bool(data.get("unassigned_collapsed", False))
+        self.overrides = _clean_overrides(data.get("overrides"))
 
     def _repair_tree(self) -> None:
         """Kaputte Verweise reparieren (unbekannte Eltern, Kreise) → Hauptkategorie.
@@ -266,6 +325,7 @@ class DeviceManagerStore:
                 "managed_labels": self.managed_labels,
                 "settings": self.settings,
                 "unassigned_collapsed": self.unassigned_collapsed,
+                "overrides": self.overrides,
             }
         )
         if fire_event:
@@ -546,6 +606,19 @@ class DeviceManagerStore:
                 target[person_id] = value
             else:
                 target.pop(person_id, None)
+        await self._async_save()
+
+    async def async_import_overrides(
+        self,
+        devices: dict[str, dict[str, Any]],
+        entities: dict[str, dict[str, Any]],
+        imported: dict[str, dict[str, Any]],
+    ) -> None:
+        """Sollwerte (aus Device Tools) übernehmen. Ersetzt die bisher übernommenen
+        Geräte/Entitäten; Originalwerte und der Schalter "active" bleiben."""
+        self.overrides["devices"] = devices
+        self.overrides["entities"] = entities
+        self.overrides["imported"] = imported
         await self._async_save()
 
     async def async_assign_person(self, device_ids: list[str], person_id: str | None) -> None:
