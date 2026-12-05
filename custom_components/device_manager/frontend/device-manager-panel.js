@@ -5487,16 +5487,17 @@ const STYLES = `
   .layout.resizing { cursor: col-resize; user-select: none; }
   .layout.resizing main { pointer-events: none; }
   /* Eingeklappt: nur noch der Hamburger-Knopf */
-  aside.collapsed { width: 44px; overflow: hidden; }
-  aside.collapsed #tree, aside.collapsed .view-wrap, aside.collapsed .head-tools { display: none; }
-  aside.collapsed .aside-head { justify-content: center; padding: 12px 0 8px 0; }
-  aside.collapsed + .resizer { display: none; }
+  /* Einklappen (☰) gibt es nur hochkant/Handy, um Platz für den Inhalt zu
+     schaffen; breit bleibt die Leiste immer offen (Breite per Ziehen) */
+  .head-btn.burger { display: none; }
   @media (max-width: 700px) {
     .layout { flex-direction: column; height: auto; }
     aside { width: auto; border-right: none; border-bottom: 1px solid var(--divider-color); }
     .resizer { display: none; }
     /* Handy: klappt nach oben zusammen – es bleibt eine schmale Zeile */
-    aside.collapsed { width: auto; }
+    .head-btn.burger { display: inline-flex; }
+    aside.collapsed { width: auto; overflow: hidden; }
+    aside.collapsed #tree, aside.collapsed .view-wrap, aside.collapsed .head-tools { display: none; }
     aside.collapsed .aside-head { justify-content: flex-start; padding: 6px 12px; }
   }
 
