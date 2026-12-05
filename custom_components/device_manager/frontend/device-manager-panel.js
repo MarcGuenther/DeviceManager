@@ -119,6 +119,7 @@ const LS_COLLAPSED = "device_manager.collapsed";
 const LS_ASIDE_WIDTH = "device_manager.aside_width";
 const LS_ASIDE_COLLAPSED = "device_manager.aside_collapsed";
 const LS_SELECTED = "device_manager.selected"; // zuletzt angezeigtes Gerät
+const LS_TABS = "device_manager.tabs"; // geöffnete Geräte (Tabs)
 const ASIDE_DEFAULT = 320;
 const ASIDE_MIN = 220;
 const ASIDE_MAX = 800;
@@ -209,6 +210,10 @@ class DeviceManagerPanel extends HTMLElement {
     // ID des Geräts, dessen Seite rechts angezeigt wird. Gemerkt (LS_SELECTED),
     // weil HA das Panel beim Wegnavigieren verwirft und neu anlegt
     this._sel = this._lsGet(LS_SELECTED, null) || null;
+    // Geöffnete Geräte als Tabs über dem Inhalt (gemerkt, Reihenfolge wie geöffnet)
+    const tabs = this._lsGet(LS_TABS, []);
+    this._tabs = Array.isArray(tabs) ? tabs.filter((t) => typeof t === "string") : [];
+    if (this._sel && !this._tabs.includes(this._sel)) this._tabs.push(this._sel);
     this._scrollToSel = true; // nach dem Laden das Gerät links in Sicht bringen
     // Rechter Bereich zeigt statt einer Geräteseite die Übersicht (⇄) oder die Einstellungen
     this._mainMode = null; // null | "overview" | "settings"
@@ -264,9 +269,86 @@ class DeviceManagerPanel extends HTMLElement {
     return this._sel;
   }
 
+  /** Gerät anzeigen; es bekommt dabei einen Tab (falls noch keiner offen ist). */
   set _selected(id) {
     this._sel = id || null;
     this._lsSet(LS_SELECTED, this._sel);
+    if (this._sel && !this._tabs.includes(this._sel)) {
+      this._tabs.push(this._sel);
+      this._lsSet(LS_TABS, this._tabs);
+    }
+  }
+
+  // ------------------------------------------------------------ Tabs über dem Inhalt
+  // Je geöffnetem Gerät ein Tab (this._tabs, gemerkt in LS_TABS). Aktiv ist der
+  // Tab von this._selected, solange rechts keine Übersicht/Einstellungen stehen.
+
+  _renderTabs() {
+    const host = this._tabsEl;
+    if (!host) return;
+    const e = (v) => this._escape(v);
+    const tabs = this._data ? this._tabs.map((id) => this._device(id)).filter(Boolean) : [];
+    host.hidden = !tabs.length;
+    if (!tabs.length) {
+      host.innerHTML = "";
+      return;
+    }
+    const activeId = this._mainMode ? null : this._selected;
+    host.innerHTML =
+      tabs
+        .map(
+          (d) => `
+        <div class="tab${d.id === activeId ? " active" : ""}${d.disabled ? " disabled" : ""}" role="tab"
+             aria-selected="${d.id === activeId}" data-tab="${e(d.id)}" title="${e(d.name)}">
+          <span class="tab-name">${e(d.name)}</span>
+          <button class="tab-close" data-tab-close="${e(d.id)}" title="Tab schließen" aria-label="Tab schließen">
+            <ha-icon icon="mdi:close"></ha-icon>
+          </button>
+        </div>`
+        )
+        .join("") +
+      `<button class="tab tab-all" data-tabs-close-all title="Alle Tabs schließen" aria-label="Alle Tabs schließen">
+         <ha-icon icon="mdi:close-box-multiple-outline"></ha-icon>
+       </button>`;
+    const active = host.querySelector(".tab.active");
+    if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  _onTabsClick(ev) {
+    const close = ev.target.closest("[data-tab-close]");
+    if (close) {
+      this._closeTab(close.dataset.tabClose);
+      return;
+    }
+    if (ev.target.closest("[data-tabs-close-all]")) {
+      this._closeAllTabs();
+      return;
+    }
+    const tab = ev.target.closest("[data-tab]");
+    if (tab) this._openDeviceFromMain(tab.dataset.tab);
+  }
+
+  /** Tab schließen; war er aktiv, kommt der rechte Nachbar dran (sonst der linke). */
+  _closeTab(id) {
+    const i = this._tabs.indexOf(id);
+    if (i < 0) return;
+    this._tabs.splice(i, 1);
+    this._lsSet(LS_TABS, this._tabs);
+    if (this._selected === id) {
+      const next = this._tabs[i] || this._tabs[i - 1] || null;
+      this._selected = next;
+      this._anchor = next;
+    }
+    this._renderTree();
+    this._renderMain();
+  }
+
+  _closeAllTabs() {
+    this._tabs = [];
+    this._lsSet(LS_TABS, this._tabs);
+    if (!this._mainMode) this._selected = null;
+    this._renderTree();
+    this._renderMain();
   }
 
   // ------------------------------------------------------------ Eigenschaften von HA
@@ -317,6 +399,12 @@ class DeviceManagerPanel extends HTMLElement {
       this._error = null;
       this._entsByDev = null;
       if (this._selected && !this._device(this._selected)) this._selected = null;
+      // Tabs gelöschter Geräte schließen
+      const alive = this._tabs.filter((id) => this._device(id));
+      if (alive.length !== this._tabs.length) {
+        this._tabs = alive;
+        this._lsSet(LS_TABS, this._tabs);
+      }
       this._pruneOpen();
     } catch (err) {
       this._error = this._errMsg(err);
@@ -1008,7 +1096,10 @@ class DeviceManagerPanel extends HTMLElement {
         </aside>
         <div class="resizer" id="resizer" role="separator" aria-orientation="vertical"
              title="Breite ziehen · Doppelklick: Standardbreite"></div>
-        <main id="main"></main>
+        <div class="content">
+          <div class="tabs" id="tabs" role="tablist" hidden></div>
+          <main id="main"></main>
+        </div>
       </div>
       <div id="dialog-host"></div>
       <div id="toast" class="toast"></div>
@@ -1020,6 +1111,13 @@ class DeviceManagerPanel extends HTMLElement {
     this._aside = root.getElementById("aside");
     this._tree = root.getElementById("tree");
     this._main = root.getElementById("main");
+    this._tabsEl = root.getElementById("tabs");
+    this._tabsEl.addEventListener("click", (ev) => this._onTabsClick(ev));
+    // Mittlere Maustaste schließt einen Tab (wie im Browser)
+    this._tabsEl.addEventListener("auxclick", (ev) => {
+      const tab = ev.button === 1 && ev.target.closest("[data-tab]");
+      if (tab) this._closeTab(tab.dataset.tab);
+    });
     this._dialogHost = root.getElementById("dialog-host");
 
     // Seitenleiste: gemerkte Breite und eingeklappt/ausgeklappt
@@ -2162,6 +2260,7 @@ class DeviceManagerPanel extends HTMLElement {
    */
   _renderMain() {
     if (!this._main) return;
+    this._renderTabs();
     const dev = this._selected ? this._device(this._selected) : null;
     // Eigene Geräteseite (Standard) – die HA-Seite gibt es per Knopf in der Kopfzeile
     if (!this._mainMode && dev && this._devicePage === "own") {
@@ -5330,7 +5429,39 @@ const STYLES = `
     background: var(--card-background-color);
     border-right: 1px solid var(--divider-color);
   }
-  main { flex: 1; overflow-y: auto; padding: 16px; }
+  /* Rechts: Tabs oben, darunter der Inhalt */
+  .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+  .tabs {
+    flex: none; display: flex; align-items: flex-end; gap: 2px;
+    padding: 6px 8px 0; border-bottom: 1px solid var(--divider-color);
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+  }
+  .tabs[hidden] { display: none; }
+  .tab {
+    flex: none; display: flex; align-items: center; gap: 2px;
+    max-width: 220px; height: 34px; box-sizing: border-box; margin-bottom: -1px;
+    padding: 0 4px 0 12px; font: inherit; font-size: 13px; cursor: pointer;
+    color: var(--secondary-text-color); background: none;
+    border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0;
+    user-select: none;
+  }
+  .tab:hover:not(.active) { background: var(--secondary-background-color); color: var(--primary-text-color); }
+  /* Aktiver Tab geht nahtlos in den Inhalt über */
+  .tab.active {
+    color: var(--primary-text-color); background: var(--primary-background-color);
+    border-color: var(--divider-color); border-bottom: 1px solid var(--primary-background-color);
+  }
+  .tab.disabled .tab-name { font-style: italic; opacity: 0.6; }
+  .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab-close {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; padding: 0; margin-left: 2px; border: none; border-radius: 50%;
+    background: none; color: inherit; cursor: pointer; --mdc-icon-size: 16px;
+  }
+  .tab-close:hover { background: var(--divider-color); }
+  /* Kleiner Tab am Ende: alle schließen */
+  .tab.tab-all { padding: 0 8px; --mdc-icon-size: 18px; }
   /* Eingebettete Geräteseite: füllt den Bereich, scrollt selbst */
   main.device-mode { padding: 0; overflow: hidden; position: relative; min-width: 0; }
   main.device-mode > ha-config-devices { display: block; height: 100%; }
