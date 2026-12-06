@@ -279,26 +279,50 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   // ------------------------------------------------------------ Tabs über dem Inhalt
-  // Je geöffnetem Gerät ein Tab (this._tabs, gemerkt in LS_TABS). Aktiv ist der
-  // Tab von this._selected, solange rechts keine Übersicht/Einstellungen stehen.
+  // Je geöffnetem Gerät ein Tab (this._tabs, gemerkt in LS_TABS), dazu je ein
+  // Tab für die ⇄-Übersicht ("@overview") und die Einstellungen ("@settings").
+  // Aktiv: Übersicht/Einstellungen, wenn sie rechts stehen, sonst this._selected.
+
+  /** Anzeige eines Tabs: { id, name, icon?, disabled? } oder null (Gerät weg). */
+  _tabInfo(id) {
+    if (id === "@overview") return { id, name: "Überschrieben", icon: "mdi:swap-horizontal-bold" };
+    if (id === "@settings") return { id, name: "Einstellungen", icon: "mdi:cog" };
+    const d = this._device(id);
+    return d ? { id, name: d.name, disabled: d.disabled } : null;
+  }
+
+  _activeTab() {
+    return this._mainMode ? `@${this._mainMode}` : this._selected;
+  }
+
+  /** Tab nach vorn holen (Gerät, Übersicht oder Einstellungen). */
+  _activateTab(id) {
+    if (id === "@overview") this._openOverview();
+    else if (id === "@settings") {
+      // Offene Einstellungen behalten ihren Stand (auch ungespeicherte Änderungen)
+      if (this._set) this._showMain("settings");
+      else this._openSettings();
+    } else this._openDeviceFromMain(id);
+  }
 
   _renderTabs() {
     const host = this._tabsEl;
     if (!host) return;
     const e = (v) => this._escape(v);
-    const tabs = this._data ? this._tabs.map((id) => this._device(id)).filter(Boolean) : [];
+    const tabs = this._data ? this._tabs.map((id) => this._tabInfo(id)).filter(Boolean) : [];
     host.hidden = !tabs.length;
     if (!tabs.length) {
       host.innerHTML = "";
       return;
     }
-    const activeId = this._mainMode ? null : this._selected;
+    const activeId = this._activeTab();
     host.innerHTML =
       tabs
         .map(
           (d) => `
         <div class="tab${d.id === activeId ? " active" : ""}${d.disabled ? " disabled" : ""}" role="tab"
              aria-selected="${d.id === activeId}" data-tab="${e(d.id)}" title="${e(d.name)}">
+          ${d.icon ? `<ha-icon class="tab-icon" icon="${d.icon}"></ha-icon>` : ""}
           <span class="tab-name">${e(d.name)}</span>
           <button class="tab-close" data-tab-close="${e(d.id)}" title="Tab schließen" aria-label="Tab schließen">
             <ha-icon icon="mdi:close"></ha-icon>
@@ -324,20 +348,30 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     const tab = ev.target.closest("[data-tab]");
-    if (tab) this._openDeviceFromMain(tab.dataset.tab);
+    if (tab && tab.dataset.tab !== this._activeTab()) this._activateTab(tab.dataset.tab);
   }
 
   /** Tab schließen; war er aktiv, kommt der rechte Nachbar dran (sonst der linke). */
   _closeTab(id) {
     const i = this._tabs.indexOf(id);
-    if (i < 0) return;
-    this._tabs.splice(i, 1);
-    this._lsSet(LS_TABS, this._tabs);
-    if (this._selected === id) {
-      const next = this._tabs[i] || this._tabs[i - 1] || null;
-      this._selected = next;
-      this._anchor = next;
+    if (i >= 0) {
+      this._tabs.splice(i, 1);
+      this._lsSet(LS_TABS, this._tabs);
     }
+    if (this._activeTab() !== id) {
+      this._renderTree();
+      this._renderMain();
+      return;
+    }
+    if (id === "@settings") this._set = null; // Einstellungen beim nächsten Mal frisch
+    const at = i >= 0 ? i : this._tabs.length;
+    const next = this._tabs[at] || this._tabs[at - 1] || null;
+    if (next) {
+      this._activateTab(next);
+      return;
+    }
+    this._mainMode = null;
+    this._selected = null;
     this._renderTree();
     this._renderMain();
   }
@@ -345,7 +379,9 @@ class DeviceManagerPanel extends HTMLElement {
   _closeAllTabs() {
     this._tabs = [];
     this._lsSet(LS_TABS, this._tabs);
-    if (!this._mainMode) this._selected = null;
+    this._mainMode = null;
+    this._selected = null;
+    this._set = null;
     this._renderTree();
     this._renderMain();
   }
@@ -399,7 +435,7 @@ class DeviceManagerPanel extends HTMLElement {
       this._entsByDev = null;
       if (this._selected && !this._device(this._selected)) this._selected = null;
       // Tabs gelöschter Geräte schließen
-      const alive = this._tabs.filter((id) => this._device(id));
+      const alive = this._tabs.filter((id) => id.startsWith("@") || this._device(id));
       if (alive.length !== this._tabs.length) {
         this._tabs = alive;
         this._lsSet(LS_TABS, this._tabs);
@@ -2418,6 +2454,11 @@ class DeviceManagerPanel extends HTMLElement {
   _showMain(mode) {
     this._mainMode = mode;
     this._selected = null;
+    // Übersicht und Einstellungen bekommen wie Geräte einen eigenen Tab
+    if (mode && !this._tabs.includes(`@${mode}`)) {
+      this._tabs.push(`@${mode}`);
+      this._lsSet(LS_TABS, this._tabs);
+    }
     this._renderTree();
     this._renderMain();
   }
@@ -3185,7 +3226,7 @@ class DeviceManagerPanel extends HTMLElement {
           this._loadOverview();
           break;
         case "close":
-          this._showMain(null);
+          this._closeTab("@overview");
           break;
         case "activate":
           if (this._confirmActivate()) this._setOverridesActive(true);
@@ -3207,7 +3248,7 @@ class DeviceManagerPanel extends HTMLElement {
     // Einstellungen
     const setEl = ev.target.closest("[data-set]");
     if (setEl) {
-      if (setEl.dataset.set === "close") this._showMain(null);
+      if (setEl.dataset.set === "close") this._closeTab("@settings");
       else if (setEl.dataset.set === "page") {
         this._set.page = setEl.dataset.page;
         this._renderMain();
@@ -5462,6 +5503,7 @@ const STYLES = `
     border-color: var(--divider-color); border-bottom: 1px solid var(--primary-background-color);
   }
   .tab.disabled .tab-name { font-style: italic; opacity: 0.6; }
+  .tab-icon { flex: none; --mdc-icon-size: 16px; margin-right: 4px; }
   .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab-close {
     flex: none; display: inline-flex; align-items: center; justify-content: center;
