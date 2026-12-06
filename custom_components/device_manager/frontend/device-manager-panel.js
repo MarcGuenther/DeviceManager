@@ -1043,6 +1043,61 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
+   * Labels an Entitäten hinzufügen/entfernen (Ziehen im Baum, Label-Dialog
+   * der Entität). Sofort anzeigen, in HA speichern, „Rückgängig“ anbieten.
+   */
+  _applyEntityLabels(entityIds, add, remove, undoable = true) {
+    const all = (this._data && this._data.entities) || [];
+    const changes = [];
+    for (const id of entityIds) {
+      const ent = all.find((x) => x.id === id);
+      if (!ent) continue;
+      const has = new Set(ent.labels || []);
+      const a = add.filter((l) => l && l !== UNASSIGNED && !has.has(l));
+      const r = remove.filter((l) => l && l !== UNASSIGNED && has.has(l));
+      if (a.length || r.length) changes.push({ ent, add: a, remove: r });
+    }
+    if (!changes.length) return;
+    for (const c of changes) {
+      c.ent.labels = [...new Set([...(c.ent.labels || []).filter((l) => !c.remove.includes(l)), ...c.add])];
+    }
+    this._entMulti.clear();
+    this._renderTree();
+    this._call({
+      type: "device_manager/entity/set_labels",
+      entity_ids: changes.map((c) => c.ent.id),
+      add,
+      remove,
+    });
+
+    if (!undoable) return;
+    const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
+    let who = `${changes.length} Entitäten`;
+    if (changes.length === 1) {
+      const ent = changes[0].ent;
+      const dev = this._device(ent.device_id);
+      who = `„${dev ? this._entityName(ent, dev) : ent.id}“`;
+    }
+    let text;
+    if (add.length && remove.length) {
+      text =
+        add.length === 1 && remove.length === 1
+          ? `${who} von Label ${names(remove)} nach ${names(add)} verschoben`
+          : `Labels von ${who} geändert`;
+    } else if (add.length) {
+      text = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu ${who} hinzugefügt`;
+    } else {
+      text = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von ${who} entfernt`;
+    }
+    this._toast(text, {
+      label: "Rückgängig",
+      run: () => {
+        for (const c of changes) this._applyEntityLabels([c.ent.id], c.remove, c.add, false);
+      },
+    });
+  }
+
+  /**
    * Kategorie verschieben:
    *   mode "into"            → als letzte Unterkategorie von targetId
    *   mode "before"/"after"  → vor/hinter targetId auf dessen Ebene
@@ -1304,6 +1359,19 @@ class DeviceManagerPanel extends HTMLElement {
       if (!ids.length) unassigned.push(dev);
       for (const id of ids) groups.get(id).push(dev);
     }
+    // Labels: Geräte, die das Label nicht selbst tragen, aber Entitäten mit
+    // dem Label haben, stehen grau mit darunter (zählen nicht mit)
+    const grays = new Map(nodes.map((n) => [n.id, []]));
+    if (this._view === "labels") {
+      for (const ent of this._data.entities || []) {
+        const dev = this._device(ent.device_id);
+        if (!dev) continue;
+        for (const l of ent.labels || []) {
+          if (!grays.has(l) || (dev.labels || []).includes(l) || grays.get(l).includes(dev)) continue;
+          grays.get(l).push(dev);
+        }
+      }
+    }
 
     // Rekursiv: Gruppe mit ihren Untergruppen. Liefert HTML und die
     // Anzahl Geräte im ganzen Zweig (für die Zahl im Kopf).
@@ -1311,16 +1379,19 @@ class DeviceManagerPanel extends HTMLElement {
     // untereinander alphabetisch. Die übrigen behalten ihre Reihenfolge
     // (Kategorien: selbst festgelegt, sonst alphabetisch).
     // „Ohne Etage“ (last) steht immer ganz am Ende.
+    // (Graue Geräte zählen nicht mit, machen eine Gruppe aber nicht „leer“.)
     const emptyLast = (parts) => [
-      ...parts.filter((p) => p.total > 0 && !p.last),
-      ...parts.filter((p) => p.total === 0 && !p.last).sort((a, b) => COLLATOR.compare(a.name, b.name)),
+      ...parts.filter((p) => p.shown > 0 && !p.last),
+      ...parts.filter((p) => p.shown === 0 && !p.last).sort((a, b) => COLLATOR.compare(a.name, b.name)),
       ...parts.filter((p) => p.last),
     ];
 
     const branch = (node, depth) => {
       const parts = emptyLast(this._children(node.id, nodes).map((child) => branch(child, depth + 1)));
-      const devices = groups.get(node.id);
-      const total = devices.length + parts.reduce((sum, p) => sum + p.total, 0);
+      const real = groups.get(node.id);
+      const gray = grays.get(node.id) || [];
+      const total = real.length + parts.reduce((sum, p) => sum + p.total, 0);
+      const shown = total + gray.length + parts.reduce((sum, p) => sum + p.shown - p.total, 0);
       const html = this._sectionHtml({
         id: node.id,
         kind: node.kind,
@@ -1329,13 +1400,13 @@ class DeviceManagerPanel extends HTMLElement {
         picture: node.picture,
         color: node.color,
         collapsed: node.collapsed,
-        devices,
+        devices: [...real, ...gray],
         depth,
         total,
         childrenHtml: parts.map((p) => p.html).join(""),
         hasChildren: parts.length > 0,
       });
-      return { html, total, name: node.name, last: !!node.last };
+      return { html, total, shown, name: node.name, last: !!node.last };
     };
 
     const html = emptyLast(this._children(null, nodes).map((n) => branch(n, 0)))
@@ -1557,7 +1628,8 @@ class DeviceManagerPanel extends HTMLElement {
     const pill = pillColor !== null;
     if (pill) color = pillColor || null;
     const e = (v) => this._escape(v);
-    devices.sort((a, b) => COLLATOR.compare(a.name, b.name));
+    // Graue Geräte (nur über Entitäten im Label) unter den übrigen
+    devices.sort((a, b) => this._isGray(a, id) - this._isGray(b, id) || COLLATOR.compare(a.name, b.name));
 
     const items = devices.length
       ? devices.map((d) => this._deviceRowHtml(d, id)).join("")
@@ -1633,21 +1705,34 @@ class DeviceManagerPanel extends HTMLElement {
   // ------------------------------------------------------------ Unterebenen der Geräte
 
   /** Gerätezeile mit Pfeil zum Aufklappen; aufgeklappt folgt der Unterbaum. */
+  /**
+   * Label-Ansicht: Gerät steht nur unter dem Label, weil Entitäten von ihm das
+   * Label tragen (das Gerät selbst nicht) → grau, darunter nur diese Entitäten.
+   */
+  _isGray(d, sectionId) {
+    return this._view === "labels" && sectionId !== UNASSIGNED && !(d.labels || []).includes(sectionId);
+  }
+
   _deviceRowHtml(d, sectionId) {
     const e = (v) => this._escape(v);
-    const key = `d:${d.id}`;
-    const open = this._isOpen(key);
+    const gray = this._isGray(d, sectionId);
+    // Graue Geräte haben je Label einen eigenen Knoten, der von selbst offen ist
+    const key = gray ? `d:${d.id}:lbl:${sectionId}` : `d:${d.id}`;
+    const open = this._isOpen(key, gray);
+    const title = [d.disabled ? "Deaktiviert" : "", gray ? "Das Gerät selbst hat das Label nicht – nur Entitäten davon" : ""]
+      .filter(Boolean)
+      .join(" · ");
     return `
-      <li class="device${d.disabled ? " disabled" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
-          draggable="true" data-device="${e(d.id)}" ${d.disabled ? 'title="Deaktiviert"' : ""}>
-        <button class="chev-btn" data-action="node-toggle" data-key="${e(key)}"
+      <li class="device${d.disabled ? " disabled" : ""}${gray ? " via-ent" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
+          draggable="true" data-device="${e(d.id)}" ${title ? `title="${e(title)}"` : ""}>
+        <button class="chev-btn" data-action="node-toggle" data-key="${e(key)}" ${gray ? 'data-def="1"' : ""}
                 title="${open ? "Zuklappen" : "Aufklappen"}" aria-expanded="${open}">
           <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
         </button>
         <span class="dev-name">${e(d.name)}</span>
         ${this._deviceToolsHtml(d, sectionId)}
       </li>
-      ${open ? this._deviceTreeHtml(d) : ""}`;
+      ${open ? this._deviceTreeHtml(d, sectionId, gray) : ""}`;
   }
 
   /**
@@ -1711,10 +1796,15 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /** Unter dem Gerät direkt die Entitätsgruppen (Steuerelemente, Sensoren, …). */
-  _deviceTreeHtml(d) {
+  _deviceTreeHtml(d, sectionId = null, gray = false) {
+    // Label-Ansicht: unter welchem Label steht das Gerät gerade?
+    const label = this._view === "labels" && sectionId && sectionId !== UNASSIGNED ? sectionId : null;
+    let ents = this._entitiesOf(d.id);
+    // Graues Gerät: nur die Entitäten, die das Label selbst tragen
+    if (gray && label) ents = ents.filter((x) => (x.labels || []).includes(label));
     return `
       <li class="dev-tree">
-        <ul class="node-list">${this._entityGroupsHtml(d, this._entitiesOf(d.id))}</ul>
+        <ul class="node-list">${this._entityGroupsHtml(d, ents, gray ? null : label)}</ul>
       </li>`;
   }
 
@@ -1810,7 +1900,8 @@ class DeviceManagerPanel extends HTMLElement {
     return `+${n} deaktivierte ${n === 1 ? "Entität" : "Entitäten"}`;
   }
 
-  _entityGroupsHtml(d, ents) {
+  /** markLabel: Entitäten mit diesem eigenen Label bekommen ein Label-Symbol. */
+  _entityGroupsHtml(d, ents, markLabel = null) {
     const e = (v) => this._escape(v);
     if (!ents.length) return this._leafNoteHtml(1, "Keine Entitäten");
     const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
@@ -1826,7 +1917,7 @@ class DeviceManagerPanel extends HTMLElement {
       const active = list.filter((x) => !x.ent.disabled);
       const inactive = list.filter((x) => x.ent.disabled);
       const inactiveOpen = this._inactiveOpen.has(key);
-      const rows = (part) => this._entityRowsHtml(part);
+      const rows = (part) => this._entityRowsHtml(part, markLabel);
       const toggle = inactive.length
         ? `
           <li class="node-row leaf inactive-link" style="--lvl:2" data-action="inactive-toggle" data-key="${e(key)}"
@@ -1846,12 +1937,18 @@ class DeviceManagerPanel extends HTMLElement {
     }).join("");
   }
 
-  /** Zeilen der Entitäten einer Gruppe (Liste aus { ent, name }). */
-  _entityRowsHtml(list) {
+  /**
+   * Zeilen der Entitäten einer Gruppe (Liste aus { ent, name }).
+   * markLabel: Label, unter dem das Gerät gerade steht – Entitäten, die es
+   * zusätzlich selbst tragen, bekommen ein Label-Symbol.
+   */
+  _entityRowsHtml(list, markLabel = null) {
     const e = (v) => this._escape(v);
     return list
       .map(({ ent, name }) => {
         const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
+        const ownLabel = markLabel && (ent.labels || []).includes(markLabel);
+        const labelTitle = ownLabel ? `Die Entität trägt das Label „${this._labelName(markLabel)}“ selbst` : "";
         // „· ⇄“ hinter dem Namen: vom Device Manager an dieses Gerät verschoben
         let movedTitle = "";
         if (ent.moved) {
@@ -1870,9 +1967,17 @@ class DeviceManagerPanel extends HTMLElement {
                 ent.moved
                   ? `<span class="flag-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>`
                   : ""
+              }${
+                ownLabel
+                  ? `<span class="flag-sep">·</span><ha-icon class="node-flag" icon="mdi:label-outline" title="${e(labelTitle)}"></ha-icon>`
+                  : ""
               }
             </span>
             ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
+            <button class="icon-btn ent-tool" data-action="ent-labels" data-entity="${e(ent.id)}"
+                    title="Labels der Entität …" aria-label="Labels der Entität …">
+              <ha-icon icon="mdi:label-multiple-outline"></ha-icon>
+            </button>
           </li>`;
       })
       .join("");
@@ -3534,6 +3639,12 @@ class DeviceManagerPanel extends HTMLElement {
         case "group-new-device":
           this._openDialog({ type: "new-device", view: this._view, groupId: id, name: "", manufacturer: "", model: "" });
           return;
+        case "ent-labels": {
+          // Label-Dialog einer Entität (Häkchen wie beim Gerät)
+          const ent = ((this._data && this._data.entities) || []).find((x) => x.id === actionEl.dataset.entity);
+          if (ent) this._openDialog({ type: "labels", entityId: ent.id, selected: new Set(ent.labels || []) });
+          return;
+        }
         case "cat-edit": {
           const c = this._cat(id);
           if (c) {
@@ -3631,7 +3742,10 @@ class DeviceManagerPanel extends HTMLElement {
         if (ent) from.set(eid, ent.device_id);
       }
       if (!from.size) return;
-      this._drag = { kind: "entity", id, ids: [...from.keys()], from };
+      // Label-Ansicht: Label, unter dem gezogen wird (für „Verschieben“/„Ohne Label“)
+      const sec = entRow.closest("section.cat");
+      const fromLabel = this._view === "labels" && sec && sec.dataset.cat !== UNASSIGNED ? sec.dataset.cat : null;
+      this._drag = { kind: "entity", id, ids: [...from.keys()], from, fromLabel };
       ev.dataTransfer.effectAllowed = "move";
       ev.dataTransfer.setData("text/plain", id);
       requestAnimationFrame(() => {
@@ -3670,11 +3784,31 @@ class DeviceManagerPanel extends HTMLElement {
       // Ziel: eine Gerätezeile – oder die aufgeklappte Entitätsliste darunter
       const tree = el && el.closest("li.dev-tree");
       const devLi = (el && el.closest("li.device")) || (tree && tree.previousElementSibling);
-      if (!devLi || !devLi.matches("li.device[data-device]")) return null;
-      const targetId = devLi.dataset.device;
-      // Nur, wenn sich für mindestens eine Entität etwas ändert
-      if (![...this._drag.from.values()].some((dev) => dev !== targetId)) return null;
-      return { section: devLi, targetId, mode: "into", op: "entity" };
+      if (devLi && devLi.matches("li.device[data-device]")) {
+        const targetId = devLi.dataset.device;
+        // Nur, wenn sich für mindestens eine Entität etwas ändert
+        if (![...this._drag.from.values()].some((dev) => dev !== targetId)) return null;
+        return { section: devLi, targetId, mode: "into", op: "entity" };
+      }
+      // Label-Ansicht: übrige Fläche einer Label-Gruppe = Label der Entitäten
+      if (this._view !== "labels") return null;
+      const section = el && el.closest("section.cat");
+      if (!section) return null;
+      const targetId = section.dataset.cat;
+      const all = (this._data && this._data.entities) || [];
+      const ents = this._drag.ids.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+      const has = (x, l) => (x.labels || []).includes(l);
+      const fromLabel = this._drag.fromLabel;
+      if (targetId === UNASSIGNED) {
+        // „Ohne Label“: das Label entfernen, unter dem gezogen wurde
+        return fromLabel && ents.some((x) => has(x, fromLabel))
+          ? { section, targetId, mode: "into", op: "ent-unlabel" }
+          : null;
+      }
+      if (!ents.some((x) => !has(x, targetId))) return null; // haben es alle schon
+      // Umschalt: verschieben (Quell-Label weg), sonst hinzufügen
+      const op = ev.shiftKey && fromLabel && fromLabel !== targetId ? "ent-move" : "ent-add";
+      return { section, targetId, mode: "into", op };
     }
     const section = el && el.closest("section.cat");
     if (!section) return null;
@@ -3775,7 +3909,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (info) {
       ev.preventDefault();
       // Mauszeiger: „+“ beim Hinzufügen eines Labels, sonst Verschieben
-      ev.dataTransfer.dropEffect = info.op === "add" ? "copy" : "move";
+      ev.dataTransfer.dropEffect = info.op === "add" || info.op === "ent-add" ? "copy" : "move";
     }
   }
 
@@ -3790,7 +3924,13 @@ class DeviceManagerPanel extends HTMLElement {
     if (!info || !drag) return;
     ev.preventDefault();
     const target = info.targetId === UNASSIGNED ? null : info.targetId;
-    if (drag.kind === "entity") {
+    if (drag.kind === "entity" && info.op === "ent-add") {
+      this._applyEntityLabels(drag.ids, [info.targetId], []);
+    } else if (drag.kind === "entity" && info.op === "ent-move") {
+      this._applyEntityLabels(drag.ids, [info.targetId], [drag.fromLabel]);
+    } else if (drag.kind === "entity" && info.op === "ent-unlabel") {
+      this._applyEntityLabels(drag.ids, [], [drag.fromLabel]);
+    } else if (drag.kind === "entity") {
       this._moveEntities(drag.from, info.targetId);
     } else if (drag.kind === "area") {
       this._moveArea(drag.id, info);
@@ -4023,13 +4163,22 @@ class DeviceManagerPanel extends HTMLElement {
             .join("")}
         </div>`;
     } else if (d.type === "labels") {
-      // Alle Labels mit Häkchen; Änderungen erst beim Übernehmen
-      const dev = this._device(d.deviceId);
+      // Alle Labels mit Häkchen; Änderungen erst beim Übernehmen.
+      // Für ein Gerät (deviceId) oder eine Entität (entityId).
+      let who = "";
+      if (d.entityId) {
+        const ent = ((this._data && this._data.entities) || []).find((x) => x.id === d.entityId);
+        const owner = ent ? this._device(ent.device_id) : null;
+        who = ent && owner ? `${this._entityName(ent, owner)} · ${owner.name}` : d.entityId;
+      } else {
+        const dev = this._device(d.deviceId);
+        who = dev ? dev.name : "";
+      }
       const labels = (this._data ? this._data.labels || [] : []).slice();
       labels.sort((a, b) => COLLATOR.compare(a.name, b.name));
-      title = "Labels zuordnen";
+      title = d.entityId ? "Labels der Entität" : "Labels zuordnen";
       body = `
-        <p class="hint">${e(dev ? dev.name : "")}</p>
+        <p class="hint">${e(who)}</p>
         ${
           labels.length
             ? `<div class="checks">
@@ -5383,7 +5532,19 @@ class DeviceManagerPanel extends HTMLElement {
         return;
       }
       case "dlg-labels-save": {
-        const { deviceId, selected } = this._dialog;
+        const { deviceId, entityId, selected } = this._dialog;
+        if (entityId) {
+          const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entityId);
+          this._closeDialog();
+          if (!ent) return;
+          const had = new Set(ent.labels || []);
+          this._applyEntityLabels(
+            [entityId],
+            [...selected].filter((id) => !had.has(id)),
+            [...had].filter((id) => !selected.has(id))
+          );
+          return;
+        }
         const dev = this._device(deviceId);
         this._closeDialog();
         if (!dev) return;
@@ -6430,6 +6591,13 @@ const STYLES = `
   .node-label-wrap .node-label { flex: 0 1 auto; }
   .node-flag.muted { color: var(--secondary-text-color); }
   .node-row.ent.disabled .node-label { opacity: 0.5; font-style: italic; }
+  /* Label-Knopf an der Entität: nur beim Überfahren sichtbar */
+  .ent-tool { width: 24px; height: 24px; --mdc-icon-size: 16px; opacity: 0; }
+  .node-row.ent:hover .ent-tool, .ent-tool:focus-visible { opacity: 0.8; }
+  @media (hover: none) { .ent-tool { opacity: 0.6; } }
+  /* Label-Ansicht: Gerät steht nur über Entitäten hier – grau hinterlegt */
+  .device.via-ent:not(.selected):not(.multi):not(.drop-into) { background: var(--secondary-background-color); }
+  .device.via-ent:not(.selected) .dev-name { color: var(--secondary-text-color); }
   .node-row.hidden-ent .node-label { opacity: 0.7; }
   .device:hover { background: var(--secondary-background-color); }
   .device.selected {

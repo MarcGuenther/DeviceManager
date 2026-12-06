@@ -45,6 +45,7 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.event import async_call_later
@@ -1087,6 +1088,26 @@ class HaSync:
             new = (current - remove_set) | add_set
             if new != current:
                 devices.async_update_device(device_id, labels=new)
+
+    async def async_set_entity_labels(
+        self, entity_ids: list[str], add: list[str], remove: list[str]
+    ) -> None:
+        """Normale Labels an Entitäten hinzufügen/entfernen (verwaltete sind tabu)."""
+        protected = self.managed_label_ids()
+        labels = lr.async_get(self._hass)
+        for label_id in add:
+            if label_id in protected or labels.async_get_label(label_id) is None:
+                raise StoreError("not_found", "Das Label wurde nicht gefunden.")
+        entities = er.async_get(self._hass)
+        entries = [entities.async_get(entity_id) for entity_id in entity_ids]
+        if any(entry is None for entry in entries):
+            raise StoreError("not_found", "Eine Entität wurde nicht gefunden.")
+        add_set, remove_set = set(add), set(remove) - protected
+        for entry in entries:
+            current = set(entry.labels)
+            new = (current - remove_set) | add_set
+            if new != current:
+                entities.async_update_entity(entry.entity_id, labels=new)
 
     async def async_set_device_area(self, device_ids: list[str], target: str | None) -> None:
         """Bereich von Geräten setzen. target: HA-Bereich, Label-Unterbereich oder None."""

@@ -74,6 +74,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_area_delete,
         ws_area_move,
         ws_device_set_labels,
+        ws_entity_set_labels,
         ws_device_update_info,
         ws_device_set_description,
         ws_label_create,
@@ -217,6 +218,8 @@ async def ws_data(
             "category": entry.entity_category.value if entry.entity_category else None,
             "disabled": entry.disabled_by is not None,
             "hidden": entry.hidden_by is not None,
+            # eigene Labels der Entität (ohne die vom Device Manager gepflegten)
+            "labels": sorted(entry.labels - managed_ids),
         }
         for entry in er.async_get(hass).entities.values()
         if entry.device_id
@@ -857,6 +860,32 @@ async def ws_device_set_labels(
         return
     try:
         await _get_sync(hass).async_set_device_labels(msg["device_ids"], msg["add"], msg["remove"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/entity/set_labels",
+        vol.Required("entity_ids"): vol.All([cv.string], vol.Length(min=1)),
+        vol.Optional("add", default=[]): [cv.string],
+        vol.Optional("remove", default=[]): [cv.string],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_entity_set_labels(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Normale Labels an Entitäten hinzufügen/entfernen (direkt in HA)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await _get_sync(hass).async_set_entity_labels(msg["entity_ids"], msg["add"], msg["remove"])
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
