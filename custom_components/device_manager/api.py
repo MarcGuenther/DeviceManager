@@ -63,6 +63,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_category_collapse_all,
         ws_device_assign,
         ws_device_create,
+        ws_entity_move,
         ws_device_assign_person,
         ws_device_set_area,
         ws_area_create_sub,
@@ -545,6 +546,31 @@ async def ws_device_create(
         return
     await sync.async_sync_all()  # Kategorie-/Personen-Labels am neuen Gerät
     connection.send_result(msg["id"], {"device_id": device.id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/entity/move",
+        vol.Required("entity_id"): cv.string,
+        vol.Required("device_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_entity_move(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Entität einem anderen Gerät zuordnen (über die Überschreib-Mechanik)."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await hass.data[DOMAIN]["engine"].async_set_entity_device(msg["entity_id"], msg["device_id"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

@@ -375,6 +375,46 @@ class OverrideEngine:
         self._cancel_save()
         await self._store.async_save()
 
+    async def async_set_entity_device(self, entity_id: str, device_id: str) -> None:
+        """Entität einem anderen Gerät zuordnen (Ziehen im Baum).
+
+        Landet sie dabei wieder dort, wo sie ohne eigenen Eintrag ohnehin wäre
+        (ursprüngliches Gerät bzw. Ziel einer Zusammenführung), wird der eigene
+        Sollwert entfernt – das Original kommt zurück. Sonst wird er gesetzt.
+        """
+        if not self.active:
+            raise StoreError(
+                "overrides_inactive",
+                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
+            )
+        ent_reg = er.async_get(self._hass)
+        entry = ent_reg.async_get(entity_id)
+        if entry is None:
+            raise StoreError("not_found", "Die Entität gibt es nicht mehr.")
+        if dr.async_get(self._hass).async_get(device_id) is None:
+            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        items = self._ov["entities"]
+        item = items.get(entry.id) or {}
+        # Wohin gehörte sie ohne eigenen device_id-Eintrag?
+        without = {k: v for k, v in item.items() if k != "device_id"}
+        items[entry.id] = without
+        natural = self.desired_entity(entry).get("device_id")
+        if natural is None:
+            stored = self._ov["originals"]["entities"].get(entry.id, {})
+            natural = stored["device_id"] if "device_id" in stored else entry.device_id
+        if device_id == natural:
+            item = without
+        else:
+            item = {**without, "device_id": device_id, "entity_id": entry.entity_id}
+            item.setdefault("source", "device_manager")
+        if any(k in item for k in ENTITY_ATTRIBUTES):
+            items[entry.id] = item
+        else:
+            items.pop(entry.id, None)
+        self._reconcile_entity(entry, external=False)
+        self._cancel_save()
+        await self._store.async_save()
+
     @callback
     def async_absorb_own_devices(self) -> None:
         """Sollwerte eigener Geräte fest ins Gerät übernehmen.

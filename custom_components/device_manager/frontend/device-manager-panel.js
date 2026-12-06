@@ -1825,7 +1825,7 @@ class DeviceManagerPanel extends HTMLElement {
         }
         return `
           <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:2"
-              data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
+              draggable="true" data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
             <span class="node-spacer"></span>
             <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
             <span class="node-label-wrap">
@@ -3579,6 +3579,17 @@ class DeviceManagerPanel extends HTMLElement {
 
   _onDragStart(ev) {
     const el = this._el(ev);
+    // Entität aus dem aufgeklappten Gerät: auf ein anderes Gerät ziehen
+    const entRow = el && el.closest("li.ent[data-entity]");
+    if (entRow) {
+      const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entRow.dataset.entity);
+      if (!ent) return;
+      this._drag = { kind: "entity", id: ent.id, from: ent.device_id };
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", ent.id);
+      requestAnimationFrame(() => entRow.classList.add("dragging"));
+      return;
+    }
     const dev = el && el.closest("[data-device]");
     const head = el && el.closest(".cat-head[draggable]");
     const source = dev || head;
@@ -3604,6 +3615,15 @@ class DeviceManagerPanel extends HTMLElement {
   _dropInfo(ev) {
     if (!this._drag) return null;
     const el = this._el(ev);
+    if (this._drag.kind === "entity") {
+      // Ziel: eine Gerätezeile – oder die aufgeklappte Entitätsliste darunter
+      const tree = el && el.closest("li.dev-tree");
+      const devLi = (el && el.closest("li.device")) || (tree && tree.previousElementSibling);
+      if (!devLi || !devLi.matches("li.device[data-device]")) return null;
+      const targetId = devLi.dataset.device;
+      if (targetId === this._drag.from) return null;
+      return { section: devLi, targetId, mode: "into", op: "entity" };
+    }
     const section = el && el.closest("section.cat");
     if (!section) return null;
     const targetId = section.dataset.cat;
@@ -3718,7 +3738,9 @@ class DeviceManagerPanel extends HTMLElement {
     if (!info || !drag) return;
     ev.preventDefault();
     const target = info.targetId === UNASSIGNED ? null : info.targetId;
-    if (drag.kind === "area") {
+    if (drag.kind === "entity") {
+      this._moveEntity(drag.id, drag.from, info.targetId);
+    } else if (drag.kind === "area") {
       this._moveArea(drag.id, info);
     } else if (drag.kind === "device" && this._view === "areas") {
       this._setAreaMany(drag.ids, target);
@@ -3733,6 +3755,34 @@ class DeviceManagerPanel extends HTMLElement {
     } else {
       this._moveCategory(drag.id, info.targetId, info.mode);
     }
+  }
+
+  /**
+   * Entität einem anderen Gerät zuordnen (Überschreib-Mechanik im Backend).
+   * Sofort im Baum anzeigen; „Rückgängig“ schiebt sie zurück.
+   */
+  async _moveEntity(entityId, fromId, toId, undoable = true) {
+    const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entityId);
+    if (ent) {
+      ent.device_id = toId;
+      this._entsByDev = null;
+      this._open.add(`d:${toId}`); // Ziel aufklappen, damit man sie sieht
+      this._lsSet(LS_TREE_OPEN, [...this._open]);
+      this._renderTree();
+    }
+    const res = await this._call({ type: "device_manager/entity/move", entity_id: entityId, device_id: toId });
+    if (res === undefined) return; // Fehler: _call zeigt die Meldung und lädt neu
+    this._load();
+    if (!undoable) return;
+    const to = this._device(toId);
+    const dev = this._device(toId) || this._device(fromId);
+    const name = ent && dev ? this._entityName(ent, dev) : entityId;
+    this._toast(`„${name}“ nach „${to ? to.name : "?"}“ verschoben`, {
+      label: "Rückgängig",
+      run: () => {
+        if (fromId) this._moveEntity(entityId, toId, fromId, false);
+      },
+    });
   }
 
   /** Aufräumen nach dem Ziehen (wird von drop und dragend aufgerufen). */
@@ -6285,7 +6335,12 @@ const STYLES = `
     color: var(--primary-color);
   }
   .device.disabled .dev-name { opacity: 0.5; font-style: italic; }
-  .device.dragging, .cat-head.dragging { opacity: 0.4; }
+  .device.dragging, .cat-head.dragging, .ent.dragging { opacity: 0.4; }
+  /* Entität auf ein Gerät ziehen: Zielgerät hervorheben */
+  .device.drop-into {
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+    box-shadow: inset 0 0 0 1px var(--primary-color);
+  }
   .dev-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty {
     padding: 6px 8px 8px calc(44px + var(--dm-indent, 0px));
