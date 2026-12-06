@@ -85,6 +85,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "person_labels": True,  # Personen als Labels in HA
     "category_labels": False,  # Kategorien als Labels in HA
     "category_color": None,  # Standard-Labelfarbe der Kategorien
+    "show_counts": True,  # Anzahlen hinter Überschriften im Panel anzeigen
 }
 
 
@@ -160,7 +161,7 @@ def clean_settings(raw: Any, base: dict[str, Any] | None = None) -> dict[str, An
         for key in ("subarea_color", "category_color"):
             if key in raw:
                 settings[key] = str(raw[key]) if raw[key] else None
-        for key in ("person_labels", "category_labels"):
+        for key in ("person_labels", "category_labels", "show_counts"):
             if key in raw:
                 settings[key] = bool(raw[key])
     return settings

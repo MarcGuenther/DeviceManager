@@ -958,6 +958,7 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("person_labels"): cv.boolean,
         vol.Optional("category_labels"): cv.boolean,
         vol.Optional("category_color"): vol.Any(None, "", cv.string),
+        vol.Optional("show_counts"): cv.boolean,
     }
 )
 

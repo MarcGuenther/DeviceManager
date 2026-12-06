@@ -432,6 +432,8 @@ class DeviceManagerPanel extends HTMLElement {
     try {
       this._data = await this._hass.callWS({ type: "device_manager/data" });
       this._error = null;
+      // Einstellung „Anzahlen anzeigen“ (CSS blendet sie über :host(.no-counts) aus)
+      this.classList.toggle("no-counts", this._settings().show_counts === false);
       this._entsByDev = null;
       if (this._selected && !this._device(this._selected)) this._selected = null;
       // Tabs gelöschter Geräte schließen
@@ -2721,9 +2723,12 @@ class DeviceManagerPanel extends HTMLElement {
       <button class="set-node${sub ? " sub" : ""}${set.page === page ? " current" : ""}" data-set="page" data-page="${page}">
         <ha-icon icon="${icon}"></ha-icon><span>${e(label)}</span>
       </button>`;
+    // Einstellungen › Allgemein | Kategorien, Bereiche und Personen; darunter ggf. Import
     const tree = `
       <nav class="set-tree">
-        ${node("general", "mdi:tune-variant", "Einstellungen")}
+        <div class="set-group"><ha-icon icon="mdi:cog-outline"></ha-icon><span>Einstellungen</span></div>
+        ${node("general", "mdi:tune-variant", "Allgemein", true)}
+        ${node("mapping", "mdi:label-multiple-outline", "Kategorien, Bereiche und Personen", true)}
         ${
           dtInstalled
             ? `<div class="set-group"><ha-icon icon="mdi:database-import-outline"></ha-icon><span>Import</span></div>
@@ -2796,11 +2801,12 @@ class DeviceManagerPanel extends HTMLElement {
 
   /** Eingaben im Einstellungsformular sofort in this._set.s mitschreiben. */
   _onMainInput(ev) {
-    if (this._mainMode !== "settings" || !this._set || this._set.page !== "general") return;
+    if (this._mainMode !== "settings" || !this._set || !["general", "mapping"].includes(this._set.page)) return;
     const s = this._set.s;
     const t = ev.target;
     const before = JSON.stringify(s);
-    if (t.name === "dm-subarea-mode" && t.checked) s.subarea_mode = t.value;
+    if (t.id === "dlg-set-counts") s.show_counts = t.checked;
+    else if (t.name === "dm-subarea-mode" && t.checked) s.subarea_mode = t.value;
     else if (t.id === "dlg-set-person") s.person_labels = t.checked;
     else if (t.id === "dlg-set-category") s.category_labels = t.checked;
     // Farbauswahl ein-/ausblenden (input + change feuern beide → nur bei Änderung)
@@ -4436,15 +4442,34 @@ class DeviceManagerPanel extends HTMLElement {
                   <button data-action="dlg-settings-apply">Übernehmen</button>`,
       };
     }
+    const actions = `${cancel}<button data-action="dlg-settings-save">Speichern</button>`;
+    if (d.page === "general") {
+      return {
+        title: "Allgemein",
+        body: `
+          <p class="hint">Darstellung des Device Managers.</p>
+          <div class="settings-group">
+            <label class="offer-row">
+              <input type="checkbox" id="dlg-set-counts" ${s.show_counts !== false ? "checked" : ""} />
+              <span>Anzahlen anzeigen</span>
+            </label>
+            <p class="hint small">Die Zahlen hinter Überschriften („· 12“) – im Baum, auf der Geräteseite
+              und überall sonst im Device Manager.</p>
+          </div>`,
+        actions,
+      };
+    }
     const mode = (value, label, hint) => `
       <label class="radio-row">
         <input type="radio" name="dm-subarea-mode" value="${value}" ${s.subarea_mode === value ? "checked" : ""} />
         <span><b>${label}</b><br /><span class="hint small">${hint}</span></span>
       </label>`;
     return {
-      title: "Einstellungen",
+      title: "Kategorien, Bereiche und Personen",
       // Reihenfolge wie im Umschalter links: Kategorien, Bereiche, (Labels), Personen
       body: `
+        <p class="hint">Wie der Device Manager Kategorien, Unterbereiche und Personen in Home Assistant
+          abbildet – als Labels an den Geräten bzw. als eigene Bereiche.</p>
         <div class="settings-group">
           <h3>Kategorien</h3>
           <label class="offer-row">
@@ -4479,7 +4504,7 @@ class DeviceManagerPanel extends HTMLElement {
             <span>Personen als Labels an den Geräten in Home Assistant</span>
           </label>
         </div>`,
-      actions: `${cancel}<button data-action="dlg-settings-save">Speichern</button>`,
+      actions,
     };
   }
 
@@ -4834,6 +4859,7 @@ class DeviceManagerPanel extends HTMLElement {
         person_labels: true,
         category_labels: false,
         category_color: null,
+        show_counts: true,
       }
     );
   }
@@ -5777,6 +5803,9 @@ const STYLES = `
   .set-node ha-icon, .set-group ha-icon { color: var(--secondary-text-color); }
   .set-node.current ha-icon { color: var(--primary-color); }
   .set-group { color: var(--secondary-text-color); margin-top: 8px; }
+  .set-group:first-child { margin-top: 0; }
+  /* Einstellung „Anzahlen anzeigen“ aus: alle „· 12“ hinter Überschriften weg */
+  :host(.no-counts) .count, :host(.no-counts) .dp-count { display: none; }
   .set-content {
     flex: 1; min-width: 0;
     background: var(--card-background-color);
