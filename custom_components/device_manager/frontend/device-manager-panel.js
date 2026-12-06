@@ -3390,6 +3390,16 @@ class DeviceManagerPanel extends HTMLElement {
       const id = actionEl.dataset.id;
       const action = actionEl.dataset.action;
       const one = VIEWS[this._view].one;
+      // Hochkant und eingeklappt: Gruppierung, Hinzufügen und Alle auf/zu
+      // klappen den Baum wieder auf und führen dann ihre Funktion aus; der
+      // Link zur HA-Seite lässt ihn zu.
+      if (
+        this._isPortrait() &&
+        this._aside.classList.contains("collapsed") &&
+        ["view-menu", "group-create", "toggle-all"].includes(action)
+      ) {
+        this._setAsideCollapsed(false);
+      }
       switch (action) {
         case "view-menu": {
           const menu = this.shadowRoot.getElementById("view-menu");
