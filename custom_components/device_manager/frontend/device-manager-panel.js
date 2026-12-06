@@ -145,6 +145,7 @@ const DT_ATTR_LABELS = {
  * Auf-/zugeklappt merkt sich der Browser (LS_TREE_OPEN).
  */
 const LS_TREE_OPEN = "device_manager.device_tree"; // alle Knoten starten zugeklappt
+const LS_OV_COLLAPSED = "device_manager.overview_collapsed"; // zugeklappte Gruppen der ⇄-Übersicht
 // Geräteinformation (eigene Geräteseite: Karte und Dialog „bearbeiten“)
 const INFO_FIELDS = [
   ["name", "Name"],
@@ -252,6 +253,9 @@ class DeviceManagerPanel extends HTMLElement {
       (Array.isArray(open) ? open : []).filter((k) => !/^!|:rel(:|$)|:ent$/.test(String(k)))
     );
     this._inactiveOpen = new Set(); // Entitätsgruppen mit aufgeklappten deaktivierten (nicht gemerkt)
+    // ⇄-Übersicht: zugeklappte Gruppen ("own" | "changed" | "entities")
+    const ovCollapsed = this._lsGet(LS_OV_COLLAPSED, []);
+    this._ovCollapsed = new Set(Array.isArray(ovCollapsed) ? ovCollapsed : []);
     // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
     // Immer die eigene Seite; die von HA gibt es per ↗ neben dem Gerätenamen
     this._devicePage = "own";
@@ -2910,24 +2914,37 @@ class DeviceManagerPanel extends HTMLElement {
 
     const rows = [...ov.devices.flatMap((d) => [...d.changes, ...d.entities, ...d.merged]), ...ov.entities.flatMap((x) => x.changes)];
     const notApplied = st.active ? rows.filter((r) => !r.applied).length : 0;
+    // Gruppen (auf-/zuklappbar): eigene Geräte, geänderte Geräte, Entitäten
+    const group = (key, icon, title, items, card) => {
+      if (!items.length) return "";
+      const open = !this._ovCollapsed.has(key);
+      return `
+        <h3 class="dt-group dt-group-toggle" data-dt="group-toggle" data-group="${key}" aria-expanded="${open}">
+          <ha-icon class="dt-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+          <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${items.length}</span>
+        </h3>
+        ${open ? items.map(card).join("") : ""}`;
+    };
+    const own = ov.devices.filter((d) => d.own);
+    const changed = ov.devices.filter((d) => !d.own);
+    const scroll = this._main.querySelector(".dt-scroll");
+    const scrollTop = scroll ? scroll.scrollTop : 0;
+    // Kopf, Schalter und Hinweis bleiben stehen; nur die Liste darunter scrollt
     this._main.innerHTML = `
-      <div class="dt">
-        ${head}
-        ${engine}
-        ${notApplied ? `<p class="dt-warn-text">${notApplied} Werte weichen in HA vom Sollwert ab.</p>` : ""}
-        ${
-          ov.devices.length
-            ? `<h3 class="dt-group"><ha-icon icon="mdi:devices"></ha-icon>Geräte <span class="dt-sub">${ov.devices.length}</span></h3>
-               ${ov.devices.map(deviceCard).join("")}`
-            : ""
-        }
-        ${
-          ov.entities.length
-            ? `<h3 class="dt-group"><ha-icon icon="mdi:shape-outline"></ha-icon>Entitäten <span class="dt-sub">${ov.entities.length}</span></h3>
-               ${ov.entities.map(entityCard).join("")}`
-            : ""
-        }
+      <div class="dt dt-ov">
+        <div class="dt-fixed">
+          ${head}
+          ${engine}
+          ${notApplied ? `<p class="dt-warn-text">${notApplied} Werte weichen in HA vom Sollwert ab.</p>` : ""}
+        </div>
+        <div class="dt-scroll">
+          ${group("own", "mdi:plus-box-outline", "Eigene Geräte", own, deviceCard)}
+          ${group("changed", "mdi:devices", "Geänderte Geräte", changed, deviceCard)}
+          ${group("entities", "mdi:shape-outline", "Entitäten", ov.entities, entityCard)}
+        </div>
       </div>`;
+    const newScroll = this._main.querySelector(".dt-scroll");
+    if (newScroll) newScroll.scrollTop = scrollTop;
   }
 
   // ---------------------------------------------- Einstellungen (Zahnrad)
@@ -3470,6 +3487,15 @@ class DeviceManagerPanel extends HTMLElement {
         case "close":
           this._closeTab("@overview");
           break;
+        case "group-toggle": {
+          // Gruppe der Übersicht auf-/zuklappen (merkt sich der Browser)
+          const key = el.dataset.group;
+          if (this._ovCollapsed.has(key)) this._ovCollapsed.delete(key);
+          else this._ovCollapsed.add(key);
+          this._lsSet(LS_OV_COLLAPSED, [...this._ovCollapsed]);
+          this._renderOverview();
+          break;
+        }
         case "activate":
           if (this._confirmActivate()) this._setOverridesActive(true);
           break;
@@ -6336,6 +6362,15 @@ const STYLES = `
     --mdc-icon-size: 20px;
   }
   .dt-group ha-icon { color: var(--state-icon-color, var(--primary-color)); }
+  /* ⇄-Übersicht: Gruppen per Klick auf die Überschrift auf-/zuklappen */
+  .dt-group-toggle { cursor: pointer; user-select: none; margin-left: -4px; }
+  .dt-group-toggle .dt-chev { color: var(--secondary-text-color); --mdc-icon-size: 20px; }
+  .dt-group-toggle:first-child { margin-top: 4px; }
+  /* Kopf und Schalter bleiben stehen, nur die Liste scrollt */
+  main:has(> .dt-ov) { overflow: hidden; }
+  .dt-ov { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .dt-fixed { flex: none; }
+  .dt-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
   .dt-card {
     background: var(--card-background-color);
     border-radius: var(--ha-card-border-radius, 12px);
