@@ -1982,12 +1982,14 @@ class DeviceManagerPanel extends HTMLElement {
             path: "/config/labels",
             title: haLinkTitle("Label"),
             pill: area.color || this._settings().subarea_color || "",
+            icon: area.icon || "mdi:texture-box", // wie am Label in HA
           },
         ];
       else parts = [areaLink(main), { text: short }];
     }
     return {
-      icon: area.icon || (main && main.icon) || "mdi:texture-box",
+      // Vorn das Icon des Hauptbereichs (der Unterbereich zeigt seins ggf. in der Label-Pille)
+      icon: (main && main.icon) || area.icon || "mdi:texture-box",
       floor: floor ? floor.name : null,
       parts,
     };
@@ -2016,7 +2018,9 @@ class DeviceManagerPanel extends HTMLElement {
                      ...area.parts.map((p) =>
                        p.pill !== undefined
                          ? `<button class="dp-area-pill" data-dp="nav" data-path="${e(p.path)}" title="${e(p.title)}"
-                                    style="${e(this._pillStyle(p.pill))}">${e(p.text)}</button>`
+                                    style="${e(this._pillStyle(p.pill))}">${
+                                      p.icon ? `<ha-icon icon="${e(p.icon)}"></ha-icon>` : ""
+                                    }${e(p.text)}</button>`
                          : p.path
                          ? `<button class="dp-area-link" data-dp="nav" data-path="${e(p.path)}" title="${e(p.title)}">${e(p.text)}</button>`
                          : `<span class="dp-area-plain">${e(p.text)}</span>`
@@ -5648,7 +5652,8 @@ const STYLES = `
   .dp-area-icon { color: var(--primary-color); cursor: pointer; flex: none; }
   /* Unterbereich als Label: Pille in der Labelfarbe, Schrift normal, klickbar */
   .dp-area-pill {
-    display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px;
+    display: inline-flex; align-items: center; gap: 4px; --mdc-icon-size: 16px;
+    height: 22px; padding: 0 10px 0 6px; border-radius: 11px;
     border: none; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500;
     background: var(--pill-bg); color: var(--pill-fg);
   }
