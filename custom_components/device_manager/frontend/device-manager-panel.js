@@ -4449,12 +4449,10 @@ class DeviceManagerPanel extends HTMLElement {
         body: `
           <p class="hint">Darstellung des Device Managers.</p>
           <div class="settings-group">
-            <label class="offer-row">
+            <label class="offer-row" title="Die Zahlen hinter Überschriften („· 12“) – im Baum, auf der Geräteseite und überall sonst im Device Manager.">
               <input type="checkbox" id="dlg-set-counts" ${s.show_counts !== false ? "checked" : ""} />
               <span>Anzahlen anzeigen</span>
             </label>
-            <p class="hint small">Die Zahlen hinter Überschriften („· 12“) – im Baum, auf der Geräteseite
-              und überall sonst im Device Manager.</p>
           </div>`,
         actions,
       };
