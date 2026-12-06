@@ -2446,7 +2446,7 @@ class DeviceManagerPanel extends HTMLElement {
   // Statt einer Geräteseite kann der rechte Bereich zeigen (this._mainMode):
   //   "overview"  ⇄-Knopf: eigene Sollwerte des Device Managers (Geräte-
   //               Eigenschaften, umgehängte Entitäten, Zusammenführungen) mit
-  //               Original / Soll / Aktuell und dem Schalter „Überschreiben“
+  //               Original / Aktuell und dem Schalter „Überschreiben“
   //   "settings"  Zahnrad: Einstellungsbaum links – „Einstellungen“ (globale
   //               Optionen) und „Import › Device Tools“ (Assistent für den
   //               Umstieg; nur solange Device Tools installiert ist)
@@ -2533,17 +2533,22 @@ class DeviceManagerPanel extends HTMLElement {
       c.applied
         ? `<ha-icon class="dt-ok" icon="mdi:check" title="In HA aktiv"></ha-icon>`
         : `<ha-icon class="dt-warn" icon="mdi:alert-outline" title="In HA steht ein anderer Wert"></ha-icon>`;
-    const changesTable = (changes, desiredTitle) =>
+    // Drei Spalten (Name | Original | Aktuell) haben feste Breiten, damit
+    // Eigenschaften und Entitäten untereinander bündig stehen
+    const cols3 = `<colgroup><col class="c-name" /><col class="c-val" /><col class="c-val" /><col class="c-st" /></colgroup>`;
+    // desiredTitle: Spalte mit dem Zielwert (z. B. „Device Tools“ im Import); null = ohne
+    const changesTable = (changes, desiredTitle = null) =>
       !changes.length
         ? ""
-        : `<table class="dt-table">
-            <thead><tr><th>Eigenschaft</th><th>Original</th><th>${e(desiredTitle)}</th><th>Aktuell in HA</th><th></th></tr></thead>
+        : `<table class="dt-table${desiredTitle ? "" : " dt-cols3"}">
+            ${desiredTitle ? "" : cols3}
+            <thead><tr><th>Eigenschaft</th><th>Original</th>${desiredTitle ? `<th>${e(desiredTitle)}</th>` : ""}<th>Aktuell in HA</th><th></th></tr></thead>
             <tbody>${changes
               .map(
                 (c) => `<tr>
                   <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
                   <td>${original(c.attr, c)}</td>
-                  <td><b>${value(c.attr, c.desired)}</b></td>
+                  ${desiredTitle ? `<td><b>${value(c.attr, c.desired)}</b></td>` : ""}
                   <td>${value(c.attr, c.current)}</td>
                   <td>${status(c)}</td>
                 </tr>`
@@ -2558,7 +2563,8 @@ class DeviceManagerPanel extends HTMLElement {
     const entityTable = (rows, withSource) =>
       !rows.length
         ? ""
-        : `<table class="dt-table">
+        : `<table class="dt-table${withSource ? "" : " dt-cols3"}">
+            ${withSource ? "" : cols3}
             <thead><tr><th>Entität</th>${withSource ? "<th>Quellgerät</th>" : ""}<th>Ursprüngliches Gerät</th><th>Aktuell in HA</th><th></th></tr></thead>
             <tbody>${rows
               .map(
@@ -2612,8 +2618,8 @@ class DeviceManagerPanel extends HTMLElement {
         <button class="head-btn" data-dt="reload" title="Neu laden" aria-label="Neu laden"><ha-icon icon="mdi:refresh"></ha-icon></button>
         <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
       </div>
-      <p class="hint">Was der Device Manager in Home Assistant überschreibt – je Wert Original,
-        Sollwert und aktueller Stand in HA.</p>`;
+      <p class="hint">Was der Device Manager in Home Assistant überschreibt – je Wert Original
+        und aktueller Stand in HA.</p>`;
     if (this._ovError) {
       this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._ovError)}</p></div>`;
       return;
@@ -2648,7 +2654,7 @@ class DeviceManagerPanel extends HTMLElement {
       ].join("");
       const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
       let body =
-        f.changesTable(d.changes, "Soll") +
+        f.changesTable(d.changes) +
         (d.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${d.entities.length}):</p>` : "") +
         f.entityTable(d.entities, false);
       if (d.sources.length) {
@@ -2667,7 +2673,7 @@ class DeviceManagerPanel extends HTMLElement {
     const entityCard = (it) => `
       <div class="dt-card">
         <div class="dt-card-head"><span class="dt-target">${f.entLabel(it)}</span></div>
-        ${f.changesTable(it.changes, "Soll")}
+        ${f.changesTable(it.changes)}
       </div>`;
 
     const rows = [...ov.devices.flatMap((d) => [...d.changes, ...d.entities, ...d.merged]), ...ov.entities.flatMap((x) => x.changes)];
@@ -5715,6 +5721,11 @@ const STYLES = `
   .dt-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--divider-color); vertical-align: top; overflow-wrap: anywhere; }
   .dt-table tr:last-child td { border-bottom: none; }
   .dt-table td:last-child, .dt-table th:last-child { width: 24px; padding-right: 0; }
+  /* Name | Original | Aktuell: feste Aufteilung, gleich in allen Tabellen */
+  .dt-table.dt-cols3 { table-layout: fixed; }
+  .dt-table.dt-cols3 col.c-name { width: 36%; }
+  .dt-table.dt-cols3 col.c-val { width: auto; }
+  .dt-table.dt-cols3 col.c-st { width: 24px; }
   .dt-link {
     border: none; background: none; padding: 0; cursor: pointer; text-align: left;
     color: var(--primary-color); font: inherit;
