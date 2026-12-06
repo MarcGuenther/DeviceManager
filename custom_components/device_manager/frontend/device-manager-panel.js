@@ -2723,12 +2723,12 @@ class DeviceManagerPanel extends HTMLElement {
       <button class="set-node${sub ? " sub" : ""}${set.page === page ? " current" : ""}" data-set="page" data-page="${page}">
         <ha-icon icon="${icon}"></ha-icon><span>${e(label)}</span>
       </button>`;
-    // Einstellungen › Allgemein | Kategorien, Bereiche und Personen; darunter ggf. Import
+    // Einstellungen › Allgemein | Abbildung in Home Assistant; darunter ggf. Import
     const tree = `
       <nav class="set-tree">
         <div class="set-group"><ha-icon icon="mdi:cog-outline"></ha-icon><span>Einstellungen</span></div>
         ${node("general", "mdi:tune-variant", "Allgemein", true)}
-        ${node("mapping", "mdi:label-multiple-outline", "Kategorien, Bereiche und Personen", true)}
+        ${node("mapping", "mdi:home-export-outline", "Abbildung in Home Assistant", true)}
         ${
           dtInstalled
             ? `<div class="set-group"><ha-icon icon="mdi:database-import-outline"></ha-icon><span>Import</span></div>
@@ -4463,7 +4463,7 @@ class DeviceManagerPanel extends HTMLElement {
         <span><b>${label}</b><br /><span class="hint small">${hint}</span></span>
       </label>`;
     return {
-      title: "Kategorien, Bereiche und Personen",
+      title: "Abbildung in Home Assistant",
       // Reihenfolge wie im Umschalter links: Kategorien, Bereiche, (Labels), Personen
       body: `
         <p class="hint">Wie der Device Manager Kategorien, Unterbereiche und Personen in Home Assistant
