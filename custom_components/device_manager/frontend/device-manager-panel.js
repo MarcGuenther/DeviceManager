@@ -2009,7 +2009,8 @@ class DeviceManagerPanel extends HTMLElement {
           ${
             area
               ? `<div class="dp-area">
-                   <ha-icon icon="${e(area.icon)}"></ha-icon>
+                   <ha-icon class="dp-area-icon" icon="${e(area.icon)}" data-dp="nav"
+                            data-path="${e(area.parts[0].path || "")}" title="${e(area.parts[0].title || "")}"></ha-icon>
                    <span class="dp-area-path">${[
                      ...(area.floor ? [`<span>${e(area.floor)}</span>`] : []),
                      ...area.parts.map((p) =>
@@ -5643,6 +5644,8 @@ const STYLES = `
   }
   .dp-area-link:hover { text-decoration: underline; }
   .dp-area-plain { color: var(--primary-text-color); }
+  /* Icon des (Haupt-)Bereichs: blau und klickbar wie der Link daneben */
+  .dp-area-icon { color: var(--primary-color); cursor: pointer; flex: none; }
   /* Unterbereich als Label: Pille in der Labelfarbe, Schrift normal, klickbar */
   .dp-area-pill {
     display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px;
