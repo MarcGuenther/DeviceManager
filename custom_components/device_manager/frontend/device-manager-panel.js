@@ -1747,17 +1747,25 @@ class DeviceManagerPanel extends HTMLElement {
     const gray = this._isGray(d, sectionId);
     // Graue Geräte haben je Label einen eigenen Knoten, der von selbst offen ist
     const key = gray ? `d:${d.id}:lbl:${sectionId}` : `d:${d.id}`;
-    const open = this._isOpen(key, gray);
+    // Unter einem Label: ohne Entitäten mit dem Label gibt es nichts aufzuklappen
+    const underLabel = this._view === "labels" && sectionId && sectionId !== UNASSIGNED;
+    const expandable =
+      !underLabel || this._entitiesOf(d.id).some((x) => (x.labels || []).includes(sectionId));
+    const open = expandable && this._isOpen(key, gray);
     const title = [d.disabled ? "Deaktiviert" : "", gray ? "Das Gerät selbst hat das Label nicht – nur Entitäten davon" : ""]
       .filter(Boolean)
       .join(" · ");
     return `
       <li class="device${d.disabled ? " disabled" : ""}${gray ? " via-ent" : ""}${d.id === this._selected ? " selected" : ""}${this._multi.has(d.id) ? " multi" : ""}"
           draggable="true" data-device="${e(d.id)}" ${title ? `title="${e(title)}"` : ""}>
-        <button class="chev-btn" data-action="node-toggle" data-key="${e(key)}" ${gray ? 'data-def="1"' : ""}
-                title="${open ? "Zuklappen" : "Aufklappen"}" aria-expanded="${open}">
-          <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
-        </button>
+        ${
+          expandable
+            ? `<button class="chev-btn" data-action="node-toggle" data-key="${e(key)}" ${gray ? 'data-def="1"' : ""}
+                       title="${open ? "Zuklappen" : "Aufklappen"}" aria-expanded="${open}">
+                 <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+               </button>`
+            : `<span class="chev-btn chev-empty" aria-hidden="true"></span>`
+        }
         <span class="dev-name">${e(d.name)}</span>
         ${this._deviceToolsHtml(d, sectionId)}
       </li>
@@ -6655,6 +6663,8 @@ const STYLES = `
     color: var(--secondary-text-color); --mdc-icon-size: 18px;
   }
   .chev-btn:hover { background: var(--divider-color); color: var(--primary-text-color); }
+  /* Nichts aufzuklappen: Platz bleibt frei, damit die Namen fluchten */
+  .chev-btn.chev-empty { cursor: default; background: none; }
 
   /* Unterebenen der Geräte: Entitätsgruppen, darin die Entitäten.
      --lvl = Ebene unter dem Gerät; Ebene 1 beginnt unter dem Gerätenamen. */
