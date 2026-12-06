@@ -344,8 +344,6 @@ class DeviceManagerPanel extends HTMLElement {
       `<button class="tab tab-all" data-tabs-close-all title="Alle Tabs schließen" aria-label="Alle Tabs schließen">
          <ha-icon icon="mdi:close"></ha-icon>
        </button>`;
-    const active = host.querySelector(".tab.active");
-    if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   _onTabsClick(ev) {
@@ -6134,9 +6132,9 @@ const STYLES = `
   .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
   .tabs {
-    flex: none; display: flex; align-items: center; gap: 6px;
-    padding: 8px 8px 0;
-    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+    /* Viele Tabs: in weitere Zeilen umbrechen statt seitlich zu scrollen */
+    flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 8px 8px 0; min-width: 0;
   }
   .tabs[hidden] { display: none; }
   /* Tabs als eigene Blöcke mit runden Ecken (wie die Karten) */
