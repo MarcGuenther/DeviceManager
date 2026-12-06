@@ -1397,9 +1397,9 @@ class DeviceManagerPanel extends HTMLElement {
    * Überfahren mit der Maus (oder Klick, z. B. auf dem Tablet) öffnet sich ein
    * kleines Menü. Reines CSS (:hover / :focus-within), die Einträge sind
    * normale data-action-Knöpfe.
-   *   Kategorie:      Unterkategorie anlegen … · Neues Gerät anlegen …
-   *   Hauptbereich:   Geräte hinzufügen … · Unterbereich anlegen … · Neues Gerät anlegen …
-   *   sonst:          Geräte hinzufügen … · Neues Gerät anlegen …
+   *   Kategorie:      Neues Gerät anlegen … · Unterkategorie anlegen …
+   *   Hauptbereich:   Neues Gerät anlegen … · Geräte hinzufügen … · Unterbereich anlegen …
+   *   sonst:          Neues Gerät anlegen … · Geräte hinzufügen …
    * „Geräte hinzufügen …“ ist ausgegraut, wenn keine Kategorie Geräte für die
    * Ansicht anbietet; der Tooltip nennt den Grund (aria-disabled statt
    * disabled, weil ein deaktivierter Knopf keinen Tooltip zeigt).
@@ -1410,7 +1410,9 @@ class DeviceManagerPanel extends HTMLElement {
       <button role="menuitem" data-action="${action}" data-id="${e(groupId)}" ${extra}>
         <ha-icon icon="${icon}"></ha-icon><span>${text}</span>
       </button>`;
-    let items = "";
+    // Reihenfolge: neues Gerät, vorhandene Geräte, dann die übrigen Befehle
+    // Überall: neues eigenes Gerät anlegen, das gleich hier landet
+    let items = item("group-new-device", "mdi:plus-box-outline", "Neues Gerät anlegen …");
     if (editable) {
       // Kategorien: Unterkategorie anlegen
       items += item("cat-add-child", "mdi:subdirectory-arrow-right", "Unterkategorie anlegen …");
@@ -1425,8 +1427,6 @@ class DeviceManagerPanel extends HTMLElement {
       );
       if (isMainArea) items += item("area-add-sub", "mdi:subdirectory-arrow-right", "Unterbereich anlegen …");
     }
-    // Überall: neues eigenes Gerät anlegen, das gleich hier landet
-    items += item("group-new-device", "mdi:plus-box-outline", "Neues Gerät anlegen …");
     return `
       <span class="plus-wrap">
         <button class="icon-btn" data-action="plus-menu" aria-haspopup="menu" aria-label="Hinzufügen …">
