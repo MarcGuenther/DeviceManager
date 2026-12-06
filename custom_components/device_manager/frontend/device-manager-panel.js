@@ -5920,7 +5920,8 @@ const STYLES = `
   .set-content .hint.small { font-size: 12px; margin: -6px 0 12px 0; }
   .set-content .radio-row .hint.small { margin: 0; }
   .set-content .error { padding: 0; min-height: 1em; margin: 8px 0 0 0; }
-  .set-content .actions { justify-content: flex-start; }
+  /* Speichern immer unten rechts in der Karte */
+  .set-content .actions { justify-content: flex-end; }
   @media (max-width: 900px) {
     .set-layout { flex-direction: column; }
     .set-tree { position: static; width: auto; flex-direction: row; flex-wrap: wrap; }
