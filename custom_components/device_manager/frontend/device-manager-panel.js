@@ -2918,12 +2918,16 @@ class DeviceManagerPanel extends HTMLElement {
     const group = (key, icon, title, items, card) => {
       if (!items.length) return "";
       const open = !this._ovCollapsed.has(key);
+      // Eigener Abschnitt je Gruppe: Die Überschrift bleibt beim Scrollen oben
+      // stehen, solange man in ihrer Gruppe ist (sticky innerhalb des Abschnitts)
       return `
-        <h3 class="dt-group dt-group-toggle" data-dt="group-toggle" data-group="${key}" aria-expanded="${open}">
-          <ha-icon class="dt-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
-          <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${items.length}</span>
-        </h3>
-        ${open ? items.map(card).join("") : ""}`;
+        <section class="dt-sec">
+          <h3 class="dt-group dt-group-toggle" data-dt="group-toggle" data-group="${key}" aria-expanded="${open}">
+            <ha-icon class="dt-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
+            <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${items.length}</span>
+          </h3>
+          ${open ? items.map(card).join("") : ""}
+        </section>`;
     };
     const own = ov.devices.filter((d) => d.own);
     const changed = ov.devices.filter((d) => !d.own);
@@ -6363,9 +6367,15 @@ const STYLES = `
   }
   .dt-group ha-icon { color: var(--state-icon-color, var(--primary-color)); }
   /* ⇄-Übersicht: Gruppen per Klick auf die Überschrift auf-/zuklappen */
-  .dt-group-toggle { cursor: pointer; user-select: none; margin-left: -4px; }
+  .dt-group-toggle { cursor: pointer; user-select: none; }
   .dt-group-toggle .dt-chev { color: var(--secondary-text-color); --mdc-icon-size: 20px; }
-  .dt-group-toggle:first-child { margin-top: 4px; }
+  /* Überschrift bleibt oben stehen, solange ihre Gruppe im Blick ist */
+  .dt-sec > .dt-group-toggle {
+    position: sticky; top: 0; z-index: 2;
+    margin: 0; padding: 12px 0 8px;
+    background: var(--primary-background-color);
+  }
+  .dt-sec + .dt-sec { margin-top: 8px; }
   /* Kopf und Schalter bleiben stehen, nur die Liste scrollt */
   main:has(> .dt-ov) { overflow: hidden; }
   /* volle Breite (die übrigen .dt-Seiten bleiben auf 1100 px begrenzt) */
