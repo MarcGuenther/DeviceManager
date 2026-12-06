@@ -6681,11 +6681,12 @@ const STYLES = `
   .view-menu button:hover { background: var(--secondary-background-color); }
   .view-menu button.current { color: var(--primary-color); font-weight: 500; }
 
-  section.cat { border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+  /* Einfügelinie beim Ziehen als Schatten statt Rahmen: kostet keinen Platz,
+     so stehen Gruppen so dicht wie Geräte */
   section.cat.drop-into > .cat-head,
   section.cat.drop-into > .devices { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
-  section.cat.drop-before { border-top-color: var(--primary-color); }
-  section.cat.drop-after { border-bottom-color: var(--primary-color); }
+  section.cat.drop-before { box-shadow: inset 0 2px 0 var(--primary-color); }
+  section.cat.drop-after { box-shadow: inset 0 -2px 0 var(--primary-color); }
   section.cat.fixed { margin-top: 8px; }
   /* Etagen-Überschrift in der Bereichs-Ansicht */
   .cat-head.floor { color: var(--secondary-text-color); text-transform: uppercase; font-size: 12px; letter-spacing: 0.04em; }
@@ -6712,7 +6713,9 @@ const STYLES = `
 
   .cat-head {
     display: flex; align-items: center; gap: 6px;
-    padding: 6px 8px 6px calc(8px + var(--dm-indent));
+    /* gleiche Zeilenhöhe wie ein Gerät (2 px + mind. 32 px + 2 px) */
+    padding: 2px 8px 2px calc(8px + var(--dm-indent));
+    min-height: 32px;
     cursor: pointer; user-select: none;
     font-weight: 500;
   }
@@ -6796,7 +6799,7 @@ const STYLES = `
   .icon-btn:hover { background: var(--divider-color); color: var(--primary-text-color); }
   @media (hover: none) { .icon-btn { opacity: 0.8; } }
 
-  ul.devices { list-style: none; margin: 0; padding: 0 0 4px 0; }
+  ul.devices { list-style: none; margin: 0; padding: 0; }
   .device {
     display: flex; align-items: center; gap: 4px;
     /* rechts kein Innenabstand: zusammen mit margin-right steht das
