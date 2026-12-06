@@ -460,6 +460,8 @@ class DeviceManagerPanel extends HTMLElement {
         this._lsSet(LS_TABS, this._tabs);
       }
       this._pruneOpen();
+      // Offene ⇄-Übersicht mit aktualisieren (z. B. nach Zusammenfassen im Baum)
+      if (this._mainMode === "overview") this._loadOverview();
       const restore = this._restoreTab;
       this._restoreTab = null;
       if ((restore === "@overview" || restore === "@settings") && this._tabs.includes(restore) && !this._mainMode) {
@@ -2895,8 +2897,8 @@ class DeviceManagerPanel extends HTMLElement {
 
     const f = this._fmt(ov.names, st.active ? "Noch nicht überschrieben" : "Wird beim Einschalten gemerkt");
     const deviceCard = (d) => {
+      // Eigene Geräte erkennt man an ihrer Gruppe – kein eigenes Abzeichen
       const badges = [
-        d.own ? `<span class="dt-badge dt-badge-ok" title="Im Device Manager angelegt">Eigenes Gerät</span>` : "",
         d.custom ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört noch Device Tools – im Assistenten ein eigenes Gerät dafür anlegen">Gehört Device Tools</span>` : "",
       ].join("");
       const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
@@ -2950,7 +2952,7 @@ class DeviceManagerPanel extends HTMLElement {
       // Eigener Abschnitt je Gruppe: Die Überschrift bleibt beim Scrollen oben
       // stehen, solange man in ihrer Gruppe ist (sticky innerhalb des Abschnitts)
       return `
-        <section class="dt-sec">
+        <section class="dt-sec${open ? "" : " collapsed"}">
           <h3 class="dt-group dt-group-toggle" data-dt="group-toggle" data-group="${key}" aria-expanded="${open}">
             <ha-icon class="dt-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
             <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${items.length}</span>
@@ -4167,8 +4169,7 @@ class DeviceManagerPanel extends HTMLElement {
 
   async _unmergeDevice(deviceId) {
     if ((await this._call({ type: "device_manager/device/unmerge", device_id: deviceId })) === undefined) return;
-    this._load();
-    if (this._mainMode === "overview") this._loadOverview();
+    this._load(); // lädt die offene Übersicht mit
   }
 
   /**
@@ -6468,6 +6469,10 @@ const STYLES = `
     background: var(--primary-background-color);
   }
   .dt-sec + .dt-sec { margin-top: 8px; }
+  /* Zugeklappte Gruppe: nächste Überschrift dicht darunter (statt 28 px nur 8 px) */
+  .dt-sec.collapsed > .dt-group-toggle { padding-bottom: 0; }
+  .dt-sec.collapsed + .dt-sec { margin-top: 0; }
+  .dt-sec.collapsed + .dt-sec > .dt-group-toggle { padding-top: 8px; }
   /* Kopf und Schalter bleiben stehen, nur die Liste scrollt */
   main:has(> .dt-ov) { overflow: hidden; }
   /* volle Breite (die übrigen .dt-Seiten bleiben auf 1100 px begrenzt) */
