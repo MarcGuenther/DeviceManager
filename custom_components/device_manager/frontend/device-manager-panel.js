@@ -1362,11 +1362,15 @@ class DeviceManagerPanel extends HTMLElement {
     // Labels: Geräte, die das Label nicht selbst tragen, aber Entitäten mit
     // dem Label haben, stehen grau mit darunter (zählen nicht mit)
     const grays = new Map(nodes.map((n) => [n.id, []]));
+    // Zahl am Label: Geräte mit dem Label + Entitäten mit dem Label (ein Gerät,
+    // bei dem nur Entitäten das Label tragen, zählt selbst nicht mit)
+    const entCounts = new Map();
     if (this._view === "labels") {
       for (const ent of this._data.entities || []) {
         const dev = this._device(ent.device_id);
         if (!dev) continue;
         for (const l of ent.labels || []) {
+          if (grays.has(l)) entCounts.set(l, (entCounts.get(l) || 0) + 1);
           if (!grays.has(l) || (dev.labels || []).includes(l) || grays.get(l).includes(dev)) continue;
           grays.get(l).push(dev);
         }
@@ -1390,7 +1394,7 @@ class DeviceManagerPanel extends HTMLElement {
       const parts = emptyLast(this._children(node.id, nodes).map((child) => branch(child, depth + 1)));
       const real = groups.get(node.id);
       const gray = grays.get(node.id) || [];
-      const total = real.length + parts.reduce((sum, p) => sum + p.total, 0);
+      const total = real.length + (entCounts.get(node.id) || 0) + parts.reduce((sum, p) => sum + p.total, 0);
       const shown = total + gray.length + parts.reduce((sum, p) => sum + p.shown - p.total, 0);
       const html = this._sectionHtml({
         id: node.id,
@@ -1671,8 +1675,16 @@ class DeviceManagerPanel extends HTMLElement {
 
     // Zahl im Kopf: Geräte im ganzen Zweig. Weicht sie von den direkt
     // zugeordneten ab, steht die Aufteilung im Tooltip.
-    const countTitle =
+    // Labels: Geräte mit dem Label + Entitäten mit dem Label (graue Geräte nicht)
+    let countTitle =
       total !== devices.length ? ` title="${devices.length} direkt, ${total} mit Unterkategorien"` : "";
+    if (this._view === "labels" && !fixed) {
+      const devCount = devices.filter((d) => !this._isGray(d, id)).length;
+      const entCount = total - devCount;
+      countTitle = ` title="${devCount} ${devCount === 1 ? "Gerät" : "Geräte"}, ${entCount} ${
+        entCount === 1 ? "Entität" : "Entitäten"
+      } mit diesem Label"`;
+    }
 
     // Unterkategorien stehen über den Geräten (wie Ordner vor Dateien).
     // Die Geräteliste entfällt, wenn sie leer ist und es Unterkategorien gibt.
