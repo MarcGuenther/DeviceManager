@@ -398,6 +398,11 @@ class DeviceManagerPanel extends HTMLElement {
     if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
     this._refreshUpdateBadge();
     this._updateOwnStates(); // eigene Geräteseite: Zustände live
+    if (!first) {
+      // Entitäts-Icons live (manche hängen vom Zustand ab, z. B. Tür offen/zu)
+      this._hydrateStateIcons(this._tree);
+      this._hydrateStateIcons(this._main);
+    }
     if (first) {
       this._renderShell();
       this._load();
@@ -1366,7 +1371,40 @@ class DeviceManagerPanel extends HTMLElement {
         total: unassigned.length,
         fixed: true,
       });
+    this._hydrateStateIcons(this._tree);
     this._renderToggleAll();
+  }
+
+  /**
+   * Icon einer Entität – genau wie HA es zeigt. Reihenfolge in HA: eigenes
+   * Icon (Registry), Icon der Entität, Icon aus der Integration (icons.json,
+   * oft zustandsabhängig), Geräteklasse, Domäne. Das alles kennt nur HAs
+   * eigenes <ha-state-icon>; es braucht hass und stateObj als Eigenschaften
+   * (siehe _hydrateStateIcons). Ohne Zustand (z. B. deaktiviert) oder ohne
+   * das Element: eigenes Icon, sonst Icon der Domäne.
+   */
+  _entityIconHtml(ent, cls = "") {
+    const e = (v) => this._escape(v);
+    const st = this._hass.states[ent.id];
+    const own = ent.icon || (st && st.attributes.icon) || "";
+    if (st && customElements.get("ha-state-icon")) {
+      return `<ha-state-icon class="${cls}" data-state-icon="${e(ent.id)}"${own ? ` icon="${e(own)}"` : ""}></ha-state-icon>`;
+    }
+    const icon = own || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
+    return `<ha-icon class="${cls}" icon="${e(icon)}"></ha-icon>`;
+  }
+
+  /** <ha-state-icon> nach dem Zeichnen mit hass und Zustand versorgen. */
+  _hydrateStateIcons(root) {
+    if (!root) return;
+    for (const el of root.querySelectorAll("ha-state-icon[data-state-icon]")) {
+      const st = this._hass.states[el.dataset.stateIcon];
+      if (!st || (el.stateObj === st && el.hass)) continue; // unverändert
+      el.hass = this._hass;
+      el.stateObj = st;
+      const own = el.getAttribute("icon");
+      if (own) el.icon = own;
+    }
   }
 
   /**
@@ -1813,9 +1851,6 @@ class DeviceManagerPanel extends HTMLElement {
     const e = (v) => this._escape(v);
     return list
       .map(({ ent, name }) => {
-        const st = this._hass.states[ent.id];
-        const entIcon =
-          ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
         const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
         // „· ⇄“ hinter dem Namen: vom Device Manager an dieses Gerät verschoben
         let movedTitle = "";
@@ -1829,7 +1864,7 @@ class DeviceManagerPanel extends HTMLElement {
           <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}${this._entMulti.has(ent.id) ? " multi" : ""}" style="--lvl:2"
               draggable="true" data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
             <span class="node-spacer"></span>
-            <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
+            ${this._entityIconHtml(ent, "node-icon")}
             <span class="node-label-wrap">
               <span class="node-label">${e(name)}</span>${
                 ent.moved
@@ -1922,6 +1957,7 @@ class DeviceManagerPanel extends HTMLElement {
       </div>`;
     const img = this._main.querySelector(".dp-brand");
     if (img) img.addEventListener("error", () => (img.style.display = "none"));
+    this._hydrateStateIcons(this._main);
     this._main.scrollTop = scroll;
     this._watchOwnSize();
     this._subscribeActivity(dev.id);
@@ -2146,11 +2182,9 @@ class DeviceManagerPanel extends HTMLElement {
     const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
     for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, dev) });
     const row = ({ ent, name }) => {
-      const st = this._hass.states[ent.id];
-      const icon = ent.icon || (st && st.attributes.icon) || DOMAIN_ICONS[ent.id.split(".")[0]] || "mdi:shape-outline";
       return `
         <button class="dp-row${ent.disabled ? " disabled" : ""}" data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
-          <ha-icon icon="${e(icon)}"></ha-icon>
+          ${this._entityIconHtml(ent, "dp-ent-icon")}
           <span class="dp-name-wrap">
             <span class="dp-row-name">${e(name)}</span>${
               ent.moved
@@ -5927,7 +5961,7 @@ const STYLES = `
     --mdc-icon-size: 22px;
   }
   .dp-row:hover { background: var(--secondary-background-color); }
-  .dp-row > ha-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+  .dp-row > ha-icon, .dp-row > ha-state-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .dp-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dp-state {
     flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -6377,6 +6411,8 @@ const STYLES = `
   /* Platzhalter statt Pfeil (Leerraum, damit Entitäten unter den Gruppennamen stehen) */
   .node-spacer { display: inline-flex; align-items: center; justify-content: center; }
   .node-icon { --mdc-icon-size: 16px; flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+  /* HAs Entitäts-Icon (ha-state-icon) wie ha-icon ausrichten */
+  ha-state-icon { display: inline-flex; align-items: center; justify-content: center; }
   .node-head .node-icon { color: var(--secondary-text-color); }
   .node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Knotenköpfe: Anzahl direkt hinter der Überschrift (wie bei den Gruppen) */
