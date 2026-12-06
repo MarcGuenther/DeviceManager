@@ -261,6 +261,8 @@ class DeviceManagerPanel extends HTMLElement {
     this._actUnsub = null;
     this._related = new Map(); // Gerät → { loading } | { data } | { error }
     this._entsByDev = null; // Gerät → Entitäten (aus this._data.entities)
+    this._entMulti = new Set(); // markierte Entitäten (gemeinsam ziehen)
+    this._entAnchor = null; // Ausgangspunkt für Umschalt-Klick
     this.attachShadow({ mode: "open" });
   }
 
@@ -1824,7 +1826,7 @@ class DeviceManagerPanel extends HTMLElement {
           }`;
         }
         return `
-          <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}" style="--lvl:2"
+          <li class="node-row leaf link ent${ent.disabled ? " disabled" : ""}${ent.hidden ? " hidden-ent" : ""}${this._entMulti.has(ent.id) ? " multi" : ""}" style="--lvl:2"
               draggable="true" data-action="entity-open" data-entity="${e(ent.id)}" title="${e(notes.join(" · "))}">
             <span class="node-spacer"></span>
             <ha-icon class="node-icon" icon="${e(entIcon)}"></ha-icon>
@@ -3422,6 +3424,9 @@ class DeviceManagerPanel extends HTMLElement {
           this._toggleInactive(actionEl.dataset.key);
           return;
         case "entity-open":
+          // Strg/⌘-Klick: Entität (ab)wählen; Umschalt-Klick: Bereich wählen –
+          // markierte Entitäten zieht man gemeinsam auf ein anderes Gerät
+          if (this._entitySelectClick(ev, actionEl.dataset.entity)) return;
           this._moreInfo(actionEl.dataset.entity);
           return;
         case "related-open":
@@ -3582,12 +3587,24 @@ class DeviceManagerPanel extends HTMLElement {
     // Entität aus dem aufgeklappten Gerät: auf ein anderes Gerät ziehen
     const entRow = el && el.closest("li.ent[data-entity]");
     if (entRow) {
-      const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entRow.dataset.entity);
-      if (!ent) return;
-      this._drag = { kind: "entity", id: ent.id, from: ent.device_id };
+      const id = entRow.dataset.entity;
+      // Teil der Mehrfachauswahl → alle markierten Entitäten ziehen
+      const ids = this._entMulti.has(id) && this._entMulti.size > 1 ? [...this._entMulti] : [id];
+      const all = (this._data && this._data.entities) || [];
+      const from = new Map(); // Entität → bisheriges Gerät (für Rückgängig)
+      for (const eid of ids) {
+        const ent = all.find((x) => x.id === eid);
+        if (ent) from.set(eid, ent.device_id);
+      }
+      if (!from.size) return;
+      this._drag = { kind: "entity", id, ids: [...from.keys()], from };
       ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", ent.id);
-      requestAnimationFrame(() => entRow.classList.add("dragging"));
+      ev.dataTransfer.setData("text/plain", id);
+      requestAnimationFrame(() => {
+        for (const row of this._tree.querySelectorAll("li.ent[data-entity]")) {
+          if (from.has(row.dataset.entity)) row.classList.add("dragging");
+        }
+      });
       return;
     }
     const dev = el && el.closest("[data-device]");
@@ -3621,7 +3638,8 @@ class DeviceManagerPanel extends HTMLElement {
       const devLi = (el && el.closest("li.device")) || (tree && tree.previousElementSibling);
       if (!devLi || !devLi.matches("li.device[data-device]")) return null;
       const targetId = devLi.dataset.device;
-      if (targetId === this._drag.from) return null;
+      // Nur, wenn sich für mindestens eine Entität etwas ändert
+      if (![...this._drag.from.values()].some((dev) => dev !== targetId)) return null;
       return { section: devLi, targetId, mode: "into", op: "entity" };
     }
     const section = el && el.closest("section.cat");
@@ -3739,7 +3757,7 @@ class DeviceManagerPanel extends HTMLElement {
     ev.preventDefault();
     const target = info.targetId === UNASSIGNED ? null : info.targetId;
     if (drag.kind === "entity") {
-      this._moveEntity(drag.id, drag.from, info.targetId);
+      this._moveEntities(drag.from, info.targetId);
     } else if (drag.kind === "area") {
       this._moveArea(drag.id, info);
     } else if (drag.kind === "device" && this._view === "areas") {
@@ -3758,31 +3776,78 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Entität einem anderen Gerät zuordnen (Überschreib-Mechanik im Backend).
-   * Sofort im Baum anzeigen; „Rückgängig“ schiebt sie zurück.
+   * Entitäten einem anderen Gerät zuordnen (Überschreib-Mechanik im Backend).
+   * from: Map Entität → bisheriges Gerät. Sofort im Baum anzeigen;
+   * „Rückgängig“ schiebt jede an ihr bisheriges Gerät zurück.
    */
-  async _moveEntity(entityId, fromId, toId, undoable = true) {
-    const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entityId);
-    if (ent) {
-      ent.device_id = toId;
-      this._entsByDev = null;
-      this._open.add(`d:${toId}`); // Ziel aufklappen, damit man sie sieht
-      this._lsSet(LS_TREE_OPEN, [...this._open]);
-      this._renderTree();
+  async _moveEntities(from, toId, undoable = true) {
+    const all = (this._data && this._data.entities) || [];
+    const ids = [...from.keys()].filter((id) => from.get(id) !== toId);
+    if (!ids.length) return;
+    for (const id of ids) {
+      const ent = all.find((x) => x.id === id);
+      if (ent) ent.device_id = toId;
     }
-    const res = await this._call({ type: "device_manager/entity/move", entity_id: entityId, device_id: toId });
+    this._entsByDev = null;
+    this._entMulti.clear();
+    this._open.add(`d:${toId}`); // Ziel aufklappen, damit man sie sieht
+    this._lsSet(LS_TREE_OPEN, [...this._open]);
+    this._renderTree();
+    const res = await this._call({ type: "device_manager/entity/move", entity_ids: ids, device_id: toId });
     if (res === undefined) return; // Fehler: _call zeigt die Meldung und lädt neu
     this._load();
     if (!undoable) return;
     const to = this._device(toId);
-    const dev = this._device(toId) || this._device(fromId);
-    const name = ent && dev ? this._entityName(ent, dev) : entityId;
-    this._toast(`„${name}“ nach „${to ? to.name : "?"}“ verschoben`, {
+    let what = `${ids.length} Entitäten`;
+    if (ids.length === 1) {
+      const ent = all.find((x) => x.id === ids[0]);
+      what = `„${ent && to ? this._entityName(ent, to) : ids[0]}“`;
+    }
+    this._toast(`${what} nach „${to ? to.name : "?"}“ verschoben`, {
       label: "Rückgängig",
       run: () => {
-        if (fromId) this._moveEntity(entityId, toId, fromId, false);
+        // je bisherigem Gerät ein Aufruf (ohne neue Rückgängig-Meldung)
+        const byDev = new Map();
+        for (const id of ids) {
+          const dev = from.get(id);
+          if (!dev) continue;
+          if (!byDev.has(dev)) byDev.set(dev, new Map());
+          byDev.get(dev).set(id, toId);
+        }
+        for (const [dev, back] of byDev) this._moveEntities(back, dev, false);
       },
     });
+  }
+
+  /**
+   * Strg/⌘- bzw. Umschalt-Klick auf eine Entität: Mehrfachauswahl.
+   * true = Klick verbraucht; false = normaler Klick (Auswahl wird aufgehoben).
+   */
+  _entitySelectClick(ev, id) {
+    if (ev.ctrlKey || ev.metaKey) {
+      if (this._entMulti.has(id)) this._entMulti.delete(id);
+      else this._entMulti.add(id);
+      this._entAnchor = id;
+      this._renderTree();
+      return true;
+    }
+    if (ev.shiftKey && this._entAnchor) {
+      // Reihenfolge wie angezeigt
+      const order = [...this._tree.querySelectorAll("li.ent[data-entity]")].map((n) => n.dataset.entity);
+      const a = order.indexOf(this._entAnchor);
+      const b = order.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        this._entMulti = new Set(order.slice(Math.min(a, b), Math.max(a, b) + 1));
+        this._renderTree();
+        return true;
+      }
+    }
+    if (this._entMulti.size) {
+      this._entMulti.clear();
+      this._renderTree();
+    }
+    this._entAnchor = id;
+    return false;
   }
 
   /** Aufräumen nach dem Ziehen (wird von drop und dragend aufgerufen). */
@@ -6167,7 +6232,8 @@ const STYLES = `
   .cat-head.floor .cat-icon { color: var(--secondary-text-color); }
   /* Markierte Geräte (Mehrfachauswahl) */
   .device { user-select: none; } /* Shift-Klick soll keinen Text markieren */
-  .device.multi { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22); }
+  .ent { user-select: none; } /* Umschalt-Klick soll keinen Text markieren */
+  .device.multi, .ent.multi { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22); }
   .multi-bar {
     display: flex; align-items: center; gap: 8px;
     margin: 0 8px 6px 8px; padding: 4px 10px; border-radius: 8px;

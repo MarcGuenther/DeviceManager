@@ -375,12 +375,13 @@ class OverrideEngine:
         self._cancel_save()
         await self._store.async_save()
 
-    async def async_set_entity_device(self, entity_id: str, device_id: str) -> None:
-        """Entität einem anderen Gerät zuordnen (Ziehen im Baum).
+    async def async_set_entity_device(self, entity_ids: list[str], device_id: str) -> None:
+        """Eine oder mehrere Entitäten einem anderen Gerät zuordnen (Ziehen im Baum).
 
-        Landet sie dabei wieder dort, wo sie ohne eigenen Eintrag ohnehin wäre
+        Landet eine dabei wieder dort, wo sie ohne eigenen Eintrag ohnehin wäre
         (ursprüngliches Gerät bzw. Ziel einer Zusammenführung), wird der eigene
         Sollwert entfernt – das Original kommt zurück. Sonst wird er gesetzt.
+        Gespeichert wird einmal am Ende.
         """
         if not self.active:
             raise StoreError(
@@ -388,11 +389,19 @@ class OverrideEngine:
                 "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
             )
         ent_reg = er.async_get(self._hass)
-        entry = ent_reg.async_get(entity_id)
-        if entry is None:
-            raise StoreError("not_found", "Die Entität gibt es nicht mehr.")
+        entries = [ent_reg.async_get(entity_id) for entity_id in entity_ids]
+        if any(entry is None for entry in entries):
+            raise StoreError("not_found", "Eine Entität gibt es nicht mehr.")
         if dr.async_get(self._hass).async_get(device_id) is None:
             raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        for entry in entries:
+            self._move_entity(entry, device_id)
+        self._cancel_save()
+        await self._store.async_save()
+
+    @callback
+    def _move_entity(self, entry: er.RegistryEntry, device_id: str) -> None:
+        """Sollwert device_id einer Entität setzen bzw. entfernen und anwenden."""
         items = self._ov["entities"]
         item = items.get(entry.id) or {}
         # Wohin gehörte sie ohne eigenen device_id-Eintrag?
@@ -412,8 +421,6 @@ class OverrideEngine:
         else:
             items.pop(entry.id, None)
         self._reconcile_entity(entry, external=False)
-        self._cancel_save()
-        await self._store.async_save()
 
     @callback
     def async_absorb_own_devices(self) -> None:

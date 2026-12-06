@@ -551,7 +551,8 @@ async def ws_device_create(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/entity/move",
-        vol.Required("entity_id"): cv.string,
+        # Eine oder mehrere Entitäten (Mehrfachauswahl im Baum)
+        vol.Required("entity_ids"): vol.All([cv.string], vol.Length(min=1)),
         vol.Required("device_id"): cv.string,
     }
 )
@@ -562,11 +563,11 @@ async def ws_entity_move(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Entität einem anderen Gerät zuordnen (über die Überschreib-Mechanik)."""
+    """Entitäten einem anderen Gerät zuordnen (über die Überschreib-Mechanik)."""
     if _get_store(hass, connection, msg) is None:
         return
     try:
-        await hass.data[DOMAIN]["engine"].async_set_entity_device(msg["entity_id"], msg["device_id"])
+        await hass.data[DOMAIN]["engine"].async_set_entity_device(msg["entity_ids"], msg["device_id"])
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
