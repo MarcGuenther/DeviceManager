@@ -4525,9 +4525,9 @@ class DeviceManagerPanel extends HTMLElement {
       };
     }
     const mode = (value, label, hint) => `
-      <label class="radio-row">
+      <label class="radio-row" title="${hint}">
         <input type="radio" name="dm-subarea-mode" value="${value}" ${s.subarea_mode === value ? "checked" : ""} />
-        <span><b>${label}</b><br /><span class="hint small">${hint}</span></span>
+        <span><b>${label}</b></span>
       </label>`;
     return {
       title: "Abbildung in Home Assistant",
