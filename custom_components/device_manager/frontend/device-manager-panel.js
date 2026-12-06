@@ -1986,11 +1986,12 @@ class DeviceManagerPanel extends HTMLElement {
               : `<div class="dp-area"><ha-icon icon="mdi:map-marker-off-outline"></ha-icon><span>Kein Bereich</span></div>`
           }
           <div class="dp-name">
-            <h1 class="${dev.disabled ? "disabled" : ""}">${e(dev.name)}${dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""}</h1>
-            <button class="icon-btn dp-ha-link" data-dp="nav" data-path="/config/devices/device/${e(encodeURIComponent(dev.id))}"
-                    title="${haLinkTitle("Gerät")}" aria-label="${haLinkTitle("Gerät")}">
-              <ha-icon icon="mdi:open-in-new"></ha-icon>
-            </button>
+            <!-- Name als blauer Link zur Geräteseite von HA -->
+            <h1 class="${dev.disabled ? "disabled" : ""}"><button class="dp-name-link" data-dp="nav"
+                data-path="/config/devices/device/${e(encodeURIComponent(dev.id))}"
+                title="${haLinkTitle("Gerät")}">${e(dev.name)}</button>${
+                  dev.disabled ? ` <span class="dp-sub">(deaktiviert)</span>` : ""
+                }</h1>
           </div>
         </div>
         ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
@@ -2033,7 +2034,12 @@ class DeviceManagerPanel extends HTMLElement {
       ]);
     }
     // Integration als letzte Zeile, durch einen Strich von den Angaben getrennt
-    if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration), rows.length > 0]);
+    if (dev.integration) {
+      const link = `<button class="dp-link" data-dp="nav"
+          data-path="/config/integrations/integration/${e(encodeURIComponent(dev.integration))}"
+          title="${haLinkTitle("Integration")}">${e(dev.integration_name || dev.integration)}</button>`;
+      rows.push(["Integration", link, rows.length > 0]);
+    }
     // Eigene Beschreibung direkt unter der Überschrift, über die ganze Breite
     const desc = dev.description ? `<p class="dp-desc">${e(dev.description)}</p>` : "";
     const body = desc + (rows.length
@@ -5601,8 +5607,14 @@ const STYLES = `
   /* Name mit ↗ dahinter (zur Geräteseite von HA) */
   .dp-name { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; }
   .dp-name h1 { margin: 0; min-width: 0; }
-  .dp-name .dp-ha-link { flex: none; opacity: 1; color: var(--secondary-text-color); }
-  .dp-name .dp-ha-link:hover { color: var(--primary-color); }
+  /* Gerätename als blauer Link zur Geräteseite von HA (lange Namen mit „…“) */
+  .dp-name-link {
+    display: inline-block; max-width: 100%; vertical-align: bottom;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border: none; background: none; padding: 0; margin: 0; cursor: pointer;
+    font: inherit; color: var(--primary-color); text-align: left;
+  }
+  .dp-name-link:hover { text-decoration: underline; }
   .dp-sub { font-size: 14px; color: var(--secondary-text-color); }
   .dp-brand { width: 48px; height: 48px; object-fit: contain; flex: none; }
   .dp-cols { display: grid; gap: 16px; align-items: start; }
