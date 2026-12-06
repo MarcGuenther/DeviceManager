@@ -1697,15 +1697,21 @@ class DeviceManagerPanel extends HTMLElement {
         : devices.length || !hasChildren
           ? `<ul class="devices">${items}</ul>`
           : "";
-    const body = collapsed
-      ? ""
-      : `${hasChildren ? `<div class="children">${childrenHtml}</div>` : ""}${deviceList}`;
+    // Labels ohne Geräte und Entitäten: nichts aufzuklappen (kein Pfeil, kein
+    // Inhalt). Ablegen per Ziehen geht weiter über die Kopfzeile.
+    const empty = this._view === "labels" && !fixed && !devices.length && !hasChildren;
+    const body =
+      collapsed || empty
+        ? ""
+        : `${hasChildren ? `<div class="children">${childrenHtml}</div>` : ""}${deviceList}`;
 
     return `
       <section class="cat${kind === "floor" ? " floor" : fixed ? " fixed" : ""}" data-cat="${e(id)}"
                data-kind="${e(kind || "")}" style="--depth:${depth}">
         <div class="cat-head${kind === "floor" ? " floor" : ""}" data-action="cat-toggle" data-id="${e(id)}" ${draggable ? 'draggable="true"' : ""}>
-          <ha-icon class="chev" icon="mdi:chevron-${collapsed ? "right" : "down"}"></ha-icon>
+          <ha-icon class="chev" icon="mdi:chevron-${collapsed || empty ? "right" : "down"}"${
+            empty ? ' style="visibility:hidden"' : ""
+          }></ha-icon>
           <span class="cat-main">
             ${
               pill
