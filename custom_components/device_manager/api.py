@@ -64,6 +64,8 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_device_assign,
         ws_device_create,
         ws_entity_move,
+        ws_device_merge,
+        ws_device_unmerge,
         ws_device_assign_person,
         ws_device_set_area,
         ws_area_create_sub,
@@ -140,6 +142,9 @@ async def ws_data(
     managed_ids = sync.managed_label_ids()
     own_overrides = store.overrides["devices"]
     orig_devices = store.overrides["originals"]["devices"]
+    # Zusammengefasste (leere) Geräte – nur bei aktiver Mechanik wirklich leer
+    engine = hass.data[DOMAIN]["engine"]
+    merged_into = engine.merge_sources() if engine.active else {}
 
     # Integration je Gerät (für die Geräteseite: Logo und Name), über den
     # wichtigsten Konfigurationseintrag des Geräts
@@ -165,6 +170,8 @@ async def ws_data(
             # vom Device Manager angelegt: Werte werden direkt gesetzt, nie überschrieben
             "own": is_own_device(device),
             "disabled": device.disabled_by is not None,
+            # in ein anderes Gerät zusammengefasst → im Baum ausgeblendet
+            "merged_into": merged_into.get(device.id),
             "category_id": store.category_of(device.id),
             # Bereich aus HA – oder der Label-Unterbereich, zu dem es gehört
             "area_id": sync.panel_device_area(device),
@@ -571,6 +578,55 @@ async def ws_entity_move(
         return
     try:
         await hass.data[DOMAIN]["engine"].async_set_entity_device(msg["entity_ids"], msg["device_id"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/merge",
+        vol.Required("source_ids"): vol.All([cv.string], vol.Length(min=1)),
+        vol.Required("target_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_merge(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Geräte zusammenfassen: Entitäten der Quellen gehören künftig zum Ziel."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await hass.data[DOMAIN]["engine"].async_merge_devices(msg["source_ids"], msg["target_id"])
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/unmerge",
+        vol.Required("device_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_unmerge(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Zusammenfassung lösen: Entitäten kehren zum Quellgerät zurück."""
+    if _get_store(hass, connection, msg) is None:
+        return
+    try:
+        await hass.data[DOMAIN]["engine"].async_unmerge_device(msg["device_id"])
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return

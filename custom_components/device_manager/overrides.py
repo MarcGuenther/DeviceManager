@@ -421,6 +421,102 @@ class OverrideEngine:
             items.pop(entry.id, None)
         self._reconcile_entity(entry, external=False)
 
+    def merge_sources(self) -> dict[str, str]:
+        """Zusammengefasste (leere) Geräte: {Quellgerät: Zielgerät}."""
+        return {
+            source: target_id
+            for target_id, rec in self._ov["devices"].items()
+            for source in rec.get("merge_from") or []
+        }
+
+    def _device_rec(self, device_id: str) -> dict[str, Any]:
+        """Eintrag eines Geräts in overrides["devices"] holen bzw. anlegen."""
+        rec = self._ov["devices"].get(device_id)
+        if rec is None:
+            device = dr.async_get(self._hass).async_get(device_id)
+            rec = self._ov["devices"][device_id] = {
+                "name": (device.name_by_user or device.name) if device else None,
+                "custom": False,
+                "attrs": {},
+                "merge_from": [],
+                "source": "device_manager",
+            }
+        return rec
+
+    def _drop_empty_rec(self, device_id: str) -> None:
+        rec = self._ov["devices"].get(device_id)
+        if rec is not None and not rec.get("attrs") and not rec.get("merge_from") and not rec.get("custom"):
+            self._ov["devices"].pop(device_id, None)
+
+    async def async_merge_devices(self, source_ids: list[str], target_id: str) -> None:
+        """Geräte zusammenfassen: alle Entitäten der Quellgeräte gehören künftig
+        zum Zielgerät – auch solche, die deren Integration später neu anlegt.
+
+        Die Quellgeräte bleiben in HA leer bestehen (eine Integration würde sie
+        sonst neu anlegen); der Device Manager blendet sie im Baum aus. Waren
+        schon Geräte in eine Quelle zusammengefasst, wandern sie mit zum Ziel.
+        Entitäten, die per eigenem Eintrag auf eine Quelle sollten, sollen nun
+        aufs Ziel.
+        """
+        if not self.active:
+            raise StoreError(
+                "overrides_inactive",
+                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
+            )
+        dev_reg = dr.async_get(self._hass)
+        if dev_reg.async_get(target_id) is None:
+            raise StoreError("not_found", "Das Zielgerät gibt es nicht mehr.")
+        if target_id in self.merge_sources():
+            raise StoreError("merged", "Das Zielgerät ist selbst zusammengefasst.")
+        devices = self._ov["devices"]
+        moved: set[str] = set()
+        for source in source_ids:
+            if source == target_id or dev_reg.async_get(source) is None:
+                continue
+            moved.add(source)
+            # Aus einer bisherigen Zusammenfassung lösen
+            for other_id, rec in list(devices.items()):
+                if source in (rec.get("merge_from") or []):
+                    rec["merge_from"] = [s for s in rec["merge_from"] if s != source]
+                    self._drop_empty_rec(other_id)
+            # In die Quelle zusammengefasste Geräte gehen mit
+            rec = devices.get(source)
+            if rec is not None and rec.get("merge_from"):
+                moved.update(rec["merge_from"])
+                rec["merge_from"] = []
+                self._drop_empty_rec(source)
+        if not moved:
+            return
+        target = self._device_rec(target_id)
+        target["merge_from"] = sorted(set(target.get("merge_from") or []) | moved)
+        # Eigene Einträge, die auf eine Quelle zeigen, aufs Ziel umbiegen
+        ent_reg = er.async_get(self._hass)
+        for registry_id, item in list(self._ov["entities"].items()):
+            if item.get("device_id") in moved:
+                entry = ent_reg.async_get(registry_id)
+                if entry is not None:
+                    self._move_entity(entry, target_id)
+                else:
+                    item["device_id"] = target_id
+        self.async_reconcile_all()
+        self._cancel_save()
+        await self._store.async_save()
+
+    async def async_unmerge_device(self, source_id: str) -> None:
+        """Zusammenfassung lösen: die Entitäten kehren zum Quellgerät zurück."""
+        if not self.active:
+            raise StoreError(
+                "overrides_inactive",
+                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
+            )
+        for target_id, rec in list(self._ov["devices"].items()):
+            if source_id in (rec.get("merge_from") or []):
+                rec["merge_from"] = [s for s in rec["merge_from"] if s != source_id]
+                self._drop_empty_rec(target_id)
+        self.async_reconcile_all()
+        self._cancel_save()
+        await self._store.async_save()
+
     @callback
     def async_absorb_own_devices(self) -> None:
         """Sollwerte eigener Geräte fest ins Gerät übernehmen.
@@ -676,9 +772,17 @@ class OverrideEngine:
                 )
 
         devices.sort(key=lambda d: (names.get(d["device_id"], {}).get("name") or d["name"] or "").casefold())
+        # Leere Geräte: in ein anderes zusammengefasst (im Baum ausgeblendet)
+        empty = []
+        for source, target_id in self.merge_sources().items():
+            note(source)
+            note(target_id)
+            empty.append({"device_id": source, "target_id": target_id})
+        empty.sort(key=lambda d: (names.get(d["device_id"], {}).get("name") or "").casefold())
         return {
             "status": self.status(),
             "devices": devices,
+            "empty": empty,
             "entities": entities_other,
             "names": names,
         }

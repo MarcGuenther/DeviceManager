@@ -445,6 +445,9 @@ class DeviceManagerPanel extends HTMLElement {
   async _load() {
     try {
       this._data = await this._hass.callWS({ type: "device_manager/data" });
+      // In ein anderes zusammengefasste Geräte sind leer → nicht anzeigen
+      // (stehen in der ⇄-Übersicht unter „Leere Geräte“)
+      this._data.devices = (this._data.devices || []).filter((d) => !d.merged_into);
       this._error = null;
       // Einstellung „Anzahlen anzeigen“ (CSS blendet sie über :host(.no-counts) aus)
       this.classList.toggle("no-counts", this._settings().show_counts === false);
@@ -2920,6 +2923,24 @@ class DeviceManagerPanel extends HTMLElement {
         ${f.changesTable(it.changes)}
       </div>`;
 
+    // Leeres (zusammengefasstes) Gerät: im Baum ausgeblendet → Name ohne Link
+    const emptyCard = (x) => {
+      const info = ov.names[x.device_id] || {};
+      const name = info.exists
+        ? e(info.name)
+        : `<span class="dt-missing">Gerät fehlt (${e(x.device_id.slice(0, 8))}…)</span>`;
+      return `
+        <div class="dt-card">
+          <div class="dt-card-head">
+            <span class="dt-target">${name}</span>
+            <span class="dt-sub">zusammengefasst in ${f.devName(x.target_id)}</span>
+            <span class="header-spacer"></span>
+            <button class="dt-btn dt-btn-plain" data-dt="unmerge" data-id="${e(x.device_id)}"
+              title="Entitäten kehren zu diesem Gerät zurück, es erscheint wieder im Baum">Trennen</button>
+          </div>
+        </div>`;
+    };
+
     const rows = [...ov.devices.flatMap((d) => [...d.changes, ...d.entities, ...d.merged]), ...ov.entities.flatMap((x) => x.changes)];
     const notApplied = st.active ? rows.filter((r) => !r.applied).length : 0;
     // Gruppen (auf-/zuklappbar): eigene Geräte, geänderte Geräte, Entitäten
@@ -2953,6 +2974,7 @@ class DeviceManagerPanel extends HTMLElement {
           ${group("own", "mdi:plus-box-outline", "Eigene Geräte", own, deviceCard)}
           ${group("changed", "mdi:devices", "Geänderte Geräte", changed, deviceCard)}
           ${group("entities", "mdi:shape-outline", "Entitäten", ov.entities, entityCard)}
+          ${group("empty", "mdi:package-variant", "Leere Geräte", ov.empty || [], emptyCard)}
         </div>
       </div>`;
     const newScroll = this._main.querySelector(".dt-scroll");
@@ -3508,6 +3530,9 @@ class DeviceManagerPanel extends HTMLElement {
           this._renderOverview();
           break;
         }
+        case "unmerge":
+          this._unmergeDevice(el.dataset.id);
+          break;
         case "activate":
           if (this._confirmActivate()) this._setOverridesActive(true);
           break;
@@ -3904,6 +3929,16 @@ class DeviceManagerPanel extends HTMLElement {
       const op = ev.shiftKey && fromLabel && fromLabel !== targetId ? "ent-move" : "ent-add";
       return { section, targetId, mode: "into", op };
     }
+    if (this._drag.kind === "device") {
+      // Auf ein anderes Gerät (Zeile oder seine Entitätsliste): zusammenfassen
+      const tree = el && el.closest("li.dev-tree");
+      const devLi = (el && el.closest("li.device")) || (tree && tree.previousElementSibling);
+      if (devLi && devLi.matches("li.device[data-device]")) {
+        const targetId = devLi.dataset.device;
+        if (this._drag.ids.includes(targetId)) return null;
+        return { section: devLi, targetId, mode: "into", op: "merge" };
+      }
+    }
     const section = el && el.closest("section.cat");
     if (!section) return null;
     const targetId = section.dataset.cat;
@@ -4028,6 +4063,8 @@ class DeviceManagerPanel extends HTMLElement {
       this._moveEntities(drag.from, info.targetId);
     } else if (drag.kind === "area") {
       this._moveArea(drag.id, info);
+    } else if (drag.kind === "device" && info.op === "merge") {
+      this._mergeDevices(drag.ids, info.targetId);
     } else if (drag.kind === "device" && this._view === "areas") {
       this._setAreaMany(drag.ids, target);
     } else if (drag.kind === "device" && this._view === "persons") {
@@ -4085,6 +4122,53 @@ class DeviceManagerPanel extends HTMLElement {
         for (const [dev, back] of byDev) this._moveEntities(back, dev, false);
       },
     });
+  }
+
+  /**
+   * Geräte zusammenfassen (Gerät auf ein anderes gezogen): alle Entitäten der
+   * Quellgeräte gehören künftig zum Ziel, auch später neu angelegte. Die
+   * Quellgeräte bleiben leer in HA und verschwinden aus dem Baum; trennen
+   * lässt sich das per „Rückgängig“ oder in der ⇄-Übersicht.
+   */
+  async _mergeDevices(ids, targetId) {
+    const to = this._device(targetId);
+    const srcs = ids.map((id) => this._device(id)).filter((d) => d && d.id !== targetId);
+    if (!to || !srcs.length) return;
+    const one = srcs.length === 1;
+    const names = srcs.map((d) => `„${d.name}“`).join(", ");
+    if (
+      !confirm(
+        `${names} in „${to.name}“ zusammenfassen?\n\n` +
+          `Alle Entitäten wandern zu „${to.name}“ – auch solche, die die Integration später neu anlegt. ` +
+          `${one ? "Das Quellgerät bleibt" : "Die Quellgeräte bleiben"} leer in Home Assistant bestehen ` +
+          `und ${one ? "wird" : "werden"} im Baum nicht mehr angezeigt. Trennen lässt sich das in der ⇄-Übersicht.`
+      )
+    ) return;
+    const res = await this._call({
+      type: "device_manager/device/merge",
+      source_ids: srcs.map((d) => d.id),
+      target_id: targetId,
+    });
+    if (res === undefined) return; // Fehler: _call zeigt die Meldung
+    this._multi.clear();
+    this._open.add(`d:${targetId}`); // Ziel aufklappen
+    this._lsSet(LS_TREE_OPEN, [...this._open]);
+    await this._load();
+    this._toast(`${one ? names : `${srcs.length} Geräte`} in „${to.name}“ zusammengefasst`, {
+      label: "Rückgängig",
+      run: async () => {
+        for (const d of srcs) {
+          if ((await this._call({ type: "device_manager/device/unmerge", device_id: d.id })) === undefined) return;
+        }
+        this._load();
+      },
+    });
+  }
+
+  async _unmergeDevice(deviceId) {
+    if ((await this._call({ type: "device_manager/device/unmerge", device_id: deviceId })) === undefined) return;
+    this._load();
+    if (this._mainMode === "overview") this._loadOverview();
   }
 
   /**
