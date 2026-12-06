@@ -1482,19 +1482,35 @@ class DeviceManagerPanel extends HTMLElement {
    * Symbole rechts an einer Gerätezeile. sectionId = Gruppe, unter der die
    * Zeile gerade steht (wichtig bei Labels, wo ein Gerät mehrfach erscheint).
    *   Kategorien/Bereiche/Personen: „Verschieben nach …“ (genau eine Zuordnung)
-   *   Labels: „Labels zuordnen …“ (Dialog mit Häkchen: hinzufügen und
-   *           entfernen in einem). Gleiches Pfeil-Symbol wie „Verschieben nach“.
+   *   Labels: Plus mit Menü – „Labels zuordnen …“ (Dialog mit Häkchen:
+   *           hinzufügen und entfernen in einem) und, unter einem Label,
+   *           „Entitäten zuordnen …“ (Entitäten des Geräts per Häkchen zu
+   *           diesem Label). Unter „Ohne Label“ nur der erste Eintrag.
    */
-  _deviceToolsHtml(dev, _sectionId) {
+  _deviceToolsHtml(dev, sectionId) {
     const e = (v) => this._escape(v);
     const btn = (action, icon, title) => `
       <button class="icon-btn" data-action="${action}" data-id="${e(dev.id)}"
               title="${title}" aria-label="${title}">
         <ha-icon icon="${icon}"></ha-icon>
       </button>`;
+    if (this._view !== "labels") return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
     // Labels: kein Verschieben, sondern Labels setzen → Plus
-    if (this._view === "labels") return btn("dev-labels", "mdi:plus", "Labels zuordnen …");
-    return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
+    if (!sectionId || sectionId === UNASSIGNED) return btn("dev-labels", "mdi:plus", "Labels zuordnen …");
+    const item = (action, icon, text) => `
+      <button role="menuitem" data-action="${action}" data-id="${e(dev.id)}" data-label="${e(sectionId)}">
+        <ha-icon icon="${icon}"></ha-icon><span>${text}</span>
+      </button>`;
+    return `
+      <span class="plus-wrap">
+        <button class="icon-btn" data-action="plus-menu" aria-haspopup="menu" aria-label="Zuordnen …">
+          <ha-icon icon="mdi:plus"></ha-icon>
+        </button>
+        <span class="plus-menu" role="menu">
+          ${item("dev-labels", "mdi:label-multiple-outline", "Labels zuordnen …")}
+          ${item("dev-ent-labels", "mdi:format-list-checks", "Entitäten zuordnen …")}
+        </span>
+      </span>`;
   }
 
   _labelName(id) {
@@ -3636,6 +3652,19 @@ class DeviceManagerPanel extends HTMLElement {
             if (dev) this._openDialog({ type: "labels", deviceId: id, selected: new Set(dev.labels || []) });
             return;
           }
+          case "dev-ent-labels": {
+            // Entitäten des Geräts per Häkchen dem Label zuordnen, unter dem es steht
+            const labelId = actionEl.dataset.label;
+            const ents = this._entitiesOf(id);
+            if (!this._device(id) || !labelId) return;
+            this._openDialog({
+              type: "ent-labels",
+              deviceId: id,
+              labelId,
+              selected: new Set(ents.filter((x) => (x.labels || []).includes(labelId)).map((x) => x.id)),
+            });
+            return;
+          }
         }
       }
       switch (action) {
@@ -4168,6 +4197,38 @@ class DeviceManagerPanel extends HTMLElement {
             )
             .join("")}
         </div>`;
+    } else if (d.type === "ent-labels") {
+      // Alle Entitäten eines Geräts mit Häkchen: gehört sie zum Label?
+      const dev = this._device(d.deviceId);
+      const label = (this._data ? this._data.labels || [] : []).find((l) => l.id === d.labelId);
+      const ents = dev ? this._entitiesOf(dev.id) : [];
+      title = "Entitäten zuordnen";
+      const groups = ENTITY_GROUPS.map(([kind, groupLabel]) => {
+        const list = ents
+          .filter((x) => this._entityGroup(x) === kind)
+          .map((ent) => ({ ent, name: this._entityName(ent, dev) }))
+          .sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
+        if (!list.length) return "";
+        return `
+          <div class="check-group-title">${e(groupLabel)}</div>
+          ${list
+            .map(
+              ({ ent, name }) => `
+            <label class="check${ent.disabled ? " ent-disabled" : ""}" title="${e(ent.id)}">
+              <input type="checkbox" data-ent="${e(ent.id)}" ${d.selected.has(ent.id) ? "checked" : ""} />
+              ${this._entityIconHtml(ent, "check-icon")}
+              <span class="check-name">${e(name)}</span>
+            </label>`
+            )
+            .join("")}`;
+      }).join("");
+      body = `
+        <div class="add-target">
+          <span class="hint">${e(dev ? dev.name : "")} → Label</span>
+          ${label ? this._pillHtml({ icon: label.icon, name: label.name, color: label.color }) : ""}
+        </div>
+        ${ents.length ? `<div class="checks">${groups}</div>` : `<p>Das Gerät hat keine Entitäten.</p>`}`;
+      actions += `<button data-action="dlg-ent-labels-save">Übernehmen</button>`;
     } else if (d.type === "labels") {
       // Alle Labels mit Häkchen; Änderungen erst beim Übernehmen.
       // Für ein Gerät (deviceId) oder eine Entität (entityId).
@@ -4479,6 +4540,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (hasPicker) this._renderIconField();
     if (d.type === "add-devices") this._updateAddDialog();
     if (d.type === "device-info") this._syncInfoDialog();
+    if (d.type === "ent-labels") this._hydrateStateIcons(this._dialogHost);
   }
 
   /** Name automatisch aus „Hersteller Modell“ – möglich, wenn beide Inhalt haben. */
@@ -5537,6 +5599,30 @@ class DeviceManagerPanel extends HTMLElement {
         else this._assign(deviceId, id);
         return;
       }
+      case "dlg-ent-labels-save": {
+        // Angehakt = Label dazu, abgehakt = Label weg (nur was sich ändert)
+        const { deviceId, labelId, selected } = this._dialog;
+        this._closeDialog();
+        const ents = this._entitiesOf(deviceId);
+        const has = (x) => (x.labels || []).includes(labelId);
+        const add = ents.filter((x) => selected.has(x.id) && !has(x)).map((x) => x.id);
+        const remove = ents.filter((x) => !selected.has(x.id) && has(x)).map((x) => x.id);
+        // Beides auf einmal: eine gemeinsame Meldung mit einem „Rückgängig“
+        const both = add.length > 0 && remove.length > 0;
+        if (add.length) this._applyEntityLabels(add, [labelId], [], !both);
+        if (remove.length) this._applyEntityLabels(remove, [], [labelId], !both);
+        if (both) {
+          const dev = this._device(deviceId);
+          this._toast(`Entitäten von „${dev ? dev.name : "?"}“ im Label „${this._labelName(labelId)}“ geändert`, {
+            label: "Rückgängig",
+            run: () => {
+              this._applyEntityLabels(add, [], [labelId], false);
+              this._applyEntityLabels(remove, [labelId], [], false);
+            },
+          });
+        }
+        return;
+      }
       case "dlg-labels-save": {
         const { deviceId, entityId, selected } = this._dialog;
         if (entityId) {
@@ -5649,6 +5735,11 @@ class DeviceManagerPanel extends HTMLElement {
       d.offer[view] = next;
       const offer = this._dialogHost.querySelector("#dlg-offer");
       if (offer) offer.innerHTML = this._offerFieldsHtml(d); // „geerbt“ aktualisieren
+      return;
+    }
+    if (d.type === "ent-labels" && ev.target.dataset && ev.target.dataset.ent) {
+      if (ev.target.checked) d.selected.add(ev.target.dataset.ent);
+      else d.selected.delete(ev.target.dataset.ent);
       return;
     }
     if (d.type === "labels" && ev.target.dataset && ev.target.dataset.label) {
@@ -6714,6 +6805,15 @@ const STYLES = `
   }
   .check:hover { background: var(--secondary-background-color); }
   .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary-color); }
+  /* Dialog „Entitäten zuordnen“: Gruppen wie im Baum, Icon + Name */
+  .check-group-title {
+    margin: 10px 10px 2px; font-size: 12px; font-weight: 500;
+    color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .check-group-title:first-child { margin-top: 0; }
+  .check-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
+  .check-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .check.ent-disabled .check-name { opacity: 0.5; font-style: italic; }
   /* Plus ohne freigegebene Kategorie: ausgegraut, Tooltip nennt den Grund */
   .icon-btn.is-disabled, .cat-head:hover .icon-btn.is-disabled { opacity: 0.25; cursor: default; }
   .icon-btn.is-disabled:hover { background: none; color: var(--secondary-text-color); }
