@@ -1947,21 +1947,41 @@ class DeviceManagerPanel extends HTMLElement {
     this._ownSizeObserver.observe(this._main);
   }
 
-  /** Bereich als „Etage › Bereich › Unterbereich“ (soweit vorhanden). */
+  /**
+   * Bereich oben auf der Geräteseite: Etage (Text), dann Teile mit Link-Ziel.
+   * Unterbereiche je nach Abbildung in HA (Einstellung subarea_mode):
+   *   prefixed  „Hauptbereich · Unterbereich“ als ein Link (so heißt der Bereich in HA)
+   *   own_name  Hauptbereich-Link › Unterbereich-Link (eigener HA-Bereich)
+   *   label     Hauptbereich-Link › Unterbereich-Link aufs Label
+   *   none      Hauptbereich-Link › Unterbereich als normaler Text (gibt es in HA nicht)
+   * Liefert { icon, floor, parts: [{ text, path?, title? }] } oder null.
+   */
   _dpAreaPath(dev) {
     const area = dev.area_id ? this._area(dev.area_id) : null;
     if (!area) return null;
-    const parts = [];
     const main = area.parent_id ? this._area(area.parent_id) : area;
     const floor = main && main.floor_id ? (this._data.floors || []).find((f) => f.id === main.floor_id) : null;
-    if (floor) parts.push(floor.name);
-    if (area.parent_id && main) parts.push(main.name, area.short_name || area.name);
-    else parts.push(area.name);
-    // Ziel des Links: der Bereich in HA. Unterbereiche im Label-Modus gibt es
-    // in HA nicht als Bereich – dann der Hauptbereich.
-    const labelSub = area.parent_id && this._settings().subarea_mode === "label";
-    const haId = labelSub && main ? main.id : area.id;
-    return { text: parts.join(" › "), icon: area.icon || (main && main.icon) || "mdi:texture-box", haId };
+    const areaLink = (a, text) => ({
+      text: text || a.name,
+      path: `/config/areas/area/${encodeURIComponent(a.id)}`,
+      title: haLinkTitle("Bereich"),
+    });
+    let parts;
+    if (!area.parent_id || !main) parts = [areaLink(area)];
+    else {
+      const short = area.short_name || area.name;
+      const mode = this._settings().subarea_mode;
+      if (!area.virtual && mode === "prefixed") parts = [areaLink(area, area.name)];
+      else if (!area.virtual) parts = [areaLink(main), areaLink(area, short)];
+      else if (mode === "label" && area.label_id)
+        parts = [areaLink(main), { text: short, path: "/config/labels", title: haLinkTitle("Label") }];
+      else parts = [areaLink(main), { text: short }];
+    }
+    return {
+      icon: area.icon || (main && main.icon) || "mdi:texture-box",
+      floor: floor ? floor.name : null,
+      parts,
+    };
   }
 
   _dpBrandUrl(domain) {
@@ -1979,10 +1999,17 @@ class DeviceManagerPanel extends HTMLElement {
         <div class="dp-title">
           ${
             area
-              ? `<button class="dp-area dp-area-link" data-dp="nav" data-path="/config/areas/area/${e(encodeURIComponent(area.haId))}"
-                         title="${haLinkTitle("Bereich")}">
-                   <ha-icon icon="${e(area.icon)}"></ha-icon><span>${e(area.text)}</span>
-                 </button>`
+              ? `<div class="dp-area">
+                   <ha-icon icon="${e(area.icon)}"></ha-icon>
+                   <span class="dp-area-path">${[
+                     ...(area.floor ? [`<span>${e(area.floor)}</span>`] : []),
+                     ...area.parts.map((p) =>
+                       p.path
+                         ? `<button class="dp-area-link" data-dp="nav" data-path="${e(p.path)}" title="${e(p.title)}">${e(p.text)}</button>`
+                         : `<span class="dp-area-plain">${e(p.text)}</span>`
+                     ),
+                   ].join(`<span class="dp-area-sep">›</span>`)}</span>
+                 </div>`
               : `<div class="dp-area"><ha-icon icon="mdi:map-marker-off-outline"></ha-icon><span>Kein Bereich</span></div>`
           }
           <div class="dp-name">
@@ -4490,7 +4517,7 @@ class DeviceManagerPanel extends HTMLElement {
       // Reihenfolge wie im Umschalter links: Kategorien, Bereiche, (Labels), Personen
       body: `
         <p class="hint">Wie der Device Manager Kategorien, Unterbereiche und Personen in Home Assistant
-          abbildet – als Labels an den Geräten bzw. als eigene Bereiche.</p>
+          abbildet – als Labels an den Geräten, als eigene Bereiche oder gar nicht.</p>
         <div class="settings-group">
           <h3>Kategorien</h3>
           <label class="offer-row">
@@ -4511,6 +4538,7 @@ class DeviceManagerPanel extends HTMLElement {
           ${mode("prefixed", "Eigener Bereich mit Hauptbereich im Namen", "z. B. Bereich „Wohnzimmer · Arbeitsplatz“")}
           ${mode("own_name", "Eigener Bereich nur mit eigenem Namen", "z. B. Bereich „Arbeitsplatz“ (gleiche Namen bekommen einen Zähler)")}
           ${mode("label", "Als Label", "Gerät steht im Bereich „Wohnzimmer“ und trägt das Label „Arbeitsplatz“")}
+          ${mode("none", "Gar nicht", "Gerät steht im Bereich „Wohnzimmer“; den Unterbereich gibt es nur im Device Manager")}
           ${
             s.subarea_mode === "label"
               ? `<span class="field-title">Standard-Labelfarbe der Unterbereiche</span>
@@ -4537,6 +4565,8 @@ class DeviceManagerPanel extends HTMLElement {
         return `In Home Assistant: Bereich „${short}“ (bei gleichen Namen mit Zähler)`;
       case "label":
         return `In Home Assistant: Bereich „${parentName}“ mit Label „${short}“`;
+      case "none":
+        return `In Home Assistant: Bereich „${parentName}“ (den Unterbereich gibt es nur im Device Manager)`;
       default:
         return `In Home Assistant: Bereich „${this._subAreaFullName(parentName, shortName)}“`;
     }
@@ -5592,13 +5622,16 @@ const STYLES = `
     display: flex; align-items: center; gap: 6px;
     color: var(--secondary-text-color); font-size: 14px; --mdc-icon-size: 18px;
   }
-  /* Bereich als Link (blau) zur Bereichsseite von HA */
+  /* Etage › Bereich › Unterbereich: Teile mit HA-Seite blau als Link, sonst
+     normale Schrift; Etage und Trenner grau */
+  .dp-area-path { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
   .dp-area-link {
     border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 14px;
-    color: var(--primary-color); max-width: 100%;
+    color: var(--primary-color); text-align: left;
   }
-  .dp-area-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dp-area-link:hover span { text-decoration: underline; }
+  .dp-area-link:hover { text-decoration: underline; }
+  .dp-area-plain { color: var(--primary-text-color); }
+  .dp-area-sep { color: var(--secondary-text-color); }
   .dp-head h1 {
     margin: 4px 0 0; font-size: 24px; font-weight: 400; line-height: 32px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

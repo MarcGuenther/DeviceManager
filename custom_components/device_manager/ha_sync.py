@@ -8,6 +8,7 @@ das tut, legen die globalen Einstellungen fest (store.settings, Zahnrad im Panel
    - own_name: eigener HA-Bereich „<Kurzname>“
    - label:    das Gerät steht in HA im Hauptbereich und trägt ein Label
                „<Kurzname>“; der Unterbereich existiert nur bei uns
+   - none:     wie label, aber ohne Label – in HA nur der Hauptbereich
    Beim Wechsel der Art werden vorhandene Unterbereiche umgewandelt.
 
 2. Verwaltete Labels (store.managed_labels)
@@ -51,6 +52,7 @@ from homeassistant.helpers.start import async_at_started
 
 from .const import EVENT_UPDATED, MAX_NAME_LENGTH, SUB_AREA_SEPARATOR
 from .store import (
+    SUBAREA_AREA_MODES,
     SUBAREA_LABEL,
     SUBAREA_OWN_NAME,
     SUBAREA_PREFIXED,
@@ -277,7 +279,7 @@ class HaSync:
         try:
             changed = self._purge_removed_persons(purge_unknown)
             changed = self._check_members() or changed
-            if self._mode() != SUBAREA_LABEL:
+            if self._areas_mode():
                 self._sync_area_names()
             changed = self._sync_labels() or changed
         except Exception:  # noqa: BLE001 – ein Fehler hier darf das Panel nicht blockieren
@@ -288,6 +290,10 @@ class HaSync:
 
     def _mode(self) -> str:
         return self._store.settings["subarea_mode"]
+
+    def _areas_mode(self, mode: str | None = None) -> bool:
+        """Sind Unterbereiche in HA eigene Bereiche? (sonst: label/none, nur bei uns)"""
+        return (mode or self._mode()) in SUBAREA_AREA_MODES
 
     # ================================================================== Personen aufräumen
 
@@ -699,7 +705,7 @@ class HaSync:
                 "color": color or None,
                 "ha_area_id": None,
             }
-            if self._mode() == SUBAREA_LABEL:
+            if not self._areas_mode():
                 sid = uuid.uuid4().hex
             else:
                 area_id = self._new_sub_area_in_ha("new", entry, parent)
@@ -905,7 +911,7 @@ class HaSync:
                         "ha_area_id": any_id,
                     }
                     store.sub_areas[any_id] = entry
-                    if self._mode() == SUBAREA_LABEL:
+                    if not self._areas_mode():
                         self._area_sub_to_label(any_id, entry)
                     else:
                         areas.async_update(any_id, floor_id=parent.floor_id)
@@ -931,20 +937,32 @@ class HaSync:
         store = self._store
         lines: list[str] = []
         subs = list(store.sub_areas.values())
-        if new["subarea_mode"] != old["subarea_mode"] and subs:
+        old_mode, new_mode = old["subarea_mode"], new["subarea_mode"]
+        if new_mode != old_mode and subs:
             n = len(subs)
-            if new["subarea_mode"] == SUBAREA_LABEL:
+            old_area, new_area = self._areas_mode(old_mode), self._areas_mode(new_mode)
+            if old_area and not new_area:
                 ha_ids = [e["ha_area_id"] for e in subs if e.get("ha_area_id")]
                 devs = sum(len(dr.async_entries_for_area(dr.async_get(self._hass), a)) for a in ha_ids)
+                how = "als Label abgebildet" if new_mode == SUBAREA_LABEL else "nur noch im Device Manager geführt"
                 lines.append(
-                    f"{n} Unterbereich(e) werden in HA als Bereich gelöscht und als Label "
-                    f"abgebildet; {devs} Gerät(e) kommen in ihren Hauptbereich."
+                    f"{n} Unterbereich(e) werden in HA als Bereich gelöscht und {how}; "
+                    f"{devs} Gerät(e) kommen in ihren Hauptbereich."
                 )
-            elif old["subarea_mode"] == SUBAREA_LABEL:
+            elif new_area and not old_area:
                 devs = len(store.sub_area_members)
+                extra = ", die Unterbereichs-Labels entfallen" if old_mode == SUBAREA_LABEL else ""
                 lines.append(
                     f"{n} Unterbereich(e) werden in HA als eigene Bereiche angelegt; "
-                    f"{devs} Gerät(e) ziehen dorthin um, die Unterbereichs-Labels entfallen."
+                    f"{devs} Gerät(e) ziehen dorthin um{extra}."
+                )
+            elif not new_area:
+                # label ↔ none: nur die Labels der Unterbereiche kommen bzw. gehen
+                lines.append(
+                    "Unterbereichs-Labels werden in HA angelegt und an die Geräte gehängt."
+                    if new_mode == SUBAREA_LABEL
+                    else f"Die Labels von {n} Unterbereich(en) werden aus HA entfernt; "
+                    "die Unterbereiche gibt es dann nur noch im Device Manager."
                 )
             else:
                 example = subs[0]
@@ -978,12 +996,14 @@ class HaSync:
             new = clean_settings(raw, store.settings)
             old_mode, new_mode = store.settings["subarea_mode"], new["subarea_mode"]
             store.settings = new
-            if old_mode != new_mode:
-                if new_mode == SUBAREA_LABEL:
+            # Nur beim Wechsel zwischen „eigener Bereich“ und „nur bei uns“ (label/none)
+            # werden Unterbereiche umgewandelt; label ↔ none regelt _sync_labels
+            if self._areas_mode(old_mode) != self._areas_mode(new_mode):
+                if not self._areas_mode(new_mode):
                     for sid, entry in list(store.sub_areas.items()):
                         if entry.get("ha_area_id"):
                             self._area_sub_to_label(sid, entry)
-                elif old_mode == SUBAREA_LABEL:
+                else:
                     for sid, entry in list(store.sub_areas.items()):
                         if not entry.get("ha_area_id"):
                             self._label_sub_to_area(sid, entry)
@@ -1129,6 +1149,8 @@ class HaSync:
                     "short_name": entry["name"],
                     "color": entry.get("color"),
                     "virtual": True,
+                    # Label in HA (nur im Label-Modus) – Ziel des Links auf der Geräteseite
+                    "label_id": (self._store.managed_labels.get(f"sub:{sid}") or {}).get("label_id"),
                 }
             )
         return result

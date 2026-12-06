@@ -979,7 +979,7 @@ async def ws_person_update(
 
 SETTINGS_SCHEMA = vol.Schema(
     {
-        vol.Optional("subarea_mode"): vol.In(["prefixed", "own_name", "label"]),
+        vol.Optional("subarea_mode"): vol.In(["prefixed", "own_name", "label", "none"]),
         vol.Optional("subarea_color"): vol.Any(None, "", cv.string),
         vol.Optional("person_labels"): cv.boolean,
         vol.Optional("category_labels"): cv.boolean,

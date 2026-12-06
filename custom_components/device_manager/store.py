@@ -79,7 +79,10 @@ UNASSIGNED_NAME = "Nicht zugeordnet"
 SUBAREA_PREFIXED = "prefixed"  # eigener Bereich „Schlafzimmer · Bett links“
 SUBAREA_OWN_NAME = "own_name"  # eigener Bereich „Bett links“
 SUBAREA_LABEL = "label"  # Gerät im Hauptbereich + Label „Bett links“
-SUBAREA_MODES = (SUBAREA_PREFIXED, SUBAREA_OWN_NAME, SUBAREA_LABEL)
+SUBAREA_NONE = "none"  # Gerät im Hauptbereich, Unterbereich nur im Device Manager
+SUBAREA_MODES = (SUBAREA_PREFIXED, SUBAREA_OWN_NAME, SUBAREA_LABEL, SUBAREA_NONE)
+# Arten, bei denen ein Unterbereich in HA ein eigener Bereich ist
+SUBAREA_AREA_MODES = (SUBAREA_PREFIXED, SUBAREA_OWN_NAME)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "subarea_mode": SUBAREA_PREFIXED,
