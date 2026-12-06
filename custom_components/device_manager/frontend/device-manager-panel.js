@@ -1974,7 +1974,16 @@ class DeviceManagerPanel extends HTMLElement {
       if (!area.virtual && mode === "prefixed") parts = [areaLink(area, area.name)];
       else if (!area.virtual) parts = [areaLink(main), areaLink(area, short)];
       else if (mode === "label" && area.label_id)
-        parts = [areaLink(main), { text: short, path: "/config/labels", title: haLinkTitle("Label") }];
+        // Als Label-Pille in der Labelfarbe, trotzdem klickbar
+        parts = [
+          areaLink(main),
+          {
+            text: short,
+            path: "/config/labels",
+            title: haLinkTitle("Label"),
+            pill: area.color || this._settings().subarea_color || "",
+          },
+        ];
       else parts = [areaLink(main), { text: short }];
     }
     return {
@@ -2004,7 +2013,10 @@ class DeviceManagerPanel extends HTMLElement {
                    <span class="dp-area-path">${[
                      ...(area.floor ? [`<span>${e(area.floor)}</span>`] : []),
                      ...area.parts.map((p) =>
-                       p.path
+                       p.pill !== undefined
+                         ? `<button class="dp-area-pill" data-dp="nav" data-path="${e(p.path)}" title="${e(p.title)}"
+                                    style="${e(this._pillStyle(p.pill))}">${e(p.text)}</button>`
+                         : p.path
                          ? `<button class="dp-area-link" data-dp="nav" data-path="${e(p.path)}" title="${e(p.title)}">${e(p.text)}</button>`
                          : `<span class="dp-area-plain">${e(p.text)}</span>`
                      ),
@@ -5631,6 +5643,13 @@ const STYLES = `
   }
   .dp-area-link:hover { text-decoration: underline; }
   .dp-area-plain { color: var(--primary-text-color); }
+  /* Unterbereich als Label: Pille in der Labelfarbe, Schrift normal, klickbar */
+  .dp-area-pill {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px;
+    border: none; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500;
+    background: var(--pill-bg); color: var(--pill-fg);
+  }
+  .dp-area-pill:hover { filter: brightness(1.1); text-decoration: underline; }
   .dp-area-sep { color: var(--secondary-text-color); }
   .dp-head h1 {
     margin: 4px 0 0; font-size: 24px; font-weight: 400; line-height: 32px;
