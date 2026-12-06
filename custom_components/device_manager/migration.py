@@ -54,12 +54,8 @@ def restart_pending(hass: HomeAssistant, store: DeviceManagerStore) -> bool:
 
 
 def _pending_custom(store: DeviceManagerStore) -> list[str]:
-    """Selbst angelegte Geräte (von Device Tools), für die es noch kein Ersatzgerät gibt."""
-    return [
-        device_id
-        for device_id, rec in store.overrides["devices"].items()
-        if rec.get("custom") and not rec.get("replaces")
-    ]
+    """Von Device Tools angelegte Geräte, für die noch kein eigenes Gerät angelegt ist."""
+    return [device_id for device_id, rec in store.overrides["devices"].items() if rec.get("custom")]
 
 
 async def async_wizard_status(hass: HomeAssistant, store: DeviceManagerStore, engine: Any) -> dict[str, Any]:
@@ -231,7 +227,8 @@ def _remap(store: DeviceManagerStore, old_id: str, new_id: str) -> None:
     """Alle Verweise im Store vom alten auf das neue Gerät umbiegen."""
     ov = store.overrides
     rec = ov["devices"].pop(old_id)
-    ov["devices"][new_id] = {**rec, "custom": False, "replaces": old_id}
+    # Neues Gerät = normales eigenes Gerät (kein besonderes Merkmal)
+    ov["devices"][new_id] = {**{k: v for k, v in rec.items() if k != "replaces"}, "custom": False}
     for item in ov["entities"].values():
         if item.get("device_id") == old_id:
             item["device_id"] = new_id
@@ -256,7 +253,7 @@ async def async_remove_device_tools_entries(hass: HomeAssistant, store: DeviceMa
     if not store.overrides["imported"]:
         raise StoreError("not_imported", "Erst die Daten von Device Tools übernehmen.")
     if _pending_custom(store):
-        raise StoreError("replacements_missing", "Erst die Ersatzgeräte anlegen.")
+        raise StoreError("replacements_missing", "Erst die eigenen Geräte anlegen.")
     entries = hass.config_entries.async_entries(DT_DOMAIN)
     for entry in entries:
         await hass.config_entries.async_remove(entry.entry_id)

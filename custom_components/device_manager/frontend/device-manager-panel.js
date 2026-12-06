@@ -2881,9 +2881,8 @@ class DeviceManagerPanel extends HTMLElement {
     const f = this._fmt(ov.names, st.active ? "Noch nicht überschrieben" : "Wird beim Einschalten gemerkt");
     const deviceCard = (d) => {
       const badges = [
-        d.replaces ? `<span class="dt-badge dt-badge-ok" title="Ersetzt ein Gerät, das Device Tools angelegt hatte">Ersatzgerät</span>` : "",
-        d.own && !d.replaces ? `<span class="dt-badge dt-badge-ok" title="Im Device Manager angelegt">Eigenes Gerät</span>` : "",
-        d.custom ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört noch Device Tools – Ersatzgerät im Assistenten anlegen">Ersatz fehlt</span>` : "",
+        d.own ? `<span class="dt-badge dt-badge-ok" title="Im Device Manager angelegt">Eigenes Gerät</span>` : "",
+        d.custom ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört noch Device Tools – im Assistenten ein eigenes Gerät dafür anlegen">Gehört Device Tools</span>` : "",
       ].join("");
       const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
       let body =
@@ -3162,7 +3161,7 @@ class DeviceManagerPanel extends HTMLElement {
         break;
       case "replace":
         await this._wizRun({ type: "device_manager/import/device_tools/replace_devices" }, (res) =>
-          `${res.created.length} Ersatzgeräte angelegt`
+          `${res.created.length} eigene Geräte angelegt`
         );
         break;
       case "remove":
@@ -3244,7 +3243,7 @@ class DeviceManagerPanel extends HTMLElement {
     const KIND = { automation: "Automation", script: "Skript", scene: "Szene" };
     const refs = w.references.length
       ? `<p class="dt-line">Diese Automationen, Skripte und Szenen verwenden ein Gerät, das Device Tools angelegt
-           hat. Die Ersatzgeräte haben eine neue ID – bitte nach dem Umstieg dort das Gerät neu auswählen:</p>
+           hat. Die neu angelegten eigenen Geräte haben eine neue ID – bitte nach dem Umstieg dort das Gerät neu auswählen:</p>
          <ul class="wiz-refs">${w.references
            .map(
              (r) => `<li><span class="dt-badge">${e(KIND[r.kind] || r.kind)}</span>
@@ -3305,16 +3304,16 @@ class DeviceManagerPanel extends HTMLElement {
                }`,
       },
       {
-        title: "Ersatzgeräte anlegen",
+        title: "Eigene Geräte anlegen",
         done: replacedDone,
         doneText: w.replaced.length
-          ? `${w.replaced.length} Ersatzgeräte angelegt.`
+          ? `${w.replaced.length} eigene Geräte angelegt.`
           : "Keine von Device Tools angelegten Geräte – nichts zu tun.",
         body: `<p class="dt-line">Diese Geräte hat Device Tools selbst angelegt; sie verschwinden mit ihm. Der Device
                  Manager legt dafür eigene Geräte an (gleicher Name, Hersteller, Modell, Bereich, Labels,
                  Kategorie, Person):</p>
                <ul class="wiz-refs">${w.custom_pending.map((d) => `<li>${e(d.name)}</li>`).join("")}</ul>
-               ${btn("replace", `Ersatzgeräte anlegen (${w.custom_pending.length})`, "mdi:plus-box-multiple-outline", imported)}`,
+               ${btn("replace", `Eigene Geräte anlegen (${w.custom_pending.length})`, "mdi:plus-box-multiple-outline", imported)}`,
         extra: refs,
       },
       {

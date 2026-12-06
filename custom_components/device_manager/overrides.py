@@ -369,8 +369,7 @@ class OverrideEngine:
             rec.setdefault("attrs", {})[key] = value
         self._reconcile_device(device_id, external=False)
         # Leeren Eintrag wieder entfernen (Originale sind dann schon zurückgeschrieben)
-        if rec is not None and not rec.get("attrs") and not rec.get("merge_from") \
-                and not rec.get("custom") and not rec.get("replaces"):
+        if rec is not None and not rec.get("attrs") and not rec.get("merge_from") and not rec.get("custom"):
             devices.pop(device_id, None)
         self._cancel_save()
         await self._store.async_save()
@@ -455,7 +454,7 @@ class OverrideEngine:
                 rec["attrs"] = {}
                 self._ov["originals"]["devices"].pop(device_id, None)
                 changed = True
-            if not rec.get("merge_from") and not rec.get("custom") and not rec.get("replaces"):
+            if not rec.get("merge_from") and not rec.get("custom"):
                 self._ov["devices"].pop(device_id, None)
                 changed = True
         if changed:
@@ -649,7 +648,6 @@ class OverrideEngine:
                     "exists": device is not None,
                     "own": device is not None and is_own_device(device),
                     "custom": bool(rec.get("custom")),
-                    "replaces": rec.get("replaces"),
                     "changes": changes,
                     "entities": entities,
                     "sources": sources,

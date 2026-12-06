@@ -119,11 +119,12 @@ def empty_overrides() -> dict[str, Any]:
       },
       "originals": {"devices": {}, "entities": {}},   # Originalwerte (ab Umstieg)
       "imported": {"<entry_id>": {"title": "...", "at": "<ISO-Zeit>"}},
-      # Umstieg von Device Tools (Assistent):
-      "replaced": {"<alte Geräte-ID>": "<Ersatzgerät>"},  # selbst angelegte Geräte
+      # Umstieg von Device Tools (Assistent) – nur Protokoll des Umstiegs:
+      "replaced": {"<alte Geräte-ID>": "<neues eigenes Gerät>"},
       "dt_removed_at": "<ISO-Zeit>" | null   # Einträge von Device Tools entfernt
     }
-    Ein Ersatzgerät trägt in devices zusätzlich "replaces": "<alte Geräte-ID>".
+    Beim Umstieg angelegte Geräte sind normale eigene Geräte; ihr Eintrag in
+    devices unterscheidet sich durch nichts von anderen.
     """
     return {
         "active": False,
@@ -145,6 +146,10 @@ def _clean_overrides(raw: Any) -> dict[str, Any]:
     for key in ("devices", "entities", "imported"):
         if isinstance(raw.get(key), dict):
             result[key] = {str(k): v for k, v in raw[key].items() if isinstance(v, dict)}
+    # Früher trugen beim Umstieg angelegte Geräte "replaces" (Ersatzgerät). Sie
+    # sind normale eigene Geräte – das Merkmal entfällt.
+    for rec in result["devices"].values():
+        rec.pop("replaces", None)
     originals = raw.get("originals")
     if isinstance(originals, dict):
         for key in ("devices", "entities"):
