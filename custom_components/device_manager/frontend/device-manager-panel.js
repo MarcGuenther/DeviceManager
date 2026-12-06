@@ -6368,7 +6368,8 @@ const STYLES = `
   .dt-group-toggle:first-child { margin-top: 4px; }
   /* Kopf und Schalter bleiben stehen, nur die Liste scrollt */
   main:has(> .dt-ov) { overflow: hidden; }
-  .dt-ov { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  /* volle Breite (die übrigen .dt-Seiten bleiben auf 1100 px begrenzt) */
+  .dt-ov { height: 100%; display: flex; flex-direction: column; min-height: 0; max-width: none; }
   .dt-fixed { flex: none; }
   .dt-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; }
   .dt-card {
