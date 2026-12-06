@@ -6688,10 +6688,9 @@ const STYLES = `
   .node-label-wrap .node-label { flex: 0 1 auto; }
   .node-flag.muted { color: var(--secondary-text-color); }
   .node-row.ent.disabled .node-label { opacity: 0.5; font-style: italic; }
-  /* Label-Knopf an der Entität: nur beim Überfahren sichtbar */
-  .ent-tool { width: 24px; height: 24px; --mdc-icon-size: 16px; opacity: 0; }
-  .node-row.ent:hover .ent-tool, .ent-tool:focus-visible { opacity: 0.8; }
-  @media (hover: none) { .ent-tool { opacity: 0.6; } }
+  /* Label-Knopf an der Entität: immer sichtbar (wie die Knöpfe an Geräten) */
+  .ent-tool { width: 24px; height: 24px; --mdc-icon-size: 16px; }
+  .node-row.ent:hover .ent-tool { opacity: 1; }
   /* Label-Ansicht: Gerät steht nur über Entitäten hier – grau hinterlegt */
   .device.via-ent:not(.selected):not(.multi):not(.drop-into) { background: var(--secondary-background-color); }
   .device.via-ent:not(.selected) .dev-name { color: var(--secondary-text-color); }
