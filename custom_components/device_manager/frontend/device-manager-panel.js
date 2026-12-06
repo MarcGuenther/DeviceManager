@@ -1761,7 +1761,7 @@ class DeviceManagerPanel extends HTMLElement {
         <span class="dev-name">${e(d.name)}</span>
         ${this._deviceToolsHtml(d, sectionId)}
       </li>
-      ${open ? this._deviceTreeHtml(d, sectionId, gray) : ""}`;
+      ${open ? this._deviceTreeHtml(d, sectionId) : ""}`;
   }
 
   /**
@@ -1825,15 +1825,21 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /** Unter dem Gerät direkt die Entitätsgruppen (Steuerelemente, Sensoren, …). */
-  _deviceTreeHtml(d, sectionId = null, gray = false) {
-    // Label-Ansicht: unter welchem Label steht das Gerät gerade?
+  _deviceTreeHtml(d, sectionId = null) {
+    // Label-Ansicht: unter einem Label nur die Entitäten, die es selbst tragen
+    // (egal, ob das Gerät das Label hat oder grau dasteht)
     const label = this._view === "labels" && sectionId && sectionId !== UNASSIGNED ? sectionId : null;
     let ents = this._entitiesOf(d.id);
-    // Graues Gerät: nur die Entitäten, die das Label selbst tragen
-    if (gray && label) ents = ents.filter((x) => (x.labels || []).includes(label));
+    let body;
+    if (label) {
+      ents = ents.filter((x) => (x.labels || []).includes(label));
+      body = ents.length ? this._entityGroupsHtml(d, ents) : this._leafNoteHtml(1, "Keine Entitäten mit diesem Label");
+    } else {
+      body = this._entityGroupsHtml(d, ents);
+    }
     return `
       <li class="dev-tree">
-        <ul class="node-list">${this._entityGroupsHtml(d, ents, gray ? null : label)}</ul>
+        <ul class="node-list">${body}</ul>
       </li>`;
   }
 
@@ -1929,8 +1935,7 @@ class DeviceManagerPanel extends HTMLElement {
     return `+${n} deaktivierte ${n === 1 ? "Entität" : "Entitäten"}`;
   }
 
-  /** markLabel: Entitäten mit diesem eigenen Label bekommen ein Label-Symbol. */
-  _entityGroupsHtml(d, ents, markLabel = null) {
+  _entityGroupsHtml(d, ents) {
     const e = (v) => this._escape(v);
     if (!ents.length) return this._leafNoteHtml(1, "Keine Entitäten");
     const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
@@ -1946,7 +1951,7 @@ class DeviceManagerPanel extends HTMLElement {
       const active = list.filter((x) => !x.ent.disabled);
       const inactive = list.filter((x) => x.ent.disabled);
       const inactiveOpen = this._inactiveOpen.has(key);
-      const rows = (part) => this._entityRowsHtml(part, markLabel);
+      const rows = (part) => this._entityRowsHtml(part);
       const toggle = inactive.length
         ? `
           <li class="node-row leaf inactive-link" style="--lvl:2" data-action="inactive-toggle" data-key="${e(key)}"
@@ -1966,18 +1971,12 @@ class DeviceManagerPanel extends HTMLElement {
     }).join("");
   }
 
-  /**
-   * Zeilen der Entitäten einer Gruppe (Liste aus { ent, name }).
-   * markLabel: Label, unter dem das Gerät gerade steht – Entitäten, die es
-   * zusätzlich selbst tragen, bekommen ein Label-Symbol.
-   */
-  _entityRowsHtml(list, markLabel = null) {
+  /** Zeilen der Entitäten einer Gruppe (Liste aus { ent, name }). */
+  _entityRowsHtml(list) {
     const e = (v) => this._escape(v);
     return list
       .map(({ ent, name }) => {
         const notes = [ent.id, ent.disabled ? "deaktiviert" : "", ent.hidden ? "ausgeblendet" : ""].filter(Boolean);
-        const ownLabel = markLabel && (ent.labels || []).includes(markLabel);
-        const labelTitle = ownLabel ? `Die Entität trägt das Label „${this._labelName(markLabel)}“ selbst` : "";
         // „· ⇄“ hinter dem Namen: vom Device Manager an dieses Gerät verschoben
         let movedTitle = "";
         if (ent.moved) {
@@ -1995,10 +1994,6 @@ class DeviceManagerPanel extends HTMLElement {
               <span class="node-label">${e(name)}</span>${
                 ent.moved
                   ? `<span class="flag-sep">·</span><ha-icon class="node-flag" icon="mdi:swap-horizontal" title="${e(movedTitle)}"></ha-icon>`
-                  : ""
-              }${
-                ownLabel
-                  ? `<span class="flag-sep">·</span><ha-icon class="node-flag" icon="mdi:label-outline" title="${e(labelTitle)}"></ha-icon>`
                   : ""
               }
             </span>
