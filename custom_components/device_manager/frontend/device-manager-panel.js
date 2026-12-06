@@ -1775,6 +1775,12 @@ class DeviceManagerPanel extends HTMLElement {
     return name;
   }
 
+  /** Linktext zum Auf-/Zuklappen der deaktivierten Entitäten (wie die Geräteseite von HA). */
+  _inactiveToggleText(n, open) {
+    if (open) return "Weniger anzeigen";
+    return `+${n} deaktivierte ${n === 1 ? "Entität" : "Entitäten"}`;
+  }
+
   _entityGroupsHtml(d, ents) {
     const e = (v) => this._escape(v);
     if (!ents.length) return this._leafNoteHtml(1, "Keine Entitäten");
@@ -1783,21 +1789,21 @@ class DeviceManagerPanel extends HTMLElement {
     return ENTITY_GROUPS.map(([kind, label, icon]) => {
       const list = byGroup.get(kind);
       if (!list.length) return "";
-      // Aktive alphabetisch oben, deaktivierte alphabetisch darunter – an der
-      // Grenze ein Pfeil, mit dem sich die deaktivierten auf-/zuklappen lassen
+      // Aktive alphabetisch oben, deaktivierte alphabetisch darunter – wie auf
+      // der Geräteseite von HA zugeklappt hinter „+2 deaktivierte Entitäten“,
+      // aufgeklappt endet die Liste mit „Weniger anzeigen“
       list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
       const key = `d:${d.id}:ent:${kind}`;
       const active = list.filter((x) => !x.ent.disabled);
       const inactive = list.filter((x) => x.ent.disabled);
       const inactiveOpen = this._inactiveOpen.has(key);
       const rows = (part) => this._entityRowsHtml(part);
-      const inactiveHead = inactive.length
+      const toggle = inactive.length
         ? `
-          <li class="node-row node-head inactive-head" style="--lvl:2" data-action="inactive-toggle" data-key="${e(key)}"
+          <li class="node-row leaf inactive-link" style="--lvl:2" data-action="inactive-toggle" data-key="${e(key)}"
               aria-expanded="${inactiveOpen}">
-            <ha-icon class="node-chev" icon="mdi:chevron-${inactiveOpen ? "down" : "right"}"></ha-icon>
-            <span class="node-label">Deaktiviert</span>
-            <span class="count">·&nbsp;${inactive.length}</span>
+            <span class="node-spacer"></span>
+            <span class="more-link">${e(this._inactiveToggleText(inactive.length, inactiveOpen))}</span>
           </li>`
         : "";
       return this._nodeHtml({
@@ -1806,8 +1812,7 @@ class DeviceManagerPanel extends HTMLElement {
         icon,
         label,
         count: list.length,
-        bodyFn: () =>
-          rows(active) + inactiveHead + (inactiveOpen ? rows(inactive) : ""),
+        bodyFn: () => rows(active) + (inactiveOpen ? rows(inactive) : "") + toggle,
       });
     }).join("");
   }
@@ -2122,12 +2127,12 @@ class DeviceManagerPanel extends HTMLElement {
       const inactive = list.filter((x) => x.ent.disabled);
       const key = `p:${dev.id}:${kind}`;
       const open = this._inactiveOpen.has(key);
+      // Wie auf der Geräteseite von HA: „+2 deaktivierte Entitäten“ bzw. „Weniger anzeigen“
       const inactiveHtml = inactive.length
-        ? `<button class="dp-inactive" data-dp="inactive" data-key="${e(key)}" aria-expanded="${open}">
-             <ha-icon icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
-             Deaktiviert <span class="dp-count">·&nbsp;${inactive.length}</span>
-           </button>
-           ${open ? inactive.map(row).join("") : ""}`
+        ? `${open ? inactive.map(row).join("") : ""}
+           <button class="dp-inactive" data-dp="inactive" data-key="${e(key)}" aria-expanded="${open}">
+             ${e(this._inactiveToggleText(inactive.length, open))}
+           </button>`
         : "";
       return this._dpCard(
         `${e(label)} <span class="dp-count">·&nbsp;${list.length}</span>`,
@@ -5668,14 +5673,13 @@ const STYLES = `
   /* Name wird automatisch gebildet: nur lesen */
   .info-input input.auto { color: var(--secondary-text-color); }
   .dp-chev { color: var(--secondary-text-color); --mdc-icon-size: 18px; }
+  /* „+2 deaktivierte Entitäten“ / „Weniger anzeigen“ – blaue Linkschrift wie bei HA */
   .dp-inactive {
-    display: flex; align-items: center; gap: 6px; width: 100%;
-    padding: 6px 16px; margin-top: 4px; box-sizing: border-box;
-    border: none; border-top: 1px dashed var(--divider-color); background: none; cursor: pointer;
-    font: inherit; font-size: 13px; font-style: italic; color: var(--secondary-text-color);
-    --mdc-icon-size: 18px; text-align: left;
+    display: block; width: 100%; padding: 8px 16px; box-sizing: border-box;
+    border: none; background: none; cursor: pointer; text-align: left;
+    font: inherit; font-size: 14px; color: var(--primary-color);
   }
-  .dp-inactive:hover { background: var(--secondary-background-color); }
+  .dp-inactive:hover { text-decoration: underline; }
   .dp-day {
     padding: 10px 16px 2px; font-size: 12px; font-weight: 500; text-transform: uppercase;
     letter-spacing: 0.04em; color: var(--secondary-text-color);
@@ -6079,7 +6083,10 @@ const STYLES = `
   /* Knotenköpfe: Anzahl direkt hinter der Überschrift (wie bei den Gruppen) */
   .node-head .node-label { flex: 0 1 auto; }
   /* Grenze zwischen aktiven und deaktivierten Entitäten (mit Pfeil) */
-  .inactive-head { border-top: 1px dashed var(--divider-color); margin-top: 2px; font-style: italic; }
+  /* „+2 deaktivierte Entitäten“ / „Weniger anzeigen“ im Baum (blaue Linkschrift) */
+  .inactive-link { cursor: pointer; user-select: none; }
+  .inactive-link .more-link { color: var(--primary-color); }
+  .inactive-link:hover .more-link { text-decoration: underline; }
   .node-note { font-style: italic; color: var(--secondary-text-color); }
   .node-note.error { color: var(--error-color, #db4437); font-style: normal; }
   .node-flag { --mdc-icon-size: 14px; flex: none; color: var(--secondary-text-color); }
