@@ -5593,24 +5593,27 @@ const STYLES = `
   .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
   .tabs {
-    flex: none; display: flex; align-items: flex-end; gap: 2px;
-    padding: 6px 8px 0; border-bottom: 1px solid var(--divider-color);
+    flex: none; display: flex; align-items: center; gap: 6px;
+    padding: 8px 8px 0;
     overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
   }
   .tabs[hidden] { display: none; }
+  /* Tabs als eigene Blöcke mit runden Ecken (wie die Karten) */
   .tab {
     flex: none; display: flex; align-items: center; gap: 2px;
-    max-width: 220px; height: 34px; box-sizing: border-box; margin-bottom: -1px;
+    max-width: 220px; height: 34px; box-sizing: border-box;
     padding: 0 4px 0 12px; font: inherit; font-size: 13px; cursor: pointer;
-    color: var(--secondary-text-color); background: none;
-    border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0;
+    color: var(--secondary-text-color); background: var(--card-background-color);
+    border: 1px solid var(--divider-color); border-radius: 8px;
     user-select: none;
   }
-  .tab:hover:not(.active) { background: var(--secondary-background-color); color: var(--primary-text-color); }
-  /* Aktiver Tab geht nahtlos in den Inhalt über */
+  .tab:hover:not(.active) { color: var(--primary-text-color); }
+  /* Aktiver Tab: Farben wie eine ausgewählte Zeile im Baum */
   .tab.active {
-    color: var(--primary-text-color); background: var(--primary-background-color);
-    border-color: var(--divider-color); border-bottom: 1px solid var(--primary-background-color);
+    color: var(--primary-color);
+    background:
+      linear-gradient(rgba(var(--rgb-primary-color, 3, 169, 244), 0.15), rgba(var(--rgb-primary-color, 3, 169, 244), 0.15)),
+      var(--card-background-color);
   }
   .tab.disabled .tab-name { font-style: italic; opacity: 0.6; }
   .tab-icon { flex: none; --mdc-icon-size: 16px; margin-right: 4px; }
