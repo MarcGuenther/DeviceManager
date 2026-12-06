@@ -17,6 +17,8 @@ Aufbau der Datei (Feld "data"):
   # Farbe/Icon je Person; werden aufs Personen-Label übertragen
   "person_colors": {"<person_id>": "light-blue", ...},
   "person_icons": {"<person_id>": "mdi:face-woman", ...},
+  # Freie Beschreibung je Gerät – nur hier gespeichert, nicht in HA
+  "device_descriptions": {"<device_id>": "Steht im Keller …", ...},
   # Unterbereiche (eigene Objekte). Je nach Einstellung „subarea_mode“ sind
   # sie in HA ein eigener Bereich (ha_area_id) oder nur ein Label.
   "sub_areas": {"<sub_id>": {"parent_id": "<HA-Bereich>", "name": "Bett links",
@@ -202,6 +204,7 @@ class DeviceManagerStore:
         self.person_assignments: dict[str, str] = {}
         self.person_colors: dict[str, str] = {}
         self.person_icons: dict[str, str] = {}
+        self.device_descriptions: dict[str, str] = {}
         self.sub_areas: dict[str, dict[str, Any]] = {}
         self.sub_area_members: dict[str, str] = {}
         self.managed_labels: dict[str, dict[str, Any]] = {}
@@ -230,6 +233,7 @@ class DeviceManagerStore:
             self.person_assignments = {}
             self.person_colors = {}
             self.person_icons = {}
+            self.device_descriptions = {}
             self.sub_areas = {}
             self.sub_area_members = {}
             self.managed_labels = {}
@@ -279,6 +283,9 @@ class DeviceManagerStore:
         }
         self.person_icons = {
             str(k): str(v) for k, v in data.get("person_icons", {}).items() if v
+        }
+        self.device_descriptions = {
+            str(k): str(v) for k, v in data.get("device_descriptions", {}).items() if v
         }
         self.sub_areas = {}
         for k, v in data.get("sub_areas", {}).items():
@@ -331,6 +338,7 @@ class DeviceManagerStore:
                 "person_assignments": self.person_assignments,
                 "person_colors": self.person_colors,
                 "person_icons": self.person_icons,
+                "device_descriptions": self.device_descriptions,
                 "sub_areas": self.sub_areas,
                 "sub_area_members": self.sub_area_members,
                 "managed_labels": self.managed_labels,
@@ -605,6 +613,15 @@ class DeviceManagerStore:
         self.settings = clean_settings(raw, self.settings)
         await self._async_save()
         return self.settings
+
+    async def async_set_device_description(self, device_id: str, text: str | None) -> None:
+        """Beschreibung eines Geräts setzen; leer/None = entfernen."""
+        text = (text or "").strip()
+        if text:
+            self.device_descriptions[device_id] = text
+        else:
+            self.device_descriptions.pop(device_id, None)
+        await self._async_save()
 
     async def async_set_person_style(
         self, person_id: str, color: str | None | object = UNCHANGED, icon: str | None | object = UNCHANGED

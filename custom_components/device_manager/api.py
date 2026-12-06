@@ -72,6 +72,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_area_move,
         ws_device_set_labels,
         ws_device_update_info,
+        ws_device_set_description,
         ws_label_create,
         ws_label_update,
         ws_label_delete,
@@ -168,6 +169,8 @@ async def ws_data(
             "person_id": store.person_of(device.id),
             # Geräteinformationen für den Baum; overridden = vom Device Manager überschrieben
             "info": {key: _info_value(getattr(device, key, None)) for key in DEVICE_INFO_ATTRS},
+            # eigene Beschreibung (nur in den Daten des Device Managers)
+            "description": store.device_descriptions.get(device.id),
             # Für die eigene Geräteseite
             "via_device_id": device.via_device_id,
             "configuration_url": device.configuration_url,
@@ -824,6 +827,29 @@ async def ws_device_update_info(
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/set_description",
+        vol.Required("device_id"): cv.string,
+        # freier, auch mehrzeiliger Text; "" / null = keine Beschreibung
+        vol.Optional("description"): vol.Any(None, vol.All(cv.string, vol.Length(max=2000))),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_set_description(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Beschreibung eines Geräts setzen – nur in den eigenen Daten, nicht in HA."""
+    store = _get_store(hass, connection, msg)
+    if store is None:
+        return
+    await store.async_set_device_description(msg["device_id"], msg.get("description"))
     connection.send_result(msg["id"])
 
 

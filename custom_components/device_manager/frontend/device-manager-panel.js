@@ -2034,7 +2034,9 @@ class DeviceManagerPanel extends HTMLElement {
     }
     // Integration als letzte Zeile, durch einen Strich von den Angaben getrennt
     if (dev.integration) rows.push(["Integration", e(dev.integration_name || dev.integration), rows.length > 0]);
-    const body = rows.length
+    // Eigene Beschreibung direkt unter der Überschrift, über die ganze Breite
+    const desc = dev.description ? `<p class="dp-desc">${e(dev.description)}</p>` : "";
+    const body = desc + (rows.length
       ? `<table class="dp-info">${rows
           .map(([k, v, sep], i) => {
             // Zeile vor dem Strich bekommt unten gleich viel Luft wie die danach oben
@@ -2043,7 +2045,7 @@ class DeviceManagerPanel extends HTMLElement {
             return `<tr${cls ? ` class="${cls}"` : ""}><th>${e(k)}</th><td>${v}</td></tr>`;
           })
           .join("")}</table>`
-      : `<p class="dp-empty">Keine Angaben</p>`;
+      : desc ? "" : `<p class="dp-empty">Keine Angaben</p>`);
     const edit = `
       <button class="dp-head-btn" data-dp="info-edit" data-id="${e(dev.id)}" title="Geräteinformation bearbeiten"
               aria-label="Geräteinformation bearbeiten">
@@ -3900,7 +3902,17 @@ class DeviceManagerPanel extends HTMLElement {
                     : ""
                 }</span>
               </span>
-            </label>`;
+            </label>${
+              // Unter dem Namen: eigene Beschreibung (nur im Device Manager gespeichert)
+              key === "name"
+                ? `
+            <label class="field info-field">
+              <span class="info-label">Beschreibung</span>
+              <textarea rows="3" maxlength="2000" data-field="description"
+                        placeholder="Eigene Notiz zum Gerät – nur im Device Manager gespeichert">${e(d.values.description || "")}</textarea>
+            </label>`
+                : ""
+            }`;
         }).join("");
       actions += `<button data-action="dlg-info-save">Speichern</button>`;
     } else if (d.type === "add-devices") {
@@ -5294,6 +5306,7 @@ class DeviceManagerPanel extends HTMLElement {
     if (!dev) return;
     const values = {};
     for (const [key] of INFO_FIELDS) values[key] = key === "name" ? dev.name : (dev.info || {})[key] || "";
+    values.description = dev.description || "";
     const d = { type: "device-info", deviceId, values, initial: { ...values }, reset: new Set() };
     // Automatik gilt als an, wenn der Name schon genau „Hersteller Modell“ ist
     const auto = this._infoAutoName(d);
@@ -5324,6 +5337,11 @@ class DeviceManagerPanel extends HTMLElement {
       }
       jobs.push({ key, value: value || null });
     }
+    // Beschreibung: eigener Befehl, nur in den Daten des Device Managers
+    const desc = (d.values.description || "").trim();
+    if (desc !== (d.initial.description || "").trim()) {
+      jobs.push({ msg: { type: "device_manager/device/set_description", device_id: dev.id, description: desc } });
+    }
     if (!jobs.length) {
       this._closeDialog();
       return;
@@ -5331,7 +5349,9 @@ class DeviceManagerPanel extends HTMLElement {
     d.saving = true;
     for (const job of jobs) {
       try {
-        await this._hass.callWS({ type: "device_manager/device/update_info", device_id: dev.id, ...job });
+        await this._hass.callWS(
+          job.msg || { type: "device_manager/device/update_info", device_id: dev.id, ...job }
+        );
       } catch (err) {
         d.saving = false;
         this._dialogError(this._errMsg(err));
@@ -5607,6 +5627,11 @@ const STYLES = `
   .dp-sub-head { padding: 10px 16px 2px; font-size: 14px; font-weight: 500; color: var(--secondary-text-color); }
   .dp-empty { margin: 4px 16px 8px; color: var(--secondary-text-color); font-style: italic; }
   .dp-empty.error { color: var(--error-color, #db4437); font-style: normal; }
+  /* Eigene Beschreibung: ganze Breite, Zeilenumbrüche wie eingegeben */
+  .dp-desc {
+    margin: 0 16px 8px; font-size: 14px; line-height: 20px;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
   table.dp-info { width: 100%; border-collapse: collapse; font-size: 14px; }
   table.dp-info th {
     text-align: left; font-weight: 400; color: var(--secondary-text-color);
