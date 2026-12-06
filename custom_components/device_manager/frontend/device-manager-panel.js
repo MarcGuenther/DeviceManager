@@ -119,6 +119,7 @@ const LS_COLLAPSED = "device_manager.collapsed";
 const LS_ASIDE_WIDTH = "device_manager.aside_width";
 const LS_SELECTED = "device_manager.selected"; // zuletzt angezeigtes Gerät
 const LS_TABS = "device_manager.tabs"; // geöffnete Geräte (Tabs)
+const LS_ACTIVE_TAB = "device_manager.active_tab"; // zuletzt aktiver Tab (auch Übersicht/Einstellungen)
 const ASIDE_DEFAULT = 320;
 const ASIDE_MIN = 220;
 const ASIDE_MAX = 800;
@@ -214,6 +215,9 @@ class DeviceManagerPanel extends HTMLElement {
     const tabs = this._lsGet(LS_TABS, []);
     this._tabs = Array.isArray(tabs) ? tabs.filter((t) => typeof t === "string") : [];
     if (this._sel && !this._tabs.includes(this._sel)) this._tabs.push(this._sel);
+    // War zuletzt die Übersicht oder die Einstellungen vorn, nach dem ersten
+    // Laden wieder dorthin (ein Gerät stellt schon LS_SELECTED wieder her)
+    this._restoreTab = this._lsGet(LS_ACTIVE_TAB, null);
     this._scrollToSel = true; // nach dem Laden das Gerät links in Sicht bringen
     // Rechter Bereich zeigt statt einer Geräteseite die Übersicht (⇄) oder die Einstellungen
     this._mainMode = null; // null | "overview" | "settings"
@@ -322,6 +326,7 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     const activeId = this._activeTab();
+    if (this._restoreTab === null) this._lsSet(LS_ACTIVE_TAB, activeId || null); // fürs nächste Öffnen
     host.innerHTML =
       tabs
         .map(
@@ -454,6 +459,11 @@ class DeviceManagerPanel extends HTMLElement {
         this._lsSet(LS_TABS, this._tabs);
       }
       this._pruneOpen();
+      const restore = this._restoreTab;
+      this._restoreTab = null;
+      if ((restore === "@overview" || restore === "@settings") && this._tabs.includes(restore) && !this._mainMode) {
+        this._activateTab(restore);
+      }
     } catch (err) {
       this._error = this._errMsg(err);
     }
