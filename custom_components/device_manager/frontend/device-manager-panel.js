@@ -4533,8 +4533,6 @@ class DeviceManagerPanel extends HTMLElement {
       title: "Abbildung in Home Assistant",
       // Reihenfolge wie im Umschalter links: Kategorien, Bereiche, (Labels), Personen
       body: `
-        <p class="hint">Wie der Device Manager Kategorien, Unterbereiche und Personen in Home Assistant
-          abbildet – als Labels an den Geräten, als eigene Bereiche oder gar nicht.</p>
         <div class="settings-group">
           <h3>Kategorien</h3>
           <label class="offer-row">
