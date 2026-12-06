@@ -5650,11 +5650,18 @@ const STYLES = `
   /* Icon des (Haupt-)Bereichs: blau und klickbar wie der Link daneben */
   .dp-area-icon { color: var(--primary-color); cursor: pointer; flex: none; }
   /* Unterbereich als Label: Pille in der Labelfarbe, Schrift normal, klickbar */
+  /* Maße wie die Label-Pillen im Baum (.pill) */
   .dp-area-pill {
-    display: inline-flex; align-items: center; gap: 4px; --mdc-icon-size: 16px;
-    height: 22px; padding: 0 10px 0 6px; border-radius: 11px;
-    border: none; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box;
+    height: 28px; padding: 0 12px 0 4px; border-radius: 14px;
+    border: none; cursor: pointer; font: inherit;
+    font-size: 13px; font-weight: 500; line-height: 16px;
     background: var(--pill-bg); color: var(--pill-fg);
+  }
+  .dp-area-pill > ha-icon {
+    flex: none; width: 20px; height: 20px; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: inherit; --mdc-icon-size: 12px;
   }
   .dp-area-pill:hover { filter: brightness(1.1); text-decoration: underline; }
   .dp-area-sep { color: var(--secondary-text-color); }
