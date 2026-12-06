@@ -2882,6 +2882,7 @@ class DeviceManagerPanel extends HTMLElement {
     const deviceCard = (d) => {
       const badges = [
         d.replaces ? `<span class="dt-badge dt-badge-ok" title="Ersetzt ein Gerät, das Device Tools angelegt hatte">Ersatzgerät</span>` : "",
+        d.own && !d.replaces ? `<span class="dt-badge dt-badge-ok" title="Im Device Manager angelegt">Eigenes Gerät</span>` : "",
         d.custom ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört noch Device Tools – Ersatzgerät im Assistenten anlegen">Ersatz fehlt</span>` : "",
       ].join("");
       const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
