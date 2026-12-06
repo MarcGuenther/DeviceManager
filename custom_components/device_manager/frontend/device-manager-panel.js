@@ -5577,12 +5577,17 @@ const STYLES = `
   .brand-link:hover { background: rgba(255, 255, 255, 0.12); }
 
   .layout { display: flex; height: calc(100vh - 56px); }
+  /* Seitenleiste als Karte mit runden Ecken; ringsum bleibt ein Rand in der
+     Hintergrundfarbe frei */
   aside {
     width: var(--dm-aside-width);
     flex: none;
+    box-sizing: border-box;
+    margin: 8px 0 8px 8px;
     overflow-y: auto;
     background: var(--card-background-color);
-    border-right: 1px solid var(--divider-color);
+    border: 1px solid var(--divider-color);
+    border-radius: var(--ha-card-border-radius, 12px);
   }
   /* Rechts: Tabs oben, darunter der Inhalt */
   .content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -5792,7 +5797,7 @@ const STYLES = `
 
   /* Griff zum Ändern der Breite: liegt über dem rechten Rand der Leiste */
   .resizer {
-    flex: none; width: 7px; margin: 0 -4px 0 -3px;
+    flex: none; width: 8px; margin: 0;
     position: relative; z-index: 3;
     cursor: col-resize; touch-action: none;
   }
@@ -5808,7 +5813,7 @@ const STYLES = `
      klappt per Tipp auf ihre freie Fläche auf/zu. */
   @media (max-width: 700px) {
     .layout { flex-direction: column; height: auto; }
-    aside { width: auto; border-right: none; border-bottom: 1px solid var(--divider-color); }
+    aside { width: auto; margin: 8px 8px 0; }
     .resizer { display: none; }
     .aside-head { cursor: pointer; }
     aside.collapsed { overflow: hidden; }
