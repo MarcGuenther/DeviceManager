@@ -6164,7 +6164,7 @@ const STYLES = `
   }
   /* ---------- Eigene Geräteseite (Stil angelehnt an die Geräteseite von HA) */
   main.own-device { padding: 16px 16px 24px; overflow-y: auto; min-width: 0; }
-  .dp { max-width: 1600px; margin: 0 auto; }
+  .dp { margin: 0 auto; } /* volle Breite, keine Höchstbreite */
   .dp-head { display: flex; align-items: flex-start; gap: 16px; margin: 0 4px 16px; }
   .dp-title { flex: 1; min-width: 0; }
   .dp-area {
