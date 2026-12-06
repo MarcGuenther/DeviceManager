@@ -6476,6 +6476,9 @@ const STYLES = `
     text-transform: uppercase;
     font-size: 12px;
     letter-spacing: 0.05em;
+    /* Bleibt beim Scrollen des Baums oben stehen (über den Zeilen) */
+    position: sticky; top: 0; z-index: 5;
+    background: var(--card-background-color);
   }
   button { font: inherit; }
   .add {
