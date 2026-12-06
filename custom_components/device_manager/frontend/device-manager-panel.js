@@ -6580,7 +6580,7 @@ const STYLES = `
     position: absolute; top: 100%; left: 0; z-index: 5;
     min-width: 160px; padding: 4px 0;
     background: var(--card-background-color);
-    border: 1px solid var(--divider-color);
+    border: 1px solid var(--secondary-text-color);
     border-radius: 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
     display: flex; flex-direction: column;
@@ -6681,7 +6681,7 @@ const STYLES = `
     display: none; position: absolute; top: 100%; right: 0; z-index: 6;
     flex-direction: column; min-width: 210px; padding: 4px 0;
     background: var(--card-background-color);
-    border: 1px solid var(--divider-color);
+    border: 1px solid var(--secondary-text-color);
     border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
   }
   .plus-wrap:hover .plus-menu, .plus-wrap:focus-within .plus-menu { display: flex; }
