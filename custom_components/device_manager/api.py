@@ -11,6 +11,7 @@ Das Panel ruft sie mit hass.callWS({type: "device_manager/...", ...}) auf.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import voluptuous as vol
@@ -61,6 +62,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_category_collapse,
         ws_category_collapse_all,
         ws_device_assign,
+        ws_device_create,
         ws_device_assign_person,
         ws_device_set_area,
         ws_area_create_sub,
@@ -475,6 +477,74 @@ async def ws_device_assign(
         return
     await _get_sync(hass).async_sync_all()  # Kategorie-Labels der Geräte
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/create",
+        vol.Required("name"): vol.All(cv.string, vol.Length(min=1, max=250)),
+        vol.Optional("manufacturer"): vol.Any(None, vol.All(cv.string, vol.Length(max=250))),
+        vol.Optional("model"): vol.Any(None, vol.All(cv.string, vol.Length(max=250))),
+        # Gleich zuordnen (je nach Ansicht, aus der heraus angelegt wird)
+        vol.Optional("category_id"): vol.Any(None, cv.string),
+        vol.Optional("area_id"): vol.Any(None, cv.string),
+        vol.Optional("person_id"): vol.Any(None, cv.string),
+        vol.Optional("label_id"): vol.Any(None, cv.string),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_device_create(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Neues eigenes Gerät des Device Managers in HA anlegen.
+
+    Es gehört zum Eintrag des Device Managers (Kennung (DOMAIN, uuid)) und
+    hat zunächst keine Entitäten. Optional wird es gleich einer Kategorie,
+    einem Bereich (auch Unterbereich), einer Person oder einem Label
+    zugeordnet. Antwort: {"device_id": ...}
+    """
+    if (store := _get_store(hass, connection, msg)) is None:
+        return
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_ready", "Device Manager ist nicht eingerichtet.")
+        return
+    name = msg["name"].strip()
+    if not name:
+        connection.send_error(msg["id"], "invalid", "Bitte einen Namen eingeben.")
+        return
+    person_id = msg.get("person_id")
+    if person_id not in (None, UNASSIGNED_ID) and person_id not in {p["id"] for p in get_persons(hass)}:
+        connection.send_error(msg["id"], "not_found", "Die Person wurde nicht gefunden.")
+        return
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get_or_create(
+        config_entry_id=entries[0].entry_id,
+        identifiers={(DOMAIN, uuid.uuid4().hex)},
+        name=name,
+        manufacturer=(msg.get("manufacturer") or "").strip() or None,
+        model=(msg.get("model") or "").strip() or None,
+    )
+    sync = _get_sync(hass)
+    ids = [device.id]
+    try:
+        if msg.get("category_id") not in (None, UNASSIGNED_ID):
+            await store.async_assign_devices(ids, msg["category_id"])
+        if person_id not in (None, UNASSIGNED_ID):
+            await store.async_assign_person(ids, person_id)
+        if msg.get("area_id") not in (None, UNASSIGNED_ID):
+            await sync.async_set_device_area(ids, msg["area_id"])
+        if msg.get("label_id") not in (None, UNASSIGNED_ID):
+            await sync.async_set_device_labels(ids, [msg["label_id"]], [])
+    except StoreError as err:
+        # Gerät ist angelegt, nur die Zuordnung klappte nicht
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    await sync.async_sync_all()  # Kategorie-/Personen-Labels am neuen Gerät
+    connection.send_result(msg["id"], {"device_id": device.id})
 
 
 @websocket_api.websocket_command(

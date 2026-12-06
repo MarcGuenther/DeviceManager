@@ -1391,49 +1391,46 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Plus im Kopf eines Bereichs/Labels/einer Person: „Geräte hinzufügen …“.
-   * Bietet keine Kategorie Geräte für diese Ansicht an, ist es ausgegraut und
-   * der Tooltip nennt den Grund. (aria-disabled statt disabled, weil ein
-   * deaktivierter Knopf in Browsern keinen Tooltip zeigt.)
+   * Plus im Kopf einer Kategorie/eines Bereichs/Labels/einer Person: Beim
+   * Überfahren mit der Maus (oder Klick, z. B. auf dem Tablet) öffnet sich ein
+   * kleines Menü. Reines CSS (:hover / :focus-within), die Einträge sind
+   * normale data-action-Knöpfe.
+   *   Kategorie:      Unterkategorie anlegen … · Neues Gerät anlegen …
+   *   Hauptbereich:   Geräte hinzufügen … · Unterbereich anlegen … · Neues Gerät anlegen …
+   *   sonst:          Geräte hinzufügen … · Neues Gerät anlegen …
+   * „Geräte hinzufügen …“ ist ausgegraut, wenn keine Kategorie Geräte für die
+   * Ansicht anbietet; der Tooltip nennt den Grund (aria-disabled statt
+   * disabled, weil ein deaktivierter Knopf keinen Tooltip zeigt).
    */
-  _addDevicesBtnHtml(groupId) {
-    const v = VIEWS[this._view];
-    const ok = this._anyOffers(this._view);
-    const title = ok
-      ? "Geräte hinzufügen …"
-      : `Keine Kategorie bietet Geräte für ${v.title} an. Das lässt sich im Dialog „Kategorie bearbeiten“ unter „Geräte anbieten für …“ einstellen.`;
-    return `
-      <button class="icon-btn${ok ? "" : " is-disabled"}" data-action="group-add-devices"
-              data-id="${this._escape(groupId)}" title="${this._escape(title)}" aria-label="Geräte hinzufügen …"
-              ${ok ? "" : 'aria-disabled="true"'}>
-        <ha-icon icon="mdi:plus"></ha-icon>
-      </button>`;
-  }
-
-  /**
-   * Plus an einem Hauptbereich: Beim Überfahren mit der Maus (oder Klick,
-   * z. B. auf dem Tablet) öffnet sich ein kleines Menü mit
-   * „Geräte hinzufügen …“ und „Unterbereich anlegen …“. Reines CSS
-   * (:hover / :focus-within), die Einträge sind normale data-action-Knöpfe.
-   */
-  _areaPlusMenuHtml(areaId) {
+  _plusMenuHtml(groupId, { isMainArea = false, editable = false } = {}) {
     const e = (v) => this._escape(v);
-    const ok = this._anyOffers("areas");
-    const why = `Keine Kategorie bietet Geräte für Bereiche an. Das lässt sich im Dialog „Kategorie bearbeiten“ unter „Geräte anbieten für …“ einstellen.`;
+    const item = (action, icon, text, extra = "") => `
+      <button role="menuitem" data-action="${action}" data-id="${e(groupId)}" ${extra}>
+        <ha-icon icon="${icon}"></ha-icon><span>${text}</span>
+      </button>`;
+    let items = "";
+    if (editable) {
+      // Kategorien: Unterkategorie anlegen
+      items += item("cat-add-child", "mdi:subdirectory-arrow-right", "Unterkategorie anlegen …");
+    } else {
+      // Bereiche, Labels, Personen: vorhandene Geräte zuordnen
+      const v = VIEWS[this._view];
+      const ok = this._anyOffers(this._view);
+      const why = `Keine Kategorie bietet Geräte für ${v.title} an. Das lässt sich im Dialog „Kategorie bearbeiten“ unter „Geräte anbieten für …“ einstellen.`;
+      items += item(
+        "group-add-devices", "mdi:devices", "Geräte hinzufügen …",
+        ok ? "" : `class="is-disabled" aria-disabled="true" title="${e(why)}"`
+      );
+      if (isMainArea) items += item("area-add-sub", "mdi:subdirectory-arrow-right", "Unterbereich anlegen …");
+    }
+    // Überall: neues eigenes Gerät anlegen, das gleich hier landet
+    items += item("group-new-device", "mdi:plus-box-outline", "Neues Gerät anlegen …");
     return `
       <span class="plus-wrap">
         <button class="icon-btn" data-action="plus-menu" aria-haspopup="menu" aria-label="Hinzufügen …">
           <ha-icon icon="mdi:plus"></ha-icon>
         </button>
-        <span class="plus-menu" role="menu">
-          <button role="menuitem" data-action="group-add-devices" data-id="${e(areaId)}"
-                  ${ok ? "" : `class="is-disabled" aria-disabled="true" title="${e(why)}"`}>
-            <ha-icon icon="mdi:devices"></ha-icon><span>Geräte hinzufügen …</span>
-          </button>
-          <button role="menuitem" data-action="area-add-sub" data-id="${e(areaId)}">
-            <ha-icon icon="mdi:subdirectory-arrow-right"></ha-icon><span>Unterbereich anlegen …</span>
-          </button>
-        </span>
+        <span class="plus-menu" role="menu">${items}</span>
       </span>`;
   }
 
@@ -1530,15 +1527,7 @@ class DeviceManagerPanel extends HTMLElement {
       ? ""
       : `
         <span class="tools">
-          ${
-            editable
-              ? `<button class="icon-btn" data-action="cat-add-child" data-id="${e(id)}" title="Unterkategorie anlegen" aria-label="Unterkategorie anlegen">
-                   <ha-icon icon="mdi:plus"></ha-icon>
-                 </button>`
-              : isMainArea // Hauptbereich: ein Plus mit Menü (Geräte / Unterbereich)
-                ? this._areaPlusMenuHtml(id)
-                : this._addDevicesBtnHtml(id)
-          }
+          ${this._plusMenuHtml(id, { isMainArea, editable })}
           <button class="icon-btn" data-action="cat-edit" data-id="${e(id)}" title="Bearbeiten" aria-label="Bearbeiten">
             <ha-icon icon="mdi:pencil"></ha-icon>
           </button>
@@ -3503,6 +3492,9 @@ class DeviceManagerPanel extends HTMLElement {
         case "cat-add-child":
           this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id, offer: {}, haLabel: null, color: "" });
           return;
+        case "group-new-device":
+          this._openDialog({ type: "new-device", view: this._view, groupId: id, name: "", manufacturer: "", model: "" });
+          return;
         case "cat-edit": {
           const c = this._cat(id);
           if (c) {
@@ -3996,6 +3988,39 @@ class DeviceManagerPanel extends HTMLElement {
                autocomplete="off" value="${e(d.query)}" />
         <div class="add-list" id="add-list">${this._addListHtml(d)}</div>`;
       actions += `<button id="dlg-add-btn" data-action="dlg-add-devices" ${d.selected.size ? "" : "disabled"}>${this._addBtnText(d)}</button>`;
+    } else if (d.type === "new-device") {
+      // Neues eigenes Gerät des Device Managers; landet gleich in der Gruppe
+      const v = VIEWS[d.view];
+      const group = (this._data ? this._data[d.view] || [] : []).find((g) => g.id === d.groupId);
+      title = "Neues Gerät";
+      body = `
+        <div class="add-target">
+          <span class="hint">in ${e(v.one)}</span>
+          ${
+            group
+              ? this._groupLabelHtml(
+                  d.view,
+                  { kind: d.view === "areas" ? "area" : d.view, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
+                  v.defaultIcon
+                )
+              : ""
+          }
+        </div>
+        <label class="field">
+          <span>Name</span>
+          <input id="dlg-name" type="text" maxlength="250" autocomplete="off" value="${e(d.name)}" />
+        </label>
+        <label class="field">
+          <span>Hersteller</span>
+          <input id="dlg-manufacturer" type="text" maxlength="250" autocomplete="off" value="${e(d.manufacturer)}" />
+        </label>
+        <label class="field">
+          <span>Modell</span>
+          <input id="dlg-model" type="text" maxlength="250" autocomplete="off" value="${e(d.model)}" />
+        </label>
+        <p class="hint small">Das Gerät wird in Home Assistant als Gerät des Device Managers angelegt –
+          zunächst ohne Entitäten.</p>`;
+      actions += `<button data-action="dlg-new-device-save">Anlegen</button>`;
     } else if (d.type === "subarea") {
       // Unterbereich: Kurzname + Icon; in HA heißt er „<Haupt> · <Kurz>“
       const parent = this._area(d.parentId);
@@ -4880,6 +4905,35 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /** „Hinzufügen“ im Fenster: Personen, Bereiche und Labels werden gespeichert. */
+  /** „Neues Gerät anlegen …“: Gerät in HA anlegen, der Gruppe zuordnen und öffnen. */
+  async _createDevice() {
+    const d = this._dialog;
+    if (!d || d.type !== "new-device" || d.saving) return;
+    const name = (d.name || "").trim();
+    if (!name) {
+      this._dialogError("Bitte einen Namen eingeben.");
+      return;
+    }
+    const field = { categories: "category_id", areas: "area_id", persons: "person_id", labels: "label_id" }[d.view];
+    const msg = {
+      type: "device_manager/device/create",
+      name,
+      manufacturer: (d.manufacturer || "").trim() || null,
+      model: (d.model || "").trim() || null,
+    };
+    if (field && d.groupId) msg[field] = d.groupId;
+    d.saving = true;
+    try {
+      const res = await this._hass.callWS(msg);
+      this._closeDialog();
+      await this._load();
+      if (res && res.device_id) this._openDeviceFromMain(res.device_id);
+    } catch (err) {
+      d.saving = false;
+      this._dialogError(this._errMsg(err));
+    }
+  }
+
   _addSelectedDevices() {
     const d = this._dialog;
     const ids = [...d.selected];
@@ -5195,6 +5249,9 @@ class DeviceManagerPanel extends HTMLElement {
       case "dlg-add-devices":
         this._addSelectedDevices();
         return;
+      case "dlg-new-device-save":
+        this._createDevice();
+        return;
       case "dlg-subarea-save":
         this._saveSubArea();
         return;
@@ -5297,6 +5354,12 @@ class DeviceManagerPanel extends HTMLElement {
       }
       case "dlg-floor":
         d.floorId = ev.target.value;
+        break;
+      case "dlg-manufacturer":
+        d.manufacturer = ev.target.value;
+        break;
+      case "dlg-model":
+        d.model = ev.target.value;
         break;
       case "dlg-description":
         d.description = ev.target.value;
