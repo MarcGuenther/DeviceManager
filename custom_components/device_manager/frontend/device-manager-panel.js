@@ -1492,7 +1492,8 @@ class DeviceManagerPanel extends HTMLElement {
               title="${title}" aria-label="${title}">
         <ha-icon icon="${icon}"></ha-icon>
       </button>`;
-    if (this._view === "labels") return btn("dev-labels", "mdi:arrow-right-thin", "Labels zuordnen …");
+    // Labels: kein Verschieben, sondern Labels setzen → Plus
+    if (this._view === "labels") return btn("dev-labels", "mdi:plus", "Labels zuordnen …");
     return btn("dev-move", "mdi:arrow-right-thin", "Verschieben nach …");
   }
 
@@ -1974,10 +1975,15 @@ class DeviceManagerPanel extends HTMLElement {
               }
             </span>
             ${ent.hidden ? `<ha-icon class="node-flag muted" icon="mdi:eye-off-outline"></ha-icon>` : ""}
-            <button class="icon-btn ent-tool" data-action="ent-labels" data-entity="${e(ent.id)}"
-                    title="Labels der Entität …" aria-label="Labels der Entität …">
-              <ha-icon icon="mdi:label-multiple-outline"></ha-icon>
-            </button>
+            ${
+              // Labels der Entität setzen: nur in der Label-Ansicht
+              this._view === "labels"
+                ? `<button class="icon-btn ent-tool" data-action="ent-labels" data-entity="${e(ent.id)}"
+                           title="Labels zuordnen …" aria-label="Labels zuordnen …">
+                     <ha-icon icon="mdi:plus"></ha-icon>
+                   </button>`
+                : ""
+            }
           </li>`;
       })
       .join("");
@@ -4176,7 +4182,7 @@ class DeviceManagerPanel extends HTMLElement {
       }
       const labels = (this._data ? this._data.labels || [] : []).slice();
       labels.sort((a, b) => COLLATOR.compare(a.name, b.name));
-      title = d.entityId ? "Labels der Entität" : "Labels zuordnen";
+      title = "Labels zuordnen";
       body = `
         <p class="hint">${e(who)}</p>
         ${
