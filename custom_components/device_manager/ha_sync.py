@@ -61,6 +61,11 @@ from .util import get_persons, require_devices, require_entities
 _LOGGER = logging.getLogger(__name__)
 
 
+def _count(n: int, one: str, many: str) -> str:
+    """Anzahl mit passender Ein- oder Mehrzahl, z. B. "1 Gerät kommt" / "3 Geräte kommen"."""
+    return f"{n} {one if n == 1 else many}"
+
+
 class HaSync:
     """Schreibt die Definitionen des Device Managers nach Home Assistant."""
 
@@ -627,23 +632,24 @@ class HaSync:
                 devs = sum(len(dr.async_entries_for_area(dr.async_get(self._hass), a)) for a in ha_ids)
                 how = "als Label abgebildet" if new_mode == SUBAREA_LABEL else "nur noch im Device Manager geführt"
                 lines.append(
-                    f"{n} Unterbereich(e) werden in HA als Bereich gelöscht und {how}; "
-                    f"{devs} Gerät(e) kommen in ihren Hauptbereich."
+                    f"{_count(n, 'Unterbereich wird', 'Unterbereiche werden')} in HA als Bereich gelöscht und {how}; "
+                    f"{_count(devs, 'Gerät kommt in seinen', 'Geräte kommen in ihren')} Hauptbereich."
                 )
             elif new_area and not old_area:
                 devs = len(store.sub_area_members)
                 extra = ", die Unterbereichs-Labels entfallen" if old_mode == SUBAREA_LABEL else ""
                 lines.append(
-                    f"{n} Unterbereich(e) werden in HA als eigene Bereiche angelegt; "
-                    f"{devs} Gerät(e) ziehen dorthin um{extra}."
+                    f"{_count(n, 'Unterbereich wird in HA als eigener Bereich', 'Unterbereiche werden in HA als eigene Bereiche')} angelegt; "
+                    f"{_count(devs, 'Gerät zieht', 'Geräte ziehen')} dorthin um{extra}."
                 )
             elif not new_area:
                 # label ↔ none: nur die Labels der Unterbereiche kommen bzw. gehen
                 lines.append(
                     "Unterbereichs-Labels werden in HA angelegt und an die Geräte gehängt."
                     if new_mode == SUBAREA_LABEL
-                    else f"Die Labels von {n} Unterbereich(en) werden aus HA entfernt; "
-                    "die Unterbereiche gibt es dann nur noch im Device Manager."
+                    else f"{'Das Label' if n == 1 else 'Die Labels'} von {_count(n, 'Unterbereich', 'Unterbereichen')} "
+                    f"{'wird' if n == 1 else 'werden'} aus HA entfernt; "
+                    f"{'den Unterbereich' if n == 1 else 'die Unterbereiche'} gibt es dann nur noch im Device Manager."
                 )
             else:
                 example = subs[0]
@@ -653,7 +659,7 @@ class HaSync:
                 if old["subarea_mode"] == SUBAREA_OWN_NAME:
                     old_name, new_name = example["name"], old_name
                 lines.append(
-                    f"{n} Bereich(e) in HA werden umbenannt, z. B. „{old_name}“ → „{new_name}“ "
+                    f"{_count(n, 'Bereich', 'Bereiche')} in HA {'wird' if n == 1 else 'werden'} umbenannt, z. B. „{old_name}“ → „{new_name}“ "
                     "(bei gleichen Namen mit Zähler)."
                 )
         for key, title in (("person_labels", "Personen"), ("category_labels", "Kategorien")):
@@ -663,7 +669,7 @@ class HaSync:
                 lines.append(
                     f"{title}-Labels werden in HA angelegt und an die Geräte gehängt."
                     if new[key]
-                    else f"{count} {title}-Label(s) werden aus HA entfernt."
+                    else f"{_count(count, f'{title}-Label wird', f'{title}-Labels werden')} aus HA entfernt."
                 )
         return lines
 
