@@ -998,115 +998,75 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Labels eines Geräts ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
+   * Labels von Geräten ändern: `add` hinzufügen, `remove` entfernen (Label-IDs).
    * Alle Wege (Drag & Drop, Dialog „Labels zuordnen“, Plus-Fenster) laufen hier
    * zusammen. Wird in HA gespeichert; die Meldung bietet „Rückgängig“.
    */
-  _applyLabels(deviceId, add, remove) {
-    this._applyLabelsMany([deviceId], add, remove);
+  _applyLabelsMany(deviceIds, add, remove, undoable = true) {
+    const devices = deviceIds.map((id) => this._device(id)).filter(Boolean);
+    this._changeLabels("device", devices, add, remove, undoable);
   }
 
-  _applyLabelsMany(deviceIds, add, remove, undoable = true) {
-    // Je Gerät festhalten, was sich wirklich ändert (für Rückgängig)
+  /** Labels an Entitäten hinzufügen/entfernen (Ziehen im Baum, Label-Dialog der Entität). */
+  _applyEntityLabels(entityIds, add, remove, undoable = true) {
+    const all = (this._data && this._data.entities) || [];
+    const entities = entityIds.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+    this._changeLabels("entity", entities, add, remove, undoable);
+  }
+
+  /**
+   * Gemeinsamer Weg für Labels an Geräten und Entitäten (kind "device" | "entity"):
+   * je Element festhalten, was sich wirklich ändert, sofort anzeigen, in HA
+   * speichern und „Rückgängig“ anbieten (macht je Element genau das Gegenteil).
+   */
+  _changeLabels(kind, items, add, remove, undoable) {
     const changes = [];
-    for (const id of deviceIds) {
-      const dev = this._device(id);
-      if (!dev) continue;
-      const has = new Set(dev.labels || []);
+    for (const item of items) {
+      const has = new Set(item.labels || []);
       const a = add.filter((l) => l && l !== UNASSIGNED && !has.has(l));
       const r = remove.filter((l) => l && l !== UNASSIGNED && has.has(l));
-      if (a.length || r.length) changes.push({ dev, add: a, remove: r });
+      if (a.length || r.length) changes.push({ item, add: a, remove: r });
     }
     if (!changes.length) return;
 
     // Sofort anzeigen, dann speichern
     for (const c of changes) {
-      c.dev.labels = [...new Set([...(c.dev.labels || []).filter((l) => !c.remove.includes(l)), ...c.add])];
+      c.item.labels = [...new Set([...(c.item.labels || []).filter((l) => !c.remove.includes(l)), ...c.add])];
     }
+    if (kind === "entity") this._entMulti.clear();
     this._renderTree();
-    this._call({
-      type: "device_manager/device/set_labels",
-      device_ids: changes.map((c) => c.dev.id),
-      add,
-      remove,
-    });
+    const ids = changes.map((c) => c.item.id);
+    this._call(
+      kind === "entity"
+        ? { type: "device_manager/entity/set_labels", entity_ids: ids, add, remove }
+        : { type: "device_manager/device/set_labels", device_ids: ids, add, remove }
+    );
 
     if (!undoable) return;
-    const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
-    const who = changes.length === 1 ? `„${changes[0].dev.name}“` : `${changes.length} Geräte`;
-    let text;
-    if (add.length && remove.length) {
-      text =
-        add.length === 1 && remove.length === 1
-          ? `${who} von Label ${names(remove)} nach ${names(add)} verschoben`
-          : `Labels von ${who} geändert`;
-    } else if (add.length) {
-      text = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu ${who} hinzugefügt`;
-    } else {
-      text = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von ${who} entfernt`;
+    let who = `${changes.length} ${kind === "entity" ? "Entitäten" : "Geräte"}`;
+    if (changes.length === 1) {
+      const item = changes[0].item;
+      const dev = kind === "entity" ? this._device(item.device_id) : item;
+      who = `„${kind !== "entity" ? item.name : dev ? this._entityName(item, dev) : item.id}“`;
     }
-    this._toast(text, {
+    this._toast(this._labelChangeText(who, add, remove), {
       label: "Rückgängig",
       run: () => {
-        // Genau das Gegenteil je Gerät (ohne neue Rückgängig-Meldung)
-        for (const c of changes) this._applyLabelsMany([c.dev.id], c.remove, c.add, false);
+        for (const c of changes) this._changeLabels(kind, [c.item], c.remove, c.add, false);
       },
     });
   }
 
-  /**
-   * Labels an Entitäten hinzufügen/entfernen (Ziehen im Baum, Label-Dialog
-   * der Entität). Sofort anzeigen, in HA speichern, „Rückgängig“ anbieten.
-   */
-  _applyEntityLabels(entityIds, add, remove, undoable = true) {
-    const all = (this._data && this._data.entities) || [];
-    const changes = [];
-    for (const id of entityIds) {
-      const ent = all.find((x) => x.id === id);
-      if (!ent) continue;
-      const has = new Set(ent.labels || []);
-      const a = add.filter((l) => l && l !== UNASSIGNED && !has.has(l));
-      const r = remove.filter((l) => l && l !== UNASSIGNED && has.has(l));
-      if (a.length || r.length) changes.push({ ent, add: a, remove: r });
-    }
-    if (!changes.length) return;
-    for (const c of changes) {
-      c.ent.labels = [...new Set([...(c.ent.labels || []).filter((l) => !c.remove.includes(l)), ...c.add])];
-    }
-    this._entMulti.clear();
-    this._renderTree();
-    this._call({
-      type: "device_manager/entity/set_labels",
-      entity_ids: changes.map((c) => c.ent.id),
-      add,
-      remove,
-    });
-
-    if (!undoable) return;
+  /** Meldungstext zu einer Label-Änderung („Label „X“ zu „Gerät“ hinzugefügt“ …). */
+  _labelChangeText(who, add, remove) {
     const names = (ids) => ids.map((id) => `„${this._labelName(id)}“`).join(", ");
-    let who = `${changes.length} Entitäten`;
-    if (changes.length === 1) {
-      const ent = changes[0].ent;
-      const dev = this._device(ent.device_id);
-      who = `„${dev ? this._entityName(ent, dev) : ent.id}“`;
-    }
-    let text;
     if (add.length && remove.length) {
-      text =
-        add.length === 1 && remove.length === 1
-          ? `${who} von Label ${names(remove)} nach ${names(add)} verschoben`
-          : `Labels von ${who} geändert`;
-    } else if (add.length) {
-      text = `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu ${who} hinzugefügt`;
-    } else {
-      text = `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von ${who} entfernt`;
+      return add.length === 1 && remove.length === 1
+        ? `${who} von Label ${names(remove)} nach ${names(add)} verschoben`
+        : `Labels von ${who} geändert`;
     }
-    this._toast(text, {
-      label: "Rückgängig",
-      run: () => {
-        for (const c of changes) this._applyEntityLabels([c.ent.id], c.remove, c.add, false);
-      },
-    });
+    if (add.length) return `${add.length === 1 ? "Label" : "Labels"} ${names(add)} zu ${who} hinzugefügt`;
+    return `${remove.length === 1 ? "Label" : "Labels"} ${names(remove)} von ${who} entfernt`;
   }
 
   /**
@@ -5617,8 +5577,8 @@ class DeviceManagerPanel extends HTMLElement {
         this._closeDialog();
         if (!dev) return;
         const before = new Set(dev.labels || []);
-        this._applyLabels(
-          deviceId,
+        this._applyLabelsMany(
+          [deviceId],
           [...selected].filter((id) => !before.has(id)),
           [...before].filter((id) => !selected.has(id))
         );
