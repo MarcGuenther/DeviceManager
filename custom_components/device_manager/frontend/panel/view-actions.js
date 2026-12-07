@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const ViewActionsMixin = (Base) => class extends Base {

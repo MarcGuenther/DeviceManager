@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const DialogActionsMixin = (Base) => class extends Base {
@@ -564,7 +568,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
 
     // Picker nachladen und das Feld austauschen, sobald er da ist
     this._loadIconPicker().then((ok) => {
-      if (!ok || !this._dialog || !["category", "subarea", "area", "label", "person"].includes(this._dialog.type)) return;
+      if (!ok || !this._dialog || !ICON_DIALOGS.includes(this._dialog.type)) return;
       const f = this._dialogHost.querySelector("#dlg-icon-field");
       if (!f) return;
       f.innerHTML = "";
@@ -580,8 +584,6 @@ export const DialogActionsMixin = (Base) => class extends Base {
    */
   async _loadConfigRoute(route, tag) {
     if (customElements.get(tag)) return;
-    const withTimeout = (promise, ms) =>
-      Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
     if (!customElements.get("ha-panel-config")) {
       await withTimeout(customElements.whenDefined("partial-panel-resolver"), 5000);
       const ppr = document.createElement("partial-panel-resolver");
@@ -607,9 +609,6 @@ export const DialogActionsMixin = (Base) => class extends Base {
   _loadIconPicker() {
     if (customElements.get("ha-icon-picker")) return Promise.resolve(true);
     if (this._iconPickerLoading) return this._iconPickerLoading;
-
-    const withTimeout = (promise, ms) =>
-      Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
 
     this._iconPickerLoading = (async () => {
       try {

@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const DialogsMixin = (Base) => class extends Base {
@@ -78,7 +82,7 @@ export const DialogsMixin = (Base) => class extends Base {
       body = `
         <label class="field">
           <span>Name</span>
-          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+          <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
         </label>
         <label class="field">
           <span>Übergeordnete Kategorie</span>
@@ -346,7 +350,7 @@ export const DialogsMixin = (Base) => class extends Base {
         ${d.mode === "create" ? `<p class="hint">in Bereich „${e(parentName)}“</p>` : ""}
         <label class="field">
           <span>Name</span>
-          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+          <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
         </label>
         <p class="hint small" id="dlg-fullname">${e(this._subAreaHaText(parentName, d.name))}</p>
         ${d.mode === "edit" ? this._areaParentFieldHtml(d.id, d.newParent ?? d.parentId, false) : ""}
@@ -368,7 +372,7 @@ export const DialogsMixin = (Base) => class extends Base {
       body = `
         <label class="field">
           <span>Name</span>
-          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+          <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
         </label>
         ${subs.length ? `<p class="hint small">${subs.length === 1 ? "Der Unterbereich wird" : `Die ${subs.length} Unterbereiche werden`} mit umbenannt.</p>` : ""}
         ${d.mode === "edit" ? this._areaParentFieldHtml(d.id, d.newParent ?? null, subs.length > 0) : ""}
@@ -387,7 +391,7 @@ export const DialogsMixin = (Base) => class extends Base {
       body = `
         <label class="field">
           <span>Name</span>
-          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+          <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
         </label>
         <div class="field">
           <span class="field-title">Farbe</span>
@@ -409,7 +413,7 @@ export const DialogsMixin = (Base) => class extends Base {
         ? `
         <label class="field">
           <span>Name</span>
-          <input id="dlg-name" type="text" maxlength="50" autocomplete="off" value="${e(d.name)}" />
+          <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
         </label>
         <p class="hint small">Die Person wird in Home Assistant angelegt (ohne Benutzerkonto und
           ohne Geräte-Tracker; beides lässt sich dort unter Einstellungen → Personen ergänzen).</p>`
@@ -477,7 +481,7 @@ export const DialogsMixin = (Base) => class extends Base {
       actions += `<button class="danger" data-action="dlg-subarea-delete">Löschen</button>`;
     }
 
-    const hasPicker = ["category", "subarea", "area", "label", "person"].includes(d.type);
+    const hasPicker = ICON_DIALOGS.includes(d.type);
     this._dialogHost.innerHTML = `
       <div class="overlay" data-action="dlg-backdrop">
         <div class="dialog${hasPicker ? " has-picker" : ""}${d.type === "add-devices" ? " wide" : ""}" role="dialog" aria-modal="true">

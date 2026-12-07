@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const UpdateMixin = (Base) => class extends Base {
@@ -281,6 +285,17 @@ export const UpdateMixin = (Base) => class extends Base {
     }
   }
 
+  /** Pfad der Startseite des Marketplace (HACS-Panel, ggf. unter anderem Namen). */
+  _marketplacePath() {
+    const panels = Object.values((this._hass && this._hass.panels) || {});
+    const hacs = panels.find(
+      (p) =>
+        p.url_path === "hacs" ||
+        (p.config && p.config._panel_custom && p.config._panel_custom.name === "hacs-frontend")
+    );
+    return `/${hacs ? hacs.url_path : "hacs"}`;
+  }
+
   /**
    * Klick auf Logo/Name: Seite des Device Managers im Marketplace (HACS)
    * öffnen, also /<hacs-panel>/repository/<Repository-ID>. Die ID ist die
@@ -288,13 +303,7 @@ export const UpdateMixin = (Base) => class extends Base {
    * Navigation innerhalb von HA wie dessen eigene navigate()-Funktion.
    */
   async _openMarketplacePage() {
-    const panels = Object.values((this._hass && this._hass.panels) || {});
-    const hacs = panels.find(
-      (p) =>
-        p.url_path === "hacs" ||
-        (p.config && p.config._panel_custom && p.config._panel_custom.name === "hacs-frontend")
-    );
-    const base = `/${hacs ? hacs.url_path : "hacs"}`;
+    const base = this._marketplacePath();
     let path = base;
     const eid = this._updateEntityId(true);
     if (eid) {

@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const MainAreaMixin = (Base) => class extends Base {
@@ -611,17 +615,10 @@ export const MainAreaMixin = (Base) => class extends Base {
       case "backup-now":
         this._startBackup();
         break;
-      case "hacs": {
+      case "hacs":
         // Startseite des Marketplace (HACS); dort Device Tools entfernen
-        const panels = Object.values((this._hass && this._hass.panels) || {});
-        const hacs = panels.find(
-          (p) =>
-            p.url_path === "hacs" ||
-            (p.config && p.config._panel_custom && p.config._panel_custom.name === "hacs-frontend")
-        );
-        this._navigate(`/${hacs ? hacs.url_path : "hacs"}`);
+        this._navigate(this._marketplacePath());
         break;
-      }
       default:
         break;
     }

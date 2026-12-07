@@ -8,6 +8,10 @@ export const UNASSIGNED_ICON = "mdi:inbox";
 export const DEFAULT_ICON = "mdi:devices"; // Kategorie ohne eigenes Icon – wie DEFAULT_ICON in const.py
 export const EVENT_UPDATED = "device_manager_updated";
 export const ICON_FORMAT = /^[a-z0-9_-]+:[a-z0-9_-]+$/i; // Icon-Eingabe wie „mdi:lightbulb“
+export const NAME_MAX = 50; // wie MAX_NAME_LENGTH in const.py
+export const BRAND_ICON = "/device_manager_brand/icon.png"; // Logo (BRAND_URL in const.py)
+// Dialoge mit Icon-Feld (Picker von HA, sobald nachgeladen)
+export const ICON_DIALOGS = ["category", "subarea", "area", "label", "person"];
 
 /**
  * Die Seitenleiste kann Geräte auf vier Arten gruppieren (Umschalter oben links):
@@ -177,6 +181,10 @@ export const DOMAIN_ICONS = {
   update: "mdi:package-up",
   vacuum: "mdi:robot-vacuum",
 };
+
+// Auf ein Promise warten, aber höchstens ms Millisekunden (danach geht es einfach weiter)
+export const withTimeout = (promise, ms) =>
+  Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
 
 // Sortiert wie ein Mensch: ä bei a, "Lampe 2" vor "Lampe 10"
 export const COLLATOR = new Intl.Collator("de", { sensitivity: "base", numeric: true });

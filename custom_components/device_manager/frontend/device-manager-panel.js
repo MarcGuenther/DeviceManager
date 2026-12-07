@@ -60,6 +60,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./panel/constants.js";
 import { ViewActionsMixin } from "./panel/view-actions.js";
 import { TreeMixin } from "./panel/tree.js";

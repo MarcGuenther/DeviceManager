@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 
 export const DevicePageMixin = (Base) => class extends Base {
@@ -168,7 +172,7 @@ export const DevicePageMixin = (Base) => class extends Base {
 
   _dpBrandUrl(domain) {
     if (!domain) return null;
-    if (domain === "device_manager") return "/device_manager_brand/icon.png";
+    if (domain === "device_manager") return BRAND_ICON;
     return `https://brands.home-assistant.io/_/${encodeURIComponent(domain)}/icon.png`;
   }
 

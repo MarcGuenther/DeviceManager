@@ -35,6 +35,10 @@ import {
   haLinkTitle,
   DOMAIN_ICONS,
   COLLATOR,
+  NAME_MAX,
+  BRAND_ICON,
+  ICON_DIALOGS,
+  withTimeout,
 } from "./constants.js";
 import { STYLES } from "./styles.js";
 
@@ -48,7 +52,7 @@ export const TreeMixin = (Base) => class extends Base {
       <header>
         <ha-menu-button></ha-menu-button>
         <button class="brand-link" id="brand-link" title="Device Manager im Marketplace öffnen">
-          <img class="logo" src="/device_manager_brand/icon.png" alt="" />
+          <img class="logo" src="${BRAND_ICON}" alt="" />
           <span class="brand"><span>Device Manager</span></span>
         </button>
         <span class="header-spacer"></span>
