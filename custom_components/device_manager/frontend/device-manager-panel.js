@@ -877,21 +877,12 @@ class DeviceManagerPanel extends HTMLElement {
     this._lsSet(LS_COLLAPSED, out);
   }
 
-  /** Person eines Geräts setzen (personId null = „Ohne Person“). Wird wirklich gespeichert. */
-  _assignPerson(deviceId, personId) {
-    this._assignPersonMany([deviceId], personId);
-  }
-
-  /** Mehrere Geräte einer Person zuordnen (ein Aufruf, einmal speichern). */
+  /** Geräte einer Person zuordnen (personId null = „Ohne Person“; ein Aufruf, einmal speichern). */
   _assignPersonMany(deviceIds, personId) {
     this._reassign("person_id", deviceIds, personId);
   }
 
-  /** Gerät verschieben. categoryId = null bedeutet „Nicht zugeordnet“. */
-  _assign(deviceId, categoryId) {
-    this._reassign("category_id", [deviceId], categoryId);
-  }
-
+  /** Geräte einer Kategorie zuordnen (categoryId null = „Nicht zugeordnet“). */
   _assignMany(deviceIds, categoryId) {
     this._reassign("category_id", deviceIds, categoryId);
   }
@@ -940,19 +931,15 @@ class DeviceManagerPanel extends HTMLElement {
   _targetName(field, value) {
     if (field === "category_id") return value ? (this._cat(value) || {}).name || "?" : UNASSIGNED_NAME;
     if (field === "area_id") return value ? (this._area(value) || {}).name || "?" : VIEWS.areas.noneName;
-    const p = value && (this._data.persons || []).find((x) => x.id === value);
+    const p = value && this._person(value);
     return value ? (p ? p.name : "?") : VIEWS.persons.noneName;
   }
 
   /**
-   * Bereich eines Geräts setzen (areaId null = „Ohne Bereich“). Wird in HA
+   * Bereich von Geräten setzen (areaId null = „Ohne Bereich“). Wird in HA
    * gespeichert. Alle Wege (Drag & Drop, „Verschieben nach …“, Plus-Fenster)
    * laufen hier zusammen.
    */
-  _setArea(deviceId, areaId) {
-    this._setAreaMany([deviceId], areaId);
-  }
-
   _setAreaMany(deviceIds, areaId) {
     this._reassign("area_id", deviceIds, areaId);
   }
@@ -1001,6 +988,11 @@ class DeviceManagerPanel extends HTMLElement {
   /** Label (Rohdaten vom Backend) nach ID; Personen-Labels sind dort nicht enthalten. */
   _label(id) {
     return this._data ? (this._data.labels || []).find((l) => l.id === id) : undefined;
+  }
+
+  /** Person (von HA, mit unserer Farbe/Icon) nach ID. */
+  _person(id) {
+    return this._data ? (this._data.persons || []).find((p) => p.id === id) : undefined;
   }
 
   /**
@@ -1496,7 +1488,7 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   _labelName(id) {
-    const l = this._data && (this._data.labels || []).find((x) => x.id === id);
+    const l = this._label(id);
     return l ? l.name : id;
   }
 
@@ -3514,7 +3506,7 @@ class DeviceManagerPanel extends HTMLElement {
                 description: l.description || "",
               });
             } else if (this._view === "persons") {
-              const p = (this._data.persons || []).find((x) => x.id === id);
+              const p = this._person(id);
               if (p) this._openDialog({ type: "person", id, color: p.color || "", icon: p.own_icon || "" });
             } else {
               this._notSupported(`${one} bearbeiten`);
@@ -4414,7 +4406,7 @@ class DeviceManagerPanel extends HTMLElement {
     } else if (d.type === "person") {
       // Person: Name/Bild gehören HA, die Farbe speichert der Device Manager
       // und überträgt sie aufs Personen-Label
-      const p = (this._data ? this._data.persons || [] : []).find((x) => x.id === d.id);
+      const p = this._person(d.id);
       const creating = d.mode === "create";
       title = creating ? "Neue Person" : "Person bearbeiten";
       body = creating
@@ -5499,9 +5491,9 @@ class DeviceManagerPanel extends HTMLElement {
         const { deviceId, view } = this._dialog;
         const id = a.dataset.id === UNASSIGNED ? null : a.dataset.id;
         this._closeDialog();
-        if (view === "areas") this._setArea(deviceId, id);
-        else if (view === "persons") this._assignPerson(deviceId, id);
-        else this._assign(deviceId, id);
+        if (view === "areas") this._setAreaMany([deviceId], id);
+        else if (view === "persons") this._assignPersonMany([deviceId], id);
+        else this._assignMany([deviceId], id);
         return;
       }
       case "dlg-ent-labels-save": {
