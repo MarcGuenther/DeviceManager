@@ -31,6 +31,7 @@ from homeassistant.loader import async_get_integrations
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import DT_DOMAIN, async_device_tools_inventory, build_import
 from .ha_sync import HaSync
+from .managed_labels import managed_label_ids
 from .migration import (
     async_create_own_devices,
     async_remove_device_tools_entries,
@@ -210,7 +211,7 @@ async def ws_data(
     sync = _get_sync(hass)
     # Labels, die der Device Manager pflegt (Personen, Kategorien, Unterbereiche),
     # werden in der Label-Ansicht ausgeblendet (auch an den Geräten)
-    managed_ids = sync.managed_label_ids()
+    managed_ids = managed_label_ids(store)
     own_overrides = store.overrides["devices"]
     orig_devices = store.overrides["originals"]["devices"]
     # Zusammengefasste (leere) Geräte – nur bei aktiver Mechanik wirklich leer
