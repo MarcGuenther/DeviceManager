@@ -33,6 +33,7 @@ const UNASSIGNED_NAME = "Nicht zugeordnet";
 const UNASSIGNED_ICON = "mdi:inbox";
 const DEFAULT_ICON = "mdi:devices"; // Kategorie ohne eigenes Icon – wie DEFAULT_ICON in const.py
 const EVENT_UPDATED = "device_manager_updated";
+const ICON_FORMAT = /^[a-z0-9_-]+:[a-z0-9_-]+$/i; // Icon-Eingabe wie „mdi:lightbulb“
 
 /**
  * Die Seitenleiste kann Geräte auf vier Arten gruppieren (Umschalter oben links):
@@ -995,6 +996,11 @@ class DeviceManagerPanel extends HTMLElement {
   /** Bereich (Rohdaten vom Backend) nach ID. */
   _area(id) {
     return this._data ? (this._data.areas || []).find((a) => a.id === id) : undefined;
+  }
+
+  /** Label (Rohdaten vom Backend) nach ID; Personen-Labels sind dort nicht enthalten. */
+  _label(id) {
+    return this._data ? (this._data.labels || []).find((l) => l.id === id) : undefined;
   }
 
   /**
@@ -4944,24 +4950,55 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
-  async _saveSubArea() {
+  // ------------------------------------------------------------ Dialoge speichern/löschen
+
+  /**
+   * Name und Icon des offenen Dialogs prüfen (gemeinsam für alle
+   * Bearbeiten-Dialoge). Liefert { name, icon } – oder null, dann steht der
+   * Fehler schon im Dialog.
+   */
+  _dialogNameIcon({ nameRequired = true } = {}) {
     const d = this._dialog;
     const name = (d.name || "").trim();
     const icon = (d.icon || "").trim();
-    if (!name) {
+    if (nameRequired && !name) {
       this._dialogError("Bitte einen Namen eingeben.");
-      return;
+      return null;
     }
-    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
+    if (icon && !ICON_FORMAT.test(icon)) {
       this._dialogError("Das Icon bitte im Format mdi:name angeben.");
-      return;
+      return null;
     }
+    return { name, icon };
+  }
+
+  /**
+   * Speichern/Löschen eines Dialogs: `work` ausführen (ruft das Backend);
+   * klappt es, Dialog schließen und neu laden, sonst den Fehler im Dialog
+   * zeigen. Liefert das Ergebnis von `work` bzw. undefined bei Fehler.
+   */
+  async _runDialog(work) {
+    try {
+      const result = await work();
+      this._closeDialog();
+      await this._load();
+      return result ?? null;
+    } catch (err) {
+      this._dialogError(this._errMsg(err));
+      return undefined;
+    }
+  }
+
+  async _saveSubArea() {
+    const d = this._dialog;
+    const checked = this._dialogNameIcon();
+    if (!checked) return;
     const msg =
       d.mode === "create"
-        ? { type: "device_manager/area/create_sub", parent_id: d.parentId, name, icon }
-        : { type: "device_manager/area/update_sub", area_id: d.id, name, icon };
+        ? { type: "device_manager/area/create_sub", parent_id: d.parentId, ...checked }
+        : { type: "device_manager/area/update_sub", area_id: d.id, ...checked };
     if (this._settings().subarea_mode === "label") msg.color = d.color || "";
-    try {
+    await this._runDialog(async () => {
       await this._hass.callWS(msg);
       // Hauptbereich geändert → umhängen (null = eigenständiger Bereich)
       if (d.mode === "edit" && d.newParent !== undefined && d.newParent !== d.parentId) {
@@ -4970,31 +5007,19 @@ class DeviceManagerPanel extends HTMLElement {
       // Hauptbereich aufklappen, damit man den Unterbereich sieht
       this._localCollapsed.areas.delete(d.newParent ?? d.parentId);
       this._saveLocalCollapsed();
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+    });
   }
 
   async _saveArea() {
     const d = this._dialog;
-    const name = (d.name || "").trim();
-    const icon = (d.icon || "").trim();
-    if (!name) {
-      this._dialogError("Bitte einen Namen eingeben.");
-      return;
-    }
-    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
-      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
-      return;
-    }
+    const checked = this._dialogNameIcon();
+    if (!checked) return;
     const floor_id = d.floorId || null;
     const msg =
       d.mode === "create"
-        ? { type: "device_manager/area/create", name, icon, floor_id }
-        : { type: "device_manager/area/update", area_id: d.id, name, icon, floor_id };
-    try {
+        ? { type: "device_manager/area/create", ...checked, floor_id }
+        : { type: "device_manager/area/update", area_id: d.id, ...checked, floor_id };
+    await this._runDialog(async () => {
       await this._hass.callWS(msg);
       // Hauptbereich gewählt → wird dessen Unterbereich (Name „Haupt · <Name>“)
       if (d.mode === "edit" && d.newParent) {
@@ -5002,11 +5027,7 @@ class DeviceManagerPanel extends HTMLElement {
         this._localCollapsed.areas.delete(d.newParent);
         this._saveLocalCollapsed();
       }
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+    });
   }
 
   /** Runde Farbfelder (HA-Palette + „keine Farbe“; eine eigene #rrggbb-Farbe bleibt wählbar). */
@@ -5024,103 +5045,60 @@ class DeviceManagerPanel extends HTMLElement {
 
   async _savePerson() {
     const d = this._dialog;
-    const icon = (d.icon || "").trim();
-    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
-      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
-      return;
-    }
-    try {
+    // Name nur beim Anlegen (sonst gehört er HA und wird hier nicht geändert)
+    const checked = this._dialogNameIcon({ nameRequired: d.mode === "create" });
+    if (!checked) return;
+    await this._runDialog(async () => {
       let personId = d.id;
       if (d.mode === "create") {
-        const name = (d.name || "").trim();
-        if (!name) {
-          this._dialogError("Bitte einen Namen eingeben.");
-          return;
-        }
         // Offizieller Befehl von HA (derselbe wie unter Einstellungen → Personen)
-        const person = await this._hass.callWS({ type: "person/create", name, device_trackers: [] });
+        const person = await this._hass.callWS({ type: "person/create", name: checked.name, device_trackers: [] });
         personId = person.id;
       }
       await this._hass.callWS({
         type: "device_manager/person/update",
         person_id: personId,
         color: d.color || "",
-        icon,
+        icon: checked.icon,
       });
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+    });
   }
 
   async _saveLabel() {
     const d = this._dialog;
-    const name = (d.name || "").trim();
-    const icon = (d.icon || "").trim();
-    if (!name) {
-      this._dialogError("Bitte einen Namen eingeben.");
-      return;
-    }
-    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
-      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
-      return;
-    }
-    const color = d.color || "";
-    const description = (d.description || "").trim();
+    const checked = this._dialogNameIcon();
+    if (!checked) return;
+    const fields = { ...checked, color: d.color || "", description: (d.description || "").trim() };
     const msg =
       d.mode === "create"
-        ? { type: "device_manager/label/create", name, icon, color, description }
-        : { type: "device_manager/label/update", label_id: d.id, name, icon, color, description };
-    try {
-      const res = await this._hass.callWS(msg);
-      const back = d.returnTo;
-      this._closeDialog();
-      await this._load();
-      if (back && res && res.label_id) {
-        // Zurück zu „Labels zuordnen …“, das neue Label schon abgehakt
-        back.selected.add(res.label_id);
-        this._openDialog(back);
-      }
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
+        ? { type: "device_manager/label/create", ...fields }
+        : { type: "device_manager/label/update", label_id: d.id, ...fields };
+    const back = d.returnTo;
+    const res = await this._runDialog(() => this._hass.callWS(msg));
+    if (back && res && res.label_id) {
+      // Zurück zu „Labels zuordnen …“, das neue Label schon abgehakt
+      back.selected.add(res.label_id);
+      this._openDialog(back);
     }
   }
 
-  async _deleteLabel() {
-    try {
-      await this._hass.callWS({ type: "device_manager/label/delete", label_id: this._dialog.id });
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+  _deleteLabel() {
+    return this._runDialog(() =>
+      this._hass.callWS({ type: "device_manager/label/delete", label_id: this._dialog.id })
+    );
   }
 
-  /** Label (Rohdaten vom Backend) nach ID; Personen-Labels sind dort nicht enthalten. */
-  _label(id) {
-    return this._data ? (this._data.labels || []).find((l) => l.id === id) : undefined;
-  }
-
-  async _deleteArea() {
+  _deleteArea() {
     const d = this._dialog;
-    try {
-      await this._hass.callWS({ type: "device_manager/area/delete", area_id: d.id, delete_subs: !!d.deleteSubs });
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+    return this._runDialog(() =>
+      this._hass.callWS({ type: "device_manager/area/delete", area_id: d.id, delete_subs: !!d.deleteSubs })
+    );
   }
 
-  async _deleteSubArea() {
-    try {
-      await this._hass.callWS({ type: "device_manager/area/delete_sub", area_id: this._dialog.id });
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+  _deleteSubArea() {
+    return this._runDialog(() =>
+      this._hass.callWS({ type: "device_manager/area/delete_sub", area_id: this._dialog.id })
+    );
   }
 
   // ------------------------------------------------------------ Fenster „Geräte hinzufügen“
@@ -5231,29 +5209,20 @@ class DeviceManagerPanel extends HTMLElement {
   async _createDevice() {
     const d = this._dialog;
     if (!d || d.type !== "new-device" || d.saving) return;
-    const name = (d.name || "").trim();
-    if (!name) {
-      this._dialogError("Bitte einen Namen eingeben.");
-      return;
-    }
+    const checked = this._dialogNameIcon();
+    if (!checked) return;
     const field = { categories: "category_id", areas: "area_id", persons: "person_id", labels: "label_id" }[d.view];
     const msg = {
       type: "device_manager/device/create",
-      name,
+      name: checked.name,
       manufacturer: (d.manufacturer || "").trim() || null,
       model: (d.model || "").trim() || null,
     };
     if (field && d.groupId) msg[field] = d.groupId;
-    d.saving = true;
-    try {
-      const res = await this._hass.callWS(msg);
-      this._closeDialog();
-      await this._load();
-      if (res && res.device_id) this._openDeviceFromMain(res.device_id);
-    } catch (err) {
-      d.saving = false;
-      this._dialogError(this._errMsg(err));
-    }
+    d.saving = true; // kein doppeltes Anlegen bei schnellem Doppelklick
+    const res = await this._runDialog(() => this._hass.callWS(msg));
+    if (res === undefined) d.saving = false;
+    else if (res && res.device_id) this._openDeviceFromMain(res.device_id);
   }
 
   /** „Hinzufügen“ im Fenster: Personen, Bereiche und Labels werden gespeichert. */
@@ -5836,8 +5805,8 @@ class DeviceManagerPanel extends HTMLElement {
 
   async _saveCategory() {
     const d = this._dialog;
-    const name = (d.name || "").trim();
-    const icon = (d.icon || "").trim();
+    const checked = this._dialogNameIcon();
+    if (!checked) return;
     const parent_id = d.parentId || null;
     // Hauptkategorien: „nein“ als null speichern, damit eine spätere
     // Unterordnung wieder vom neuen Elternteil erbt
@@ -5846,40 +5815,22 @@ class DeviceManagerPanel extends HTMLElement {
       const v = d.offer[view] ?? null;
       offer[view] = !parent_id && v === false ? null : v;
     }
-    if (!name) {
-      this._dialogError("Bitte einen Namen eingeben.");
-      return;
-    }
-    if (icon && !/^[a-z0-9_-]+:[a-z0-9_-]+$/i.test(icon)) {
-      this._dialogError("Das Icon bitte im Format mdi:name angeben.");
-      return;
-    }
     const msg =
       d.mode === "create"
-        ? { type: "device_manager/category/create", name, icon, parent_id, offer }
-        : { type: "device_manager/category/update", category_id: d.id, name, icon, parent_id, offer };
+        ? { type: "device_manager/category/create", ...checked, parent_id, offer }
+        : { type: "device_manager/category/update", category_id: d.id, ...checked, parent_id, offer };
     // Label-Einstellungen nur senden, wenn sie im Dialog zu sehen waren
     if (this._settings().category_labels) {
       msg.ha_label = d.haLabel ?? null;
       msg.color = d.color || "";
     }
-    try {
-      await this._hass.callWS(msg);
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+    await this._runDialog(() => this._hass.callWS(msg));
   }
 
-  async _deleteCategory() {
-    try {
-      await this._hass.callWS({ type: "device_manager/category/delete", category_id: this._dialog.id });
-      this._closeDialog();
-      this._load();
-    } catch (err) {
-      this._dialogError(this._errMsg(err));
-    }
+  _deleteCategory() {
+    return this._runDialog(() =>
+      this._hass.callWS({ type: "device_manager/category/delete", category_id: this._dialog.id })
+    );
   }
 
   // ------------------------------------------------------------ Hilfen
