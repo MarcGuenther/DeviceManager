@@ -146,10 +146,6 @@ def _clean_overrides(raw: Any) -> dict[str, Any]:
     for key in ("devices", "entities", "imported"):
         if isinstance(raw.get(key), dict):
             result[key] = {str(k): v for k, v in raw[key].items() if isinstance(v, dict)}
-    # Früher trugen beim Umstieg angelegte Geräte "replaces" (Ersatzgerät). Sie
-    # sind normale eigene Geräte – das Merkmal entfällt.
-    for rec in result["devices"].values():
-        rec.pop("replaces", None)
     originals = raw.get("originals")
     if isinstance(originals, dict):
         for key in ("devices", "entities"):

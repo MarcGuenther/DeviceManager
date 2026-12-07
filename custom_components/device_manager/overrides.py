@@ -521,7 +521,7 @@ class OverrideEngine:
     def async_absorb_own_devices(self) -> None:
         """Sollwerte eigener Geräte fest ins Gerät übernehmen.
 
-        Beim Umstieg von Device Tools hat der Device Manager Ersatzgeräte
+        Beim Umstieg von Device Tools hat der Device Manager eigene Geräte
         angelegt; deren übrige Eigenschaften (z. B. Hardware-Version,
         Seriennummer) standen danach als Überschreibung da. Eigene Geräte
         brauchen das nicht: Die Werte werden direkt gesetzt, Sollwerte und

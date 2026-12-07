@@ -5,18 +5,20 @@ daraus die Schritte ab – es gibt keinen gespeicherten „aktuellen Schritt“:
 
   1. Backup                    (macht der Nutzer selbst)
   2. Daten übernehmen          overrides["imported"] gefüllt
-  3. Ersatzgeräte anlegen      keine selbst angelegten Geräte mehr offen
+  3. Eigene Geräte anlegen     keine von Device Tools angelegten Geräte mehr offen
   4. Device Tools entfernen    keine Config Entries von device_tools mehr
   5. HA neu starten            Start nach overrides["dt_removed_at"]
   6. Überschreiben einschalten overrides["active"]
   7. Prüfen / 8. Deinstallieren (HACS, macht der Nutzer selbst)
 
-Warum Ersatzgeräte: Geräte, die Device Tools selbst angelegt hat, gehören
+Warum eigene Geräte: Geräte, die Device Tools selbst angelegt hat, gehören
 dessen Config Entry und verschwinden mit ihm. Der Device Manager legt deshalb
 vorher eigene Geräte an (gleicher Name, Hersteller, Modell, Bereich, Labels,
-Kategorie, Person) und biegt seine Sollwerte auf sie um. Die Geräte-ID ändert
-sich dabei; Automationen, Skripte und Szenen mit der alten ID werden nur
-aufgelistet, nicht geändert.
+Kategorie, Person) und biegt seine Sollwerte auf sie um. Danach sind es ganz
+normale eigene Geräte. Die Geräte-ID ändert sich dabei; Automationen, Skripte
+und Szenen mit der alten ID werden nur aufgelistet, nicht geändert.
+overrides["replaced"] protokolliert nur, welche alte ID zu welchem neuen Gerät
+wurde (für diese Liste).
 
 Warum der Neustart: Device Tools 1.x kennt Originalwerte nur im Arbeitsspeicher.
 Erst nach einem Neustart setzen alle Integrationen wieder ihre echten Werte –
@@ -165,10 +167,10 @@ def _reference(hass: HomeAssistant, kind: str, entity_id: str) -> dict[str, Any]
     return {"kind": kind, "entity_id": entity_id, "name": name, "path": path, "device_ids": []}
 
 
-# ---------------------------------------------------------------------- Ersatzgeräte
+# ---------------------------------------------------------------------- Eigene Geräte anlegen
 
 
-async def async_create_replacements(
+async def async_create_own_devices(
     hass: HomeAssistant, store: DeviceManagerStore, sync: Any
 ) -> list[dict[str, Any]]:
     """Für jedes von Device Tools angelegte Gerät ein eigenes Gerät anlegen.
@@ -228,7 +230,7 @@ def _remap(store: DeviceManagerStore, old_id: str, new_id: str) -> None:
     ov = store.overrides
     rec = ov["devices"].pop(old_id)
     # Neues Gerät = normales eigenes Gerät (kein besonderes Merkmal)
-    ov["devices"][new_id] = {**{k: v for k, v in rec.items() if k != "replaces"}, "custom": False}
+    ov["devices"][new_id] = {**rec, "custom": False}
     for item in ov["entities"].values():
         if item.get("device_id") == old_id:
             item["device_id"] = new_id
@@ -253,7 +255,7 @@ async def async_remove_device_tools_entries(hass: HomeAssistant, store: DeviceMa
     if not store.overrides["imported"]:
         raise StoreError("not_imported", "Erst die Daten von Device Tools übernehmen.")
     if _pending_custom(store):
-        raise StoreError("replacements_missing", "Erst die eigenen Geräte anlegen.")
+        raise StoreError("own_devices_missing", "Erst die eigenen Geräte anlegen.")
     entries = hass.config_entries.async_entries(DT_DOMAIN)
     for entry in entries:
         await hass.config_entries.async_remove(entry.entry_id)

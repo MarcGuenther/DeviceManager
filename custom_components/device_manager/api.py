@@ -30,7 +30,7 @@ from .device_tools_import import async_device_tools_inventory, build_import
 from .ha_sync import HaSync, get_persons
 from .overrides import is_own_device
 from .migration import (
-    async_create_replacements,
+    async_create_own_devices,
     async_remove_device_tools_entries,
     async_wizard_status,
     restart_pending,
@@ -90,7 +90,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_overrides_set_active,
         ws_overrides_overview,
         ws_import_dt_status,
-        ws_import_dt_replace,
+        ws_import_dt_create_devices,
         ws_import_dt_remove,
     ):
         websocket_api.async_register_command(hass, command)
@@ -1314,19 +1314,19 @@ async def ws_import_dt_status(
     )
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/replace_devices"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/create_devices"})
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_import_dt_replace(
+async def ws_import_dt_create_devices(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Ersatzgeräte für die von Device Tools angelegten Geräte anlegen."""
+    """Eigene Geräte für die von Device Tools angelegten Geräte anlegen."""
     if (store := _get_store(hass, connection, msg)) is None:
         return
     try:
-        created = await async_create_replacements(hass, store, _get_sync(hass))
+        created = await async_create_own_devices(hass, store, _get_sync(hass))
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
         return

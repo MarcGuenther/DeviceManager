@@ -3064,8 +3064,8 @@ class DeviceManagerPanel extends HTMLElement {
           return `Übernommen: ${res.entries} Einträge (${res.devices} Geräte, ${res.entities} Entitäten)`;
         });
         break;
-      case "replace":
-        await this._wizRun({ type: "device_manager/import/device_tools/replace_devices" }, (res) =>
+      case "create-devices":
+        await this._wizRun({ type: "device_manager/import/device_tools/create_devices" }, (res) =>
           `${res.created.length} eigene Geräte angelegt`
         );
         break;
@@ -3172,7 +3172,7 @@ class DeviceManagerPanel extends HTMLElement {
         : `<b class="dt-warn-text">keins vorhanden</b>`;
 
     const imported = w.imported;
-    const replacedDone = imported && !w.custom_pending.length;
+    const ownDevicesDone = imported && !w.custom_pending.length;
     const removedDone = imported && w.entries === 0;
     const restartDone = removedDone && !w.restart_pending;
     const activeDone = w.active;
@@ -3210,7 +3210,7 @@ class DeviceManagerPanel extends HTMLElement {
       },
       {
         title: "Eigene Geräte anlegen",
-        done: replacedDone,
+        done: ownDevicesDone,
         doneText: w.replaced.length
           ? `${w.replaced.length} eigene Geräte angelegt.`
           : "Keine von Device Tools angelegten Geräte – nichts zu tun.",
@@ -3218,7 +3218,7 @@ class DeviceManagerPanel extends HTMLElement {
                  Manager legt dafür eigene Geräte an (gleicher Name, Hersteller, Modell, Bereich, Labels,
                  Kategorie, Person):</p>
                <ul class="wiz-refs">${w.custom_pending.map((d) => `<li>${e(d.name)}</li>`).join("")}</ul>
-               ${btn("replace", `Eigene Geräte anlegen (${w.custom_pending.length})`, "mdi:plus-box-multiple-outline", imported)}`,
+               ${btn("create-devices", `Eigene Geräte anlegen (${w.custom_pending.length})`, "mdi:plus-box-multiple-outline", imported)}`,
         extra: refs,
       },
       {
@@ -3227,7 +3227,7 @@ class DeviceManagerPanel extends HTMLElement {
         doneText: "Device Tools hat keine Einträge mehr.",
         body: `<p class="dt-line">Device Tools nimmt dabei seine Änderungen zurück (Entitäten wandern zu ihren
                  ursprünglichen Geräten, seine eigenen Geräte verschwinden).</p>
-               ${btn("remove", `Einträge löschen (${w.entries})`, "mdi:delete-outline", replacedDone)}`,
+               ${btn("remove", `Einträge löschen (${w.entries})`, "mdi:delete-outline", ownDevicesDone)}`,
       },
       {
         title: "Home Assistant neu starten",
@@ -3310,7 +3310,7 @@ class DeviceManagerPanel extends HTMLElement {
       [
         it.imported ? `<span class="dt-badge dt-badge-ok" title="Übernommen am ${e(new Date(it.imported).toLocaleString())}">übernommen</span>` : "",
         it.custom_device
-          ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört Device Tools und wird beim Umstieg ersetzt (neue Geräte-ID)">selbst angelegt</span>`
+          ? `<span class="dt-badge dt-badge-warn" title="Gerät gehört Device Tools – beim Umstieg legt der Device Manager ein eigenes Gerät dafür an (neue Geräte-ID)">selbst angelegt</span>`
           : "",
         it.disabled ? `<span class="dt-badge">deaktiviert</span>` : "",
         !it.disabled && it.state !== "loaded" ? `<span class="dt-badge">${e(it.state)}</span>` : "",
