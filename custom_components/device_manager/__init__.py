@@ -38,12 +38,17 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Wird einmal beim Start aufgerufen: Frontend-Dateien und API bereitstellen."""
-    # Ordner "frontend" unter /device_manager_static im Browser verfügbar machen
+    # Ordner "frontend" unter /device_manager_static/v<Version> im Browser
+    # verfügbar machen. Die Version im Pfad gilt auch für die Teildateien, die
+    # das Panel per import nachlädt: Nach einem Update holt der Browser alle neu.
+    integration = await async_get_integration(hass, DOMAIN)
     frontend_dir = Path(__file__).parent / "frontend"
     brand_dir = Path(__file__).parent / "brand"
     await hass.http.async_register_static_paths(
         [
-            StaticPathConfig(STATIC_URL, str(frontend_dir), cache_headers=False),
+            StaticPathConfig(
+                f"{STATIC_URL}/v{integration.version}", str(frontend_dir), cache_headers=False
+            ),
             # Logo (brand/icon.png) für den Kopf des Panels
             StaticPathConfig(BRAND_URL, str(brand_dir), cache_headers=False),
         ]
@@ -84,7 +89,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         webcomponent_name=PANEL_ELEMENT,
         frontend_url_path=PANEL_URL_PATH,
-        module_url=f"{STATIC_URL}/{PANEL_JS}?v={version}",
+        module_url=f"{STATIC_URL}/v{version}/{PANEL_JS}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=True,
