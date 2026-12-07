@@ -45,7 +45,15 @@ from homeassistant.helpers.start import async_at_started
 
 from .const import DEVICE_ATTRIBUTES, ENTITY_ATTRIBUTES
 from .store import DeviceManagerStore, StoreError
-from .util import change_row, device_name, device_ref, is_own_device, plain_value
+from .util import (
+    change_row,
+    device_name,
+    device_ref,
+    is_own_device,
+    plain_value,
+    require_devices,
+    require_entities,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -319,9 +327,7 @@ class OverrideEngine:
             await self.async_set_device_attr(device_id, key, value, reset=reset)
             return
         dev_reg = dr.async_get(self._hass)
-        device = dev_reg.async_get(device_id)
-        if device is None:
-            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        [device] = require_devices(self._hass, [device_id])
         if is_own_device(device):
             if value and not reset:
                 dev_reg.async_update_device(device_id, name=value, name_by_user=None)
@@ -342,9 +348,7 @@ class OverrideEngine:
         if key not in DEVICE_ATTRIBUTES:
             raise StoreError("invalid_key", f"„{key}“ lässt sich nicht überschreiben.")
         dev_reg = dr.async_get(self._hass)
-        device = dev_reg.async_get(device_id)
-        if device is None:
-            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        [device] = require_devices(self._hass, [device_id])
         if is_own_device(device):
             # Eigenes Gerät: Wert direkt setzen (es gibt kein Original, das zurückkäme).
             # Ein evtl. noch vorhandener Sollwert würde ihn sonst zurückdrehen.
@@ -383,12 +387,8 @@ class OverrideEngine:
         Gespeichert wird einmal am Ende.
         """
         self._require_active()
-        ent_reg = er.async_get(self._hass)
-        entries = [ent_reg.async_get(entity_id) for entity_id in entity_ids]
-        if any(entry is None for entry in entries):
-            raise StoreError("not_found", "Eine Entität gibt es nicht mehr.")
-        if dr.async_get(self._hass).async_get(device_id) is None:
-            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        entries = require_entities(self._hass, entity_ids)
+        require_devices(self._hass, [device_id])
         for entry in entries:
             self._move_entity(entry, device_id)
         await self._async_save_now()
@@ -521,9 +521,7 @@ class OverrideEngine:
         """
         dev_reg = dr.async_get(self._hass)
         ent_reg = er.async_get(self._hass)
-        device = dev_reg.async_get(device_id)
-        if device is None:
-            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        [device] = require_devices(self._hass, [device_id])
         if not is_own_device(device):
             raise StoreError("not_own", "Nur eigene Geräte des Device Managers lassen sich löschen.")
         ov = self._ov

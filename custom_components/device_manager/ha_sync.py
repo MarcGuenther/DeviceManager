@@ -42,7 +42,7 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
-from .const import EVENT_UPDATED, MAX_NAME_LENGTH
+from .const import EVENT_UPDATED
 from .naming import assign_names, first_free_name, normalize, rename_two_phase, sub_area_name
 from .store import (
     SUBAREA_AREA_MODES,
@@ -52,10 +52,11 @@ from .store import (
     UNCHANGED,
     DeviceManagerStore,
     StoreError,
+    clean_name,
     clean_settings,
 )
 from .managed_labels import managed_label_ids, sync_managed_labels
-from .util import get_persons
+from .util import get_persons, require_devices, require_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -271,11 +272,6 @@ class HaSync:
             if ha_id and areas.async_get_area(ha_id):
                 areas.async_update(ha_id, floor_id=floor_id)
 
-    def _clean_name(self, name: str) -> str:
-        name = (name or "").strip()[:MAX_NAME_LENGTH]
-        if not name:
-            raise StoreError("invalid_name", "Der Name darf nicht leer sein.")
-        return name
 
     def _area_names_taken(self, exclude: Iterable[str] = ()) -> set[str]:
         skip = set(exclude)
@@ -400,7 +396,7 @@ class HaSync:
             parent = self._main_area(parent_id)
             entry = {
                 "parent_id": parent_id,
-                "name": self._clean_name(name),
+                "name": clean_name(name),
                 "icon": icon or None,
                 "color": color or None,
                 "ha_area_id": None,
@@ -430,7 +426,7 @@ class HaSync:
                 raise StoreError("not_found", "Der Unterbereich wurde nicht gefunden.")
             _sid, entry = found
             if name is not None:
-                entry["name"] = self._clean_name(name)
+                entry["name"] = clean_name(name)
             if icon is not None:
                 entry["icon"] = icon or None
                 if entry.get("ha_area_id"):
@@ -510,7 +506,7 @@ class HaSync:
         """Hauptbereich in HA anlegen (bei Namensgleichheit mit Zähler)."""
         async with self._lock:
             self._check_floor(floor_id)
-            name = first_free_name(self._clean_name(name), self._area_names_taken())
+            name = first_free_name(clean_name(name), self._area_names_taken())
             area = ar.async_get(self._hass).async_create(
                 name, floor_id=floor_id or None, icon=icon or None
             )
@@ -526,7 +522,7 @@ class HaSync:
             kwargs: dict[str, Any] = {}
             if name is not None:
                 kwargs["name"] = first_free_name(
-                    self._clean_name(name), self._area_names_taken(exclude=[area_id])
+                    clean_name(name), self._area_names_taken(exclude=[area_id])
                 )
             if icon is not None:
                 kwargs["icon"] = icon or None
@@ -671,7 +667,7 @@ class HaSync:
                 )
         return lines
 
-    def async_preview_settings(self, raw: dict[str, Any]) -> list[str]:
+    def preview_settings(self, raw: dict[str, Any]) -> list[str]:
         return self._settings_changes(clean_settings(raw, self._store.settings))
 
     async def async_apply_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
@@ -719,7 +715,7 @@ class HaSync:
         self, name: str, icon: str | None, color: str | None, description: str | None = None
     ) -> str:
         """Label in HA anlegen (bei Namensgleichheit mit Zähler)."""
-        name = first_free_name(self._clean_name(name), self._label_names_taken())
+        name = first_free_name(clean_name(name), self._label_names_taken())
         label = lr.async_get(self._hass).async_create(
             name, icon=icon or None, color=color or None, description=description or None
         )
@@ -737,7 +733,7 @@ class HaSync:
         self._normal_label(label_id)
         kwargs: dict[str, Any] = {}
         if name is not None:
-            kwargs["name"] = first_free_name(self._clean_name(name), self._label_names_taken(label_id))
+            kwargs["name"] = first_free_name(clean_name(name), self._label_names_taken(label_id))
         if icon is not None:
             kwargs["icon"] = icon or None
         if color is not None:
@@ -770,9 +766,9 @@ class HaSync:
         """Normale Labels an Geräten hinzufügen/entfernen."""
         add_set, remove_set = self._label_change(add, remove)
         devices = dr.async_get(self._hass)
-        entries = [devices.async_get(device_id) for device_id in device_ids]
-        if any(entry is None for entry in entries):
-            raise StoreError("not_found", "Ein Gerät wurde nicht gefunden.")
+
+        entries = require_devices(self._hass, device_ids)
+
         for entry in entries:
             new = (entry.labels - remove_set) | add_set
             if new != entry.labels:
@@ -784,9 +780,9 @@ class HaSync:
         """Normale Labels an Entitäten hinzufügen/entfernen."""
         add_set, remove_set = self._label_change(add, remove)
         entities = er.async_get(self._hass)
-        entries = [entities.async_get(entity_id) for entity_id in entity_ids]
-        if any(entry is None for entry in entries):
-            raise StoreError("not_found", "Eine Entität wurde nicht gefunden.")
+
+        entries = require_entities(self._hass, entity_ids)
+
         for entry in entries:
             new = (entry.labels - remove_set) | add_set
             if new != entry.labels:
@@ -797,8 +793,9 @@ class HaSync:
         async with self._lock:
             store = self._store
             devices = dr.async_get(self._hass)
-            if any(devices.async_get(d) is None for d in device_ids):
-                raise StoreError("not_found", "Ein Gerät wurde nicht gefunden.")
+
+            require_devices(self._hass, device_ids)
+
             found = self.find_sub_area(target)
             if found and not found[1].get("ha_area_id"):
                 # Label-Unterbereich: in HA der Hauptbereich, bei uns die Zugehörigkeit

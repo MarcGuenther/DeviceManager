@@ -20,7 +20,6 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
 
 from .const import DEVICE_INFO_ATTRS, DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import DT_DOMAIN
@@ -36,8 +35,8 @@ from .migration import (
 )
 from .overrides import OverrideEngine
 from .panel_data import async_build_panel_data
-from .store import SUBAREA_MODES, UNCHANGED, DeviceManagerStore, StoreError
-from .util import create_own_device, get_persons
+from .store import SUBAREA_MODES, UNCHANGED, DeviceManagerStore, StoreError, clean_name
+from .util import create_own_device, get_persons, require_devices
 
 # ---------------------------------------------------------------------- Schemas der Parameter
 
@@ -133,13 +132,6 @@ def _get_engine(hass: HomeAssistant) -> OverrideEngine:
 def _is_chosen(value: str | None) -> bool:
     """Wurde etwas ausgewählt? (None und „Nicht zugeordnet“ heißen: nichts)"""
     return value not in (None, UNASSIGNED_ID)
-
-
-def _require_devices(hass: HomeAssistant, device_ids: list[str]) -> None:
-    """Fehler, wenn eines der Geräte nicht (mehr) existiert."""
-    registry = dr.async_get(hass)
-    if any(registry.async_get(device_id) is None for device_id in device_ids):
-        raise StoreError("not_found", "Ein Gerät wurde nicht gefunden.")
 
 
 def _require_person(hass: HomeAssistant, person_id: str | None) -> None:
@@ -297,7 +289,7 @@ async def ws_device_assign(
     hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Geräte einer Kategorie zuordnen."""
-    _require_devices(hass, msg["device_ids"])
+    require_devices(hass, msg["device_ids"])
     await store.async_assign_devices(msg["device_ids"], msg["category_id"])
     await _get_sync(hass).async_sync_all()  # Kategorie-Labels der Geräte
     connection.send_result(msg["id"])
@@ -327,9 +319,7 @@ async def ws_device_create(
     zugeordnet. Antwort: {"device_id": ...}
     Klappt nur die Zuordnung nicht, ist das Gerät trotzdem angelegt.
     """
-    name = msg["name"].strip()
-    if not name:
-        raise StoreError("invalid", "Bitte einen Namen eingeben.")
+    name = clean_name(msg["name"])
     person_id = msg.get("person_id")
     _require_person(hass, person_id)
     device = create_own_device(
@@ -423,7 +413,7 @@ async def ws_device_assign_person(
     hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Geräte einer Person zuordnen. Wird nur in unserem Store gespeichert."""
-    _require_devices(hass, msg["device_ids"])
+    require_devices(hass, msg["device_ids"])
     _require_person(hass, msg["person_id"])
     await store.async_assign_person(msg["device_ids"], msg["person_id"])
     # Personen-Label in HA nachziehen (anlegen, an Geräte hängen, ggf. löschen)
@@ -744,7 +734,7 @@ async def ws_settings_preview(
 ) -> None:
     """Was würde sich in HA ändern, wenn diese Einstellungen gälten? (Liste von Sätzen)"""
     connection.send_result(
-        msg["id"], {"changes": _get_sync(hass).async_preview_settings(msg["settings"])}
+        msg["id"], {"changes": _get_sync(hass).preview_settings(msg["settings"])}
     )
 
 

@@ -7,6 +7,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .store import StoreError
@@ -73,6 +74,26 @@ def get_persons(hass: HomeAssistant) -> list[dict[str, Any]]:
             }
         )
     return persons
+
+
+def require_devices(hass: HomeAssistant, device_ids: list[str]) -> list[dr.DeviceEntry]:
+    """Geräte holen; Fehler, wenn eines davon nicht (mehr) existiert."""
+    registry = dr.async_get(hass)
+    devices = [registry.async_get(device_id) for device_id in device_ids]
+    if any(device is None for device in devices):
+        text = "Das Gerät gibt es nicht mehr." if len(devices) == 1 else "Eines der Geräte gibt es nicht mehr."
+        raise StoreError("not_found", text)
+    return devices
+
+
+def require_entities(hass: HomeAssistant, entity_ids: list[str]) -> list[er.RegistryEntry]:
+    """Entitäten holen; Fehler, wenn eine davon nicht (mehr) existiert."""
+    registry = er.async_get(hass)
+    entries = [registry.async_get(entity_id) for entity_id in entity_ids]
+    if any(entry is None for entry in entries):
+        text = "Die Entität gibt es nicht mehr." if len(entries) == 1 else "Eine der Entitäten gibt es nicht mehr."
+        raise StoreError("not_found", text)
+    return entries
 
 
 def is_own_device(device: dr.DeviceEntry) -> bool:

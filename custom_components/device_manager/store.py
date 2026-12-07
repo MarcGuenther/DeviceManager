@@ -196,6 +196,14 @@ class StoreError(Exception):
         self.code = code
 
 
+def clean_name(name: str | None) -> str:
+    """Namen kürzen und auf leer prüfen (Kategorien, Bereiche, Labels)."""
+    name = (name or "").strip()[:MAX_NAME_LENGTH]
+    if not name:
+        raise StoreError("invalid_name", "Der Name darf nicht leer sein.")
+    return name
+
+
 class DeviceManagerStore:
     """Kategorien und Geräte-Zuordnungen."""
 
@@ -368,9 +376,7 @@ class DeviceManagerStore:
     ) -> str:
         """Name prüfen. Eindeutig muss er nur unter Geschwistern sein, d. h.
         „Licht“ darf es unter „Küche“ und unter „Wohnzimmer“ geben."""
-        name = (name or "").strip()[:MAX_NAME_LENGTH]
-        if not name:
-            raise StoreError("invalid_name", "Der Name darf nicht leer sein.")
+        name = clean_name(name)
         lowered = name.casefold()
         if (parent_id is None and lowered == UNASSIGNED_NAME.casefold()) or any(
             c["name"].casefold() == lowered

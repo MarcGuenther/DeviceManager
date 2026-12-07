@@ -28,6 +28,8 @@ EVENT_UPDATED = "device_manager_updated"
 
 # hass.data-Schlüssel: Zeitpunkt, zu dem HA (und damit diese Integration) gestartet ist
 BOOT_KEY = f"{DOMAIN}_boot"
+# hass.data-Schlüssel: Version aus manifest.json (beim Start einmal gelesen)
+VERSION_KEY = f"{DOMAIN}_version"
 
 # Feste Kategorie für Geräte ohne Zuordnung. Wird nicht gespeichert, sondern
 # ergibt sich aus "kein Eintrag in assignments".
