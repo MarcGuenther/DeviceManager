@@ -60,6 +60,10 @@ DEVICE_ATTRIBUTES = (
 )
 ENTITY_ATTRIBUTES = ("device_id", "entity_category")
 
+# Geräteinformationen, die der Baum im Panel zeigt und bearbeiten lässt
+# (der Name kommt extra: er wird in HA direkt als eigener Name gesetzt)
+DEVICE_INFO_ATTRS = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
+
 # Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).
 DEFAULT_CATEGORIES = [
     {"id": "devices", "name": "Geräte", "icon": "mdi:devices"},
