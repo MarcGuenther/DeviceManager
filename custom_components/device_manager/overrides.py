@@ -477,6 +477,56 @@ class OverrideEngine:
         self.async_reconcile_all()
         await self._async_save_now()
 
+    async def async_delete_own_device(self, device_id: str) -> None:
+        """Eigenes Gerät löschen (nur vom Device Manager angelegte).
+
+        Entitäten, die hierher verschoben oder zusammengeführt wurden, kehren
+        zu ihrem ursprünglichen Gerät zurück; erst danach wird das Gerät in HA
+        entfernt (sonst würde HA die Entitäten vom Gerät lösen). Hängt eine
+        Entität dran, deren ursprüngliches Gerät unbekannt ist, wird nichts
+        geändert.
+        """
+        dev_reg = dr.async_get(self._hass)
+        ent_reg = er.async_get(self._hass)
+        device = dev_reg.async_get(device_id)
+        if device is None:
+            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        if not is_own_device(device):
+            raise StoreError("not_own", "Nur eigene Geräte des Device Managers lassen sich löschen.")
+        ov = self._ov
+        stuck = []
+        for entry in er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=True):
+            home = (ov["originals"]["entities"].get(entry.id) or {}).get("device_id")
+            if not home or home == device_id or dev_reg.async_get(home) is None:
+                stuck.append(entry.entity_id)
+        if stuck:
+            raise StoreError(
+                "has_entities",
+                f"{len(stuck)} Entität(en) ohne bekanntes ursprüngliches Gerät hängen an diesem "
+                "Gerät – erst auf ein anderes Gerät ziehen.",
+            )
+        # Eigene Zuordnungen auf dieses Gerät entfernen
+        for registry_id, item in list(ov["entities"].items()):
+            if item.get("device_id") == device_id:
+                del item["device_id"]
+                if not any(k in item for k in ENTITY_ATTRIBUTES):
+                    del ov["entities"][registry_id]
+        # Eintrag des Geräts (samt Zusammenführungen hierher) entfernen und es
+        # aus Zusammenführungen in andere Geräte lösen
+        ov["devices"].pop(device_id, None)
+        ov["originals"]["devices"].pop(device_id, None)
+        for other_id, rec in list(ov["devices"].items()):
+            if device_id in (rec.get("merge_from") or []):
+                rec["merge_from"] = [s for s in rec["merge_from"] if s != device_id]
+                self._drop_empty_rec(other_id)
+        # Entitäten zurückgeben (schreibt die gemerkten Originale zurück). Ist die
+        # Mechanik aus, hängt nichts mehr dran (Originale sind schon zurück).
+        if self.active:
+            self.async_reconcile_all()
+        dev_reg.async_remove_device(device_id)
+        self._store.forget_device(device_id)
+        await self._async_save_now()
+
     @callback
     def async_absorb_own_devices(self) -> None:
         """Sollwerte eigener Geräte fest ins Gerät übernehmen.

@@ -91,6 +91,7 @@ def async_register_api(hass: HomeAssistant) -> None:
         ws_category_collapse_all,
         ws_device_assign,
         ws_device_create,
+        ws_device_delete,
         ws_entity_move,
         ws_device_merge,
         ws_device_unmerge,
@@ -595,6 +596,27 @@ async def ws_device_create(
         await sync.async_set_device_labels(ids, [msg["label_id"]], [])
     await sync.async_sync_all()  # Kategorie-/Personen-Labels am neuen Gerät
     connection.send_result(msg["id"], {"device_id": device.id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/device/delete",
+        vol.Required("device_id"): cv.string,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_store
+async def ws_device_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    store: DeviceManagerStore,
+) -> None:
+    """Eigenes Gerät löschen; seine Entitäten kehren zum ursprünglichen Gerät zurück."""
+    await _get_engine(hass).async_delete_own_device(msg["device_id"])
+    await _get_sync(hass).async_sync_all()  # verwaltete Labels aufräumen
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(

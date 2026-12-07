@@ -2220,6 +2220,14 @@ class DeviceManagerPanel extends HTMLElement {
                 }</h1>
           </div>
         </div>
+        ${
+          // Löschen nur bei eigenen Geräten (vom Device Manager angelegt)
+          dev.own
+            ? `<button class="head-btn dp-delete" data-dp="delete" data-id="${e(dev.id)}"
+                 title="Gerät löschen – Entitäten kehren zu ihrem ursprünglichen Gerät zurück"
+                 aria-label="Gerät löschen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>`
+            : ""
+        }
         ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
       </div>`;
   }
@@ -2502,6 +2510,9 @@ class DeviceManagerPanel extends HTMLElement {
         return true;
       case "info-edit":
         this._openDeviceInfoDialog(el.dataset.id);
+        return true;
+      case "delete":
+        this._deleteOwnDevice(el.dataset.id);
         return true;
       case "inactive": {
         const key = el.dataset.key;
@@ -4008,6 +4019,28 @@ class DeviceManagerPanel extends HTMLElement {
         this._load();
       },
     });
+  }
+
+  /**
+   * Eigenes Gerät löschen (Mülleimer auf der Geräteseite). Hierher verschobene
+   * oder zusammengeführte Entitäten kehren zu ihrem ursprünglichen Gerät zurück.
+   */
+  async _deleteOwnDevice(deviceId) {
+    const dev = this._device(deviceId);
+    if (!dev || !dev.own) return;
+    const count = (this._data.entities || []).filter((x) => x.device_id === deviceId).length;
+    if (
+      !confirm(
+        `Gerät „${dev.name}“ löschen?\n\n` +
+          (count
+            ? `${count === 1 ? "Die Entität kehrt" : `Die ${count} Entitäten kehren`} zu ihrem ursprünglichen Gerät zurück. `
+            : "") +
+          "Kategorie, Person und Beschreibung des Geräts gehen verloren. Das lässt sich nicht rückgängig machen."
+      )
+    ) return;
+    if ((await this._call({ type: "device_manager/device/delete", device_id: deviceId })) === undefined) return;
+    await this._load(); // schließt Tab und Geräteseite des gelöschten Geräts
+    this._toast(`Gerät „${dev.name}“ gelöscht`);
   }
 
   async _unmergeDevice(deviceId) {
@@ -6132,6 +6165,8 @@ const STYLES = `
   .dp-name-link:hover { text-decoration: underline; }
   .dp-sub { font-size: 14px; color: var(--secondary-text-color); }
   .dp-brand { width: 48px; height: 48px; object-fit: contain; flex: none; }
+  .dp-head .dp-delete { flex: none; color: var(--secondary-text-color); }
+  .dp-head .dp-delete:hover { color: var(--error-color, #db4437); }
   .dp-cols { display: grid; gap: 16px; align-items: start; }
   .dp-cols.cols-1 { grid-template-columns: minmax(0, 1fr); }
   .dp-cols.cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

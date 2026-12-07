@@ -444,6 +444,14 @@ class DeviceManagerStore:
                 return category["color"]
         return self.settings.get("category_color")
 
+    def forget_device(self, device_id: str) -> None:
+        """Alles entfernen, was wir zu einem (gelöschten) Gerät gespeichert haben:
+        Kategorie, Person, Beschreibung, Label-Unterbereich. Speichern macht der Aufrufer."""
+        self.assignments.pop(device_id, None)
+        self.person_assignments.pop(device_id, None)
+        self.device_descriptions.pop(device_id, None)
+        self.sub_area_members.pop(device_id, None)
+
     async def async_cleanup(self, valid_device_ids: set[str]) -> None:
         """Zuordnungen entfernen, deren Gerät oder Kategorie nicht mehr existiert."""
         category_ids = {c["id"] for c in self.categories}
