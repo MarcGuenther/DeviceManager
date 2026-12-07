@@ -45,7 +45,7 @@ from homeassistant.helpers.start import async_at_started
 
 from .const import DEVICE_ATTRIBUTES, ENTITY_ATTRIBUTES
 from .store import DeviceManagerStore, StoreError
-from .util import NO_NAME, device_name, is_own_device, plain_value
+from .util import change_row, device_name, device_ref, is_own_device, plain_value
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -663,12 +663,7 @@ class OverrideEngine:
 
         def note(device_id: Any) -> None:
             if isinstance(device_id, str) and device_id not in names:
-                d = dev_reg.async_get(device_id)
-                names[device_id] = (
-                    {"name": device_name(d) or NO_NAME, "exists": True}
-                    if d
-                    else {"name": None, "exists": False}
-                )
+                names[device_id] = device_ref(dev_reg.async_get(device_id))
 
         def entity_row(entry: er.RegistryEntry | None, registry_id: str, key: str, desired: Any) -> dict[str, Any]:
             stored = orig_ent.get(registry_id, {})
@@ -678,12 +673,7 @@ class OverrideEngine:
                 "entity_id": entry.entity_id if entry else (ov["entities"].get(registry_id) or {}).get("entity_id"),
                 "name": (entry.name or entry.original_name) if entry else None,
                 "exists": entry is not None,
-                "attr": key,
-                "desired": desired,
-                "current": current,
-                "original": stored.get(key),
-                "original_known": key in stored,
-                "applied": current == desired,
+                **change_row(key, desired, current, stored, original_known=False),
             }
             if key == "device_id":
                 for value in (desired, current, stored.get(key)):
@@ -714,16 +704,7 @@ class OverrideEngine:
                 if key == "via_device_id":
                     for value in (desired, current, stored.get(key)):
                         note(value)
-                changes.append(
-                    {
-                        "attr": key,
-                        "desired": desired,
-                        "current": current,
-                        "original": stored.get(key),
-                        "original_known": key in stored,
-                        "applied": current == desired,
-                    }
-                )
+                changes.append(change_row(key, desired, current, stored, original_known=False))
             # Entitäten mit eigenem Eintrag, die auf dieses Gerät sollen
             entities = []
             for registry_id, item in ov["entities"].items():

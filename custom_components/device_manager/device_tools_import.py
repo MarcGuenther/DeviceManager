@@ -36,7 +36,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.json import load_json
 
 from .const import DEVICE_ATTRIBUTES, ENTITY_ATTRIBUTES
-from .util import NO_NAME, device_name, plain_value
+from .util import change_row, device_ref, plain_value
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,17 +92,8 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
     entity_info: dict[str, dict[str, Any]] = {}
 
     def note_device(device_id: Any) -> None:
-        if not isinstance(device_id, str) or device_id in device_info:
-            return
-        device = devices.async_get(device_id)
-        device_info[device_id] = (
-            {
-                "name": device_name(device) or NO_NAME,
-                "exists": True,
-            }
-            if device
-            else {"name": None, "exists": False}
-        )
+        if isinstance(device_id, str) and device_id not in device_info:
+            device_info[device_id] = device_ref(devices.async_get(device_id))
 
     def note_entity(entity_id: str) -> er.RegistryEntry | None:
         entry = entities.async_get(entity_id)
@@ -130,20 +121,11 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
         """
         entry = note_entity(entity_id)
         current = plain_value(getattr(entry, key, None)) if entry else None
-        stored = originals["entities"].get(entity_id, {})
-        original = stored[key] if key in stored else (current if original_known else None)
+        row = change_row(key, desired, current, originals["entities"].get(entity_id, {}), original_known)
         if key == "device_id":
-            note_device(desired)
-            note_device(current)
-            note_device(original)
-        return {
-            "attr": key,
-            "desired": desired,
-            "current": current,
-            "original": original,
-            "original_known": original_known or key in stored,
-            "applied": current == desired,
-        }
+            for value in (desired, current, row["original"]):
+                note_device(value)
+        return row
 
     def device_change(
         device_id: str, key: str, desired: Any, original_known: bool = True
@@ -151,20 +133,11 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
         """Eine Geräte-Eigenschaft: Soll / Ist / Original."""
         device = devices.async_get(device_id)
         current = plain_value(getattr(device, key, None)) if device else None
-        stored = originals["devices"].get(device_id, {})
-        original = stored[key] if key in stored else (current if original_known else None)
+        row = change_row(key, desired, current, originals["devices"].get(device_id, {}), original_known)
         if key == "via_device_id":
-            note_device(desired)
-            note_device(current)
-            note_device(original)
-        return {
-            "attr": key,
-            "desired": desired,
-            "current": current,
-            "original": original,
-            "original_known": original_known or key in stored,
-            "applied": current == desired,
-        }
+            for value in (desired, current, row["original"]):
+                note_device(value)
+        return row
 
     def _read_legacy(item: dict[str, Any], entry_id: str, mod: dict[str, Any]) -> None:
         """Device Tools 1.x: ein Eintrag je Gerät, alles in data["device_modification"].

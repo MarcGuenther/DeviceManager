@@ -27,6 +27,35 @@ def device_name(device: dr.DeviceEntry | None) -> str | None:
     return device.name_by_user or device.name
 
 
+def device_ref(device: dr.DeviceEntry | None) -> dict[str, Any]:
+    """Gerät für Anzeige-Listen im Panel: {name, exists} (fehlt es, ist name None)."""
+    if device is None:
+        return {"name": None, "exists": False}
+    return {"name": device_name(device) or NO_NAME, "exists": True}
+
+
+def change_row(
+    key: str, desired: Any, current: Any, stored: dict[str, Any], original_known: bool = True
+) -> dict[str, Any]:
+    """Eine gesteuerte Eigenschaft für die Anzeige: Soll / Ist / Original.
+
+    stored: gemerkte Originalwerte des Ziels. Fehlt der Schlüssel dort und ist
+    original_known True, gilt der Ist-Wert als Original; sonst ist es unbekannt.
+    """
+    if key in stored:
+        original = stored[key]
+    else:
+        original = current if original_known else None
+    return {
+        "attr": key,
+        "desired": desired,
+        "current": current,
+        "original": original,
+        "original_known": original_known or key in stored,
+        "applied": current == desired,
+    }
+
+
 def get_persons(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Personen von HA, gelesen über die person.*-Entitäten.
 
