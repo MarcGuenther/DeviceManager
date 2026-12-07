@@ -1589,26 +1589,15 @@ class DeviceManagerPanel extends HTMLElement {
   /**
    * Wird diese Gruppe in HA als Label abgebildet? Dann → ihre Label-Farbe
    * ("" = keine Farbe), sonst null (normale Darstellung).
-   *   Labels:      immer
-   *   Personen:    wenn „Personen als Labels“ an ist
-   *   Kategorien:  wenn „Kategorien als Labels“ an und die Kategorie angehakt ist
-   *                (Farbe: eigene → übergeordnete → Standardfarbe)
-   *   Bereiche:    Unterbereiche im Label-Modus (Farbe: eigene → Standardfarbe)
+   * Ob und in welcher Farbe, berechnet das Backend (as_label, label_color in
+   * den Daten, siehe panel_data.py). Nur bei Labels und Personen gilt die
+   * übergebene Farbe – im Dialog ist sie evtl. noch nicht gespeichert.
    */
   _labelLook(kind, id, color, view = this._view) {
-    const s = this._settings();
-    if (view === "labels") return color || "";
-    if (view === "persons") return s.person_labels ? color || "" : null;
-    if (view === "categories") {
-      if (!s.category_labels || !this._catLabeled(id)) return null;
-      return this._catColor(id) || "";
-    }
-    if (view === "areas" && kind !== "floor" && s.subarea_mode === "label") {
-      const area = this._area(id);
-      if (!area || !area.parent_id) return null;
-      return area.color || s.subarea_color || "";
-    }
-    return null;
+    if (kind === "floor") return null;
+    const group = ((this._data && this._data[view]) || []).find((g) => g.id === id);
+    if (!group || !group.as_label) return null;
+    return (view === "labels" || view === "persons" ? color : group.label_color) || "";
   }
 
   /**
@@ -1633,18 +1622,6 @@ class DeviceManagerPanel extends HTMLElement {
     const look = this._labelLook(kind, id, color, view);
     if (look !== null) return this._pillHtml({ icon: icon || defaultIcon, picture, name, color: look });
     return `${this._iconHtml(icon || defaultIcon, picture)}<span>${this._escape(name)}</span>`;
-  }
-
-  /** Label-Farbe einer Kategorie: eigene, sonst übergeordnete, sonst Standard. */
-  _catColor(catId) {
-    let cat = this._cat(catId);
-    const seen = new Set();
-    while (cat && !seen.has(cat.id)) {
-      if (cat.color) return cat.color;
-      seen.add(cat.id);
-      cat = cat.parent_id ? this._cat(cat.parent_id) : null;
-    }
-    return this._settings().category_color || null;
   }
 
   _sectionHtml({ id, kind, name, icon, picture, color, collapsed, devices, depth, total, childrenHtml = "", hasChildren = false, fixed = false }) {
@@ -2163,7 +2140,7 @@ class DeviceManagerPanel extends HTMLElement {
             text: short,
             path: "/config/labels",
             title: haLinkTitle("Label"),
-            pill: area.color || this._settings().subarea_color || "",
+            pill: area.label_color || "",
             icon: area.icon || "mdi:texture-box", // wie am Label in HA
           },
         ];
@@ -5379,16 +5356,10 @@ class DeviceManagerPanel extends HTMLElement {
     );
   }
 
-  /** Wird Kategorie `catId` als Label abgebildet? (null = wie übergeordnet, oben: ja) */
+  /** Häkchen „Als Label in HA“ einer Kategorie samt Erben (vom Backend: labeled). */
   _catLabeled(catId) {
-    let cat = this._cat(catId);
-    const seen = new Set();
-    while (cat && !seen.has(cat.id)) {
-      if (cat.ha_label === true || cat.ha_label === false) return cat.ha_label;
-      seen.add(cat.id);
-      cat = cat.parent_id ? this._cat(cat.parent_id) : null;
-    }
-    return true;
+    const cat = this._cat(catId);
+    return cat ? cat.labeled !== false : true;
   }
 
   /**

@@ -18,10 +18,15 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.loader import async_get_integrations
 
 from .const import DEVICE_INFO_ATTRS, DOMAIN
-from .managed_labels import managed_label_ids
+from .managed_labels import (
+    category_is_label,
+    managed_label_ids,
+    person_label_color,
+    sub_area_label_color,
+)
 from .naming import sub_area_name
 from .overrides import OverrideEngine
-from .store import DeviceManagerStore
+from .store import SUBAREA_LABEL, DeviceManagerStore
 from .util import NO_NAME, device_name, get_persons, is_own_device
 
 
@@ -40,7 +45,7 @@ async def async_build_panel_data(
     managed_ids = managed_label_ids(store)
     return {
         "version": hass.data[DOMAIN]["version"],
-        "categories": store.categories,
+        "categories": _categories(store),
         "unassigned_collapsed": store.unassigned_collapsed,
         "devices": await _async_devices(hass, store, engine, all_devices, managed_ids),
         "entities": _entities(hass, store, managed_ids),
@@ -50,6 +55,34 @@ async def async_build_panel_data(
         "floors": _floors(hass),
         "settings": store.settings,
     }
+
+
+# Label-Aussehen: Jede Gruppe (Kategorie, Bereich, Label, Person) bekommt
+#   as_label     wird sie in HA gerade als Label abgebildet? → im Panel als Pille
+#   label_color  Farbe dieses Labels (mit Erben und Standardfarben; None = keine)
+# berechnet nach denselben Regeln wie die Labels in HA (managed_labels.py).
+
+
+def _label_look(as_label: bool, color: str | None) -> dict[str, Any]:
+    return {"as_label": as_label, "label_color": color if as_label else None}
+
+
+# ---------------------------------------------------------------------- Kategorien
+
+
+def _categories(store: DeviceManagerStore) -> list[dict[str, Any]]:
+    """Kategorien wie gespeichert, ergänzt um
+    labeled: Häkchen „Als Label in HA“ samt Erben (auch wenn Kategorie-Labels aus sind)."""
+    return [
+        {
+            **category,
+            "labeled": store.category_labeled(category["id"]),
+            **_label_look(
+                category_is_label(store, category["id"]), store.category_color(category["id"])
+            ),
+        }
+        for category in store.categories
+    ]
 
 
 # ---------------------------------------------------------------------- Geräte
@@ -188,6 +221,8 @@ def _areas(hass: HomeAssistant, store: DeviceManagerStore) -> list[dict[str, Any
     area_list = list(areas.async_list_areas())
     ids = {a.id for a in area_list}
     sub_by_ha = {e["ha_area_id"]: (sid, e) for sid, e in store.sub_areas.items() if e.get("ha_area_id")}
+    # Unterbereiche sind im Label-Modus Labels in HA
+    label_mode = store.settings["subarea_mode"] == SUBAREA_LABEL
     result = []
     for area in area_list:
         sub = sub_by_ha.get(area.id)
@@ -202,6 +237,7 @@ def _areas(hass: HomeAssistant, store: DeviceManagerStore) -> list[dict[str, Any
                 "short_name": sub[1]["name"] if is_sub else None,
                 "color": sub[1].get("color") if is_sub else None,
                 "virtual": False,
+                **_label_look(label_mode and is_sub, sub_area_label_color(store, sub[1]) if is_sub else None),
             }
         )
     for sid, entry in store.sub_areas.items():
@@ -220,6 +256,7 @@ def _areas(hass: HomeAssistant, store: DeviceManagerStore) -> list[dict[str, Any
                 "virtual": True,
                 # Label in HA (nur im Label-Modus) – Ziel des Links auf der Geräteseite
                 "label_id": (store.managed_labels.get(f"sub:{sid}") or {}).get("label_id"),
+                **_label_look(label_mode, sub_area_label_color(store, entry)),
             }
         )
     return result
@@ -246,6 +283,7 @@ def _labels(hass: HomeAssistant, managed_ids: set[str]) -> list[dict[str, Any]]:
             "icon": label.icon,
             "color": label.color,
             "description": label.description,
+            **_label_look(True, label.color),
         }
         for label in lr.async_get(hass).async_list_labels()
         if label.label_id not in managed_ids
@@ -254,6 +292,7 @@ def _labels(hass: HomeAssistant, managed_ids: set[str]) -> list[dict[str, Any]]:
 
 def _persons(hass: HomeAssistant, store: DeviceManagerStore) -> list[dict[str, Any]]:
     """Personen von HA, ergänzt um die bei uns gespeicherte Farbe und das Icon."""
+    as_label = bool(store.settings.get("person_labels"))
     return [
         {
             **p,
@@ -261,6 +300,7 @@ def _persons(hass: HomeAssistant, store: DeviceManagerStore) -> list[dict[str, A
             # eigenes Icon (bei uns gespeichert) vor dem Icon aus HA
             "icon": store.person_icons.get(p["id"]) or p["icon"],
             "own_icon": store.person_icons.get(p["id"]),
+            **_label_look(as_label, person_label_color(store, p["id"])),
         }
         for p in get_persons(hass)
     ]
