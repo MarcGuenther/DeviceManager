@@ -358,12 +358,12 @@ export const MainAreaMixin = (Base) => class extends Base {
       <button class="set-node${sub ? " sub" : ""}${set.page === page ? " current" : ""}" data-set="page" data-page="${page}">
         <ha-icon icon="${icon}"></ha-icon><span>${e(label)}</span>
       </button>`;
-    // Einstellungen › Allgemein | Abbildung in Home Assistant; darunter ggf. Import
+    // Allgemein | Abbildung in Home Assistant auf oberster Ebene; darunter ggf.
+    // die Gruppe Import. Weitere Gruppen: set-group-Kopf + node(..., true).
     const tree = `
       <nav class="set-tree">
-        <div class="set-group"><ha-icon icon="mdi:cog-outline"></ha-icon><span>Einstellungen</span></div>
-        ${node("general", "mdi:tune-variant", "Allgemein", true)}
-        ${node("mapping", "mdi:home-export-outline", "Abbildung in Home Assistant", true)}
+        ${node("general", "mdi:tune-variant", "Allgemein", false)}
+        ${node("mapping", "mdi:home-export-outline", "Abbildung in Home Assistant", false)}
         ${
           dtInstalled
             ? `<div class="set-group"><ha-icon icon="mdi:database-import-outline"></ha-icon><span>Import</span></div>
