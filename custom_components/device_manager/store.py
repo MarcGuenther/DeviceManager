@@ -418,6 +418,32 @@ class DeviceManagerStore:
         """Personen-ID eines Geräts oder None (= „Ohne Person“)."""
         return self.person_assignments.get(device_id)
 
+    def category_chain(self, category_id: str | None) -> list[dict[str, Any]]:
+        """Die Kategorie und alle übergeordneten, von unten nach oben."""
+        by_id = {c["id"]: c for c in self.categories}
+        chain: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        category = by_id.get(category_id) if category_id else None
+        while category and category["id"] not in seen:  # Schutz vor Kreisen
+            chain.append(category)
+            seen.add(category["id"])
+            category = by_id.get(category["parent_id"]) if category["parent_id"] else None
+        return chain
+
+    def category_labeled(self, category_id: str) -> bool:
+        """Wird diese Kategorie als Label abgebildet? (None = wie übergeordnet, oben: ja)"""
+        for category in self.category_chain(category_id):
+            if category.get("ha_label") is not None:
+                return bool(category["ha_label"])
+        return True
+
+    def category_color(self, category_id: str) -> str | None:
+        """Labelfarbe der Kategorie: eigene, sonst geerbte, sonst Standard aus den Einstellungen."""
+        for category in self.category_chain(category_id):
+            if category.get("color"):
+                return category["color"]
+        return self.settings.get("category_color")
+
     async def async_cleanup(self, valid_device_ids: set[str]) -> None:
         """Zuordnungen entfernen, deren Gerät oder Kategorie nicht mehr existiert."""
         category_ids = {c["id"] for c in self.categories}

@@ -191,7 +191,7 @@ class HaSync:
             bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, self._on_area_event),
             bus.async_listen(EVENT_STATE_CHANGED, self._on_state_changed),
             bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_device_event),
-            bus.async_listen(lr.EVENT_LABEL_REGISTRY_UPDATED,self._on_label_event),
+            bus.async_listen(lr.EVENT_LABEL_REGISTRY_UPDATED, self._on_label_event),
         ]
 
         @callback
@@ -326,7 +326,7 @@ class HaSync:
 
     # ================================================================== Unterbereiche: Hilfen
 
-    def sub_by_any(self, any_id: str | None) -> tuple[str, dict[str, Any]] | None:
+    def find_sub_area(self, any_id: str | None) -> tuple[str, dict[str, Any]] | None:
         """Unterbereich über seine ID oder die ID seines HA-Bereichs finden."""
         if not any_id:
             return None
@@ -351,7 +351,29 @@ class HaSync:
         return area
 
     def _children_of(self, parent_id: str) -> list[str]:
+        """IDs der Unterbereiche eines Hauptbereichs."""
         return [sid for sid, e in self._store.sub_areas.items() if e["parent_id"] == parent_id]
+
+    def _members_of(self, sid: str) -> list[str]:
+        """Geräte eines Label-Unterbereichs (Zugehörigkeit nur bei uns gespeichert)."""
+        return [d for d, s in self._store.sub_area_members.items() if s == sid]
+
+    def _release_members(self, sid: str, move_to: str | None = None) -> None:
+        """Zugehörigkeiten eines Label-Unterbereichs auflösen. Mit move_to ziehen
+        die Geräte in HA in diesen Bereich um."""
+        devices = dr.async_get(self._hass)
+        for device_id in self._members_of(sid):
+            if move_to and devices.async_get(device_id):
+                devices.async_update_device(device_id, area_id=move_to)
+            del self._store.sub_area_members[device_id]
+
+    def _set_children_floor(self, parent_id: str, floor_id: str | None) -> None:
+        """HA-Unterbereiche liegen immer auf der Etage ihres Hauptbereichs."""
+        areas = ar.async_get(self._hass)
+        for sid in self._children_of(parent_id):
+            ha_id = self._store.sub_areas[sid].get("ha_area_id")
+            if ha_id and areas.async_get_area(ha_id):
+                areas.async_update(ha_id, floor_id=floor_id)
 
     def _clean_name(self, name: str) -> str:
         name = (name or "").strip()[:MAX_NAME_LENGTH]
@@ -441,38 +463,6 @@ class HaSync:
         """IDs aller Labels, die wir pflegen (in der Label-Ansicht ausgeblendet)."""
         return {e["label_id"] for e in self._store.managed_labels.values()}
 
-    def category_labeled(self, category_id: str) -> bool:
-        """Wird diese Kategorie als Label abgebildet? (None = wie übergeordnet, oben: ja)"""
-        cats = {c["id"]: c for c in self._store.categories}
-        cat = cats.get(category_id)
-        seen: set[str] = set()
-        while cat and cat["id"] not in seen:
-            if cat.get("ha_label") is not None:
-                return bool(cat["ha_label"])
-            seen.add(cat["id"])
-            cat = cats.get(cat["parent_id"]) if cat["parent_id"] else None
-        return True
-
-    def category_color(self, category_id: str) -> str | None:
-        cats = {c["id"]: c for c in self._store.categories}
-        cat = cats.get(category_id)
-        seen: set[str] = set()
-        while cat and cat["id"] not in seen:
-            if cat.get("color"):
-                return cat["color"]
-            seen.add(cat["id"])
-            cat = cats.get(cat["parent_id"]) if cat["parent_id"] else None
-        return self._store.settings.get("category_color")
-
-    def _category_chain(self, category_id: str) -> list[dict[str, Any]]:
-        cats = {c["id"]: c for c in self._store.categories}
-        chain, cat, seen = [], cats.get(category_id), set()
-        while cat and cat["id"] not in seen:
-            chain.append(cat)
-            seen.add(cat["id"])
-            cat = cats.get(cat["parent_id"]) if cat["parent_id"] else None
-        return chain
-
     def _wanted(self) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]]]:
         """Welche Labels sollen existieren und welches Gerät trägt welche?
 
@@ -505,16 +495,16 @@ class HaSync:
             for device_id, category_id in store.assignments.items():
                 if device_id not in existing:
                     continue
-                for cat in self._category_chain(category_id):  # ganze Kette
-                    if not self.category_labeled(cat["id"]):
+                for category in store.category_chain(category_id):  # ganze Kette
+                    if not store.category_labeled(category["id"]):
                         continue
-                    key = f"cat:{cat['id']}"
+                    key = f"cat:{category['id']}"
                     per_device.setdefault(device_id, set()).add(key)
                     if key not in specs:
                         specs[key] = {
-                            "base": cat["name"],
-                            "color": self.category_color(cat["id"]),
-                            "icon": cat.get("icon"),
+                            "base": category["name"],
+                            "color": store.category_color(category["id"]),
+                            "icon": category.get("icon"),
                             "what": "Kategorielabel",
                         }
 
@@ -647,7 +637,7 @@ class HaSync:
             store = self._store
             changed = False
             if action == "remove":
-                found = self.sub_by_any(area_id)
+                found = self.find_sub_area(area_id)
                 if found and found[1].get("ha_area_id") == area_id:
                     del store.sub_areas[found[0]]
                     changed = True
@@ -660,7 +650,7 @@ class HaSync:
                     del store.sub_area_members[device_id]
             elif action == "update":
                 area = ar.async_get(self._hass).async_get_area(area_id)
-                found = self.sub_by_any(area_id)
+                found = self.find_sub_area(area_id)
                 if area is not None and found and found[1].get("ha_area_id") == area_id:
                     sid, entry = found
                     if area.name != self._expected_area_names.get(area_id):
@@ -726,7 +716,7 @@ class HaSync:
     ) -> None:
         """Kurzname, Icon, Farbe eines Unterbereichs ändern ("" = keins)."""
         async with self._lock:
-            found = self.sub_by_any(any_id)
+            found = self.find_sub_area(any_id)
             if found is None:
                 raise StoreError("not_found", "Der Unterbereich wurde nicht gefunden.")
             _sid, entry = found
@@ -744,7 +734,7 @@ class HaSync:
     async def async_delete_sub_area(self, any_id: str) -> None:
         """Unterbereich löschen. Seine Geräte kommen in den Hauptbereich."""
         async with self._lock:
-            found = self.sub_by_any(any_id)
+            found = self.find_sub_area(any_id)
             if found is None:
                 raise StoreError("not_found", "Der Unterbereich wurde nicht gefunden.")
             sid, entry = found
@@ -758,8 +748,7 @@ class HaSync:
                     ar.async_get(self._hass).async_delete(entry["ha_area_id"])
             else:
                 del store.sub_areas[sid]
-                for device_id in [d for d, s in store.sub_area_members.items() if s == sid]:
-                    del store.sub_area_members[device_id]
+                self._release_members(sid)
             await store.async_save()
             await self._sync_all_locked()
 
@@ -787,11 +776,7 @@ class HaSync:
             return None
         area_id = self._new_sub_area_in_ha(entry, parent)
         entry["ha_area_id"] = area_id
-        devices = dr.async_get(self._hass)
-        for device_id in [d for d, s in self._store.sub_area_members.items() if s == sid]:
-            if devices.async_get(device_id):
-                devices.async_update_device(device_id, area_id=area_id)
-            del self._store.sub_area_members[device_id]
+        self._release_members(sid, move_to=area_id)
         return area_id
 
     def _sub_to_main(self, sid: str, entry: dict[str, Any], floor_id: Any) -> None:
@@ -807,11 +792,7 @@ class HaSync:
             return
         name = first_free_name(entry["name"], self._area_names_taken())
         area = areas.async_create(name, floor_id=floor, icon=entry.get("icon") or None)
-        devices = dr.async_get(self._hass)
-        for device_id in [d for d, s in self._store.sub_area_members.items() if s == sid]:
-            if devices.async_get(device_id):
-                devices.async_update_device(device_id, area_id=area.id)
-            del self._store.sub_area_members[device_id]
+        self._release_members(sid, move_to=area.id)
         del self._store.sub_areas[sid]
 
     # ================================================================== Hauptbereiche
@@ -846,10 +827,7 @@ class HaSync:
             if kwargs:
                 areas.async_update(area_id, **kwargs)
             if "floor_id" in kwargs:
-                for sid in self._children_of(area_id):
-                    ha_id = self._store.sub_areas[sid].get("ha_area_id")
-                    if ha_id and areas.async_get_area(ha_id):
-                        areas.async_update(ha_id, floor_id=kwargs["floor_id"])
+                self._set_children_floor(area_id, kwargs["floor_id"])
             await self._sync_all_locked()  # Namen der Unterbereiche nachziehen
 
     async def async_delete_area(self, area_id: str, delete_subs: bool) -> None:
@@ -864,8 +842,7 @@ class HaSync:
                     del store.sub_areas[sid]
                     if entry.get("ha_area_id") and areas.async_get_area(entry["ha_area_id"]):
                         areas.async_delete(entry["ha_area_id"])
-                    for device_id in [d for d, s in store.sub_area_members.items() if s == sid]:
-                        del store.sub_area_members[device_id]
+                    self._release_members(sid)
                 else:
                     self._sub_to_main(sid, entry, UNCHANGED)
             areas.async_delete(area_id)
@@ -879,7 +856,7 @@ class HaSync:
         async with self._lock:
             store = self._store
             areas = ar.async_get(self._hass)
-            found = self.sub_by_any(any_id)
+            found = self.find_sub_area(any_id)
 
             if parent_id is not None:
                 parent = self._main_area(parent_id)
@@ -891,8 +868,9 @@ class HaSync:
                     if entry.get("ha_area_id"):
                         areas.async_update(entry["ha_area_id"], floor_id=parent.floor_id)
                     else:
+                        # Label-Unterbereich: Geräte stehen in HA im (neuen) Hauptbereich
                         devices = dr.async_get(self._hass)
-                        for device_id in [d for d, s in store.sub_area_members.items() if s == sid]:
+                        for device_id in self._members_of(sid):
                             if devices.async_get(device_id):
                                 devices.async_update_device(device_id, area_id=parent_id)
                 else:  # Hauptbereich wird Unterbereich
@@ -923,10 +901,7 @@ class HaSync:
                 if floor_id is not UNCHANGED:
                     self._check_floor(floor_id)
                     areas.async_update(any_id, floor_id=floor_id or None)
-                    for sid in self._children_of(any_id):
-                        ha_id = store.sub_areas[sid].get("ha_area_id")
-                        if ha_id and areas.async_get_area(ha_id):
-                            areas.async_update(ha_id, floor_id=floor_id or None)
+                    self._set_children_floor(any_id, floor_id or None)
             await store.async_save()
             await self._sync_all_locked()
 
@@ -1070,43 +1045,42 @@ class HaSync:
 
     # ================================================================== Geräte
 
-    async def async_set_device_labels(
-        self, device_ids: list[str], add: list[str], remove: list[str]
-    ) -> None:
-        """Normale Labels an Geräten hinzufügen/entfernen (verwaltete sind tabu)."""
+    def _label_change(self, add: list[str], remove: list[str]) -> tuple[set[str], set[str]]:
+        """Labels zum Hinzufügen prüfen; liefert (hinzufügen, entfernen).
+        Verwaltete Labels sind tabu: hinzufügen = Fehler, entfernen wird ignoriert."""
         protected = self.managed_label_ids()
         labels = lr.async_get(self._hass)
         for label_id in add:
             if label_id in protected or labels.async_get_label(label_id) is None:
                 raise StoreError("not_found", "Das Label wurde nicht gefunden.")
+        return set(add), set(remove) - protected
+
+    async def async_set_device_labels(
+        self, device_ids: list[str], add: list[str], remove: list[str]
+    ) -> None:
+        """Normale Labels an Geräten hinzufügen/entfernen."""
+        add_set, remove_set = self._label_change(add, remove)
         devices = dr.async_get(self._hass)
-        if any(devices.async_get(d) is None for d in device_ids):
+        entries = [devices.async_get(device_id) for device_id in device_ids]
+        if any(entry is None for entry in entries):
             raise StoreError("not_found", "Ein Gerät wurde nicht gefunden.")
-        add_set, remove_set = set(add), set(remove) - protected
-        for device_id in device_ids:
-            current = set(devices.async_get(device_id).labels)
-            new = (current - remove_set) | add_set
-            if new != current:
-                devices.async_update_device(device_id, labels=new)
+        for entry in entries:
+            new = (entry.labels - remove_set) | add_set
+            if new != entry.labels:
+                devices.async_update_device(entry.id, labels=new)
 
     async def async_set_entity_labels(
         self, entity_ids: list[str], add: list[str], remove: list[str]
     ) -> None:
-        """Normale Labels an Entitäten hinzufügen/entfernen (verwaltete sind tabu)."""
-        protected = self.managed_label_ids()
-        labels = lr.async_get(self._hass)
-        for label_id in add:
-            if label_id in protected or labels.async_get_label(label_id) is None:
-                raise StoreError("not_found", "Das Label wurde nicht gefunden.")
+        """Normale Labels an Entitäten hinzufügen/entfernen."""
+        add_set, remove_set = self._label_change(add, remove)
         entities = er.async_get(self._hass)
         entries = [entities.async_get(entity_id) for entity_id in entity_ids]
         if any(entry is None for entry in entries):
             raise StoreError("not_found", "Eine Entität wurde nicht gefunden.")
-        add_set, remove_set = set(add), set(remove) - protected
         for entry in entries:
-            current = set(entry.labels)
-            new = (current - remove_set) | add_set
-            if new != current:
+            new = (entry.labels - remove_set) | add_set
+            if new != entry.labels:
                 entities.async_update_entity(entry.entity_id, labels=new)
 
     async def async_set_device_area(self, device_ids: list[str], target: str | None) -> None:
@@ -1116,7 +1090,7 @@ class HaSync:
             devices = dr.async_get(self._hass)
             if any(devices.async_get(d) is None for d in device_ids):
                 raise StoreError("not_found", "Ein Gerät wurde nicht gefunden.")
-            found = self.sub_by_any(target)
+            found = self.find_sub_area(target)
             if found and not found[1].get("ha_area_id"):
                 # Label-Unterbereich: in HA der Hauptbereich, bei uns die Zugehörigkeit
                 sid, entry = found
