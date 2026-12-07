@@ -161,8 +161,7 @@ class OverrideEngine:
         """Sollwerte einer Entität (leer = nicht gesteuert)."""
         desired: dict[str, Any] = {}
         # Zusammenführen: maßgeblich ist das ursprüngliche Gerät der Entität
-        stored = self._ov["originals"]["entities"].get(entry.id, {})
-        home = stored["device_id"] if "device_id" in stored else entry.device_id
+        home = self._home_device(entry)
         if home:
             for target_id, device in self._ov["devices"].items():
                 if home in (device.get("merge_from") or []):
@@ -375,20 +374,33 @@ class OverrideEngine:
         # Wohin gehörte sie ohne eigenen device_id-Eintrag?
         without = {k: v for k, v in item.items() if k != "device_id"}
         items[entry.id] = without
-        natural = self.desired_entity(entry).get("device_id")
-        if natural is None:
-            stored = self._ov["originals"]["entities"].get(entry.id, {})
-            natural = stored["device_id"] if "device_id" in stored else entry.device_id
+        natural = self.desired_entity(entry).get("device_id") or self._home_device(entry)
         if device_id == natural:
             item = without
         else:
             item = {**without, "device_id": device_id, "entity_id": entry.entity_id}
             item.setdefault("source", "device_manager")
-        if any(k in item for k in ENTITY_ATTRIBUTES):
-            items[entry.id] = item
-        else:
-            items.pop(entry.id, None)
+        self._set_entity_item(entry.id, item)
         self._reconcile_entity(entry, external=False)
+
+    def _home_device(self, entry: er.RegistryEntry) -> str | None:
+        """Ursprüngliches Gerät einer Entität: gemerktes Original, sonst das aktuelle."""
+        stored = self._ov["originals"]["entities"].get(entry.id, {})
+        return stored["device_id"] if "device_id" in stored else entry.device_id
+
+    def _set_entity_item(self, registry_id: str, item: dict[str, Any]) -> None:
+        """Eintrag einer Entität speichern – oder entfernen, wenn er nichts mehr steuert."""
+        if any(k in item for k in ENTITY_ATTRIBUTES):
+            self._ov["entities"][registry_id] = item
+        else:
+            self._ov["entities"].pop(registry_id, None)
+
+    def _release_from_merges(self, source_id: str) -> None:
+        """Gerät aus allen Zusammenführungen lösen (leer gewordene Einträge entfallen)."""
+        for target_id, rec in list(self._ov["devices"].items()):
+            if source_id in (rec.get("merge_from") or []):
+                rec["merge_from"] = [s for s in rec["merge_from"] if s != source_id]
+                self._drop_empty_rec(target_id)
 
     def merge_sources(self) -> dict[str, str]:
         """Zusammengefasste (leere) Geräte: {Quellgerät: Zielgerät}."""
@@ -441,10 +453,7 @@ class OverrideEngine:
                 continue
             moved.add(source)
             # Aus einer bisherigen Zusammenfassung lösen
-            for other_id, rec in list(devices.items()):
-                if source in (rec.get("merge_from") or []):
-                    rec["merge_from"] = [s for s in rec["merge_from"] if s != source]
-                    self._drop_empty_rec(other_id)
+            self._release_from_merges(source)
             # In die Quelle zusammengefasste Geräte gehen mit
             rec = devices.get(source)
             if rec is not None and rec.get("merge_from"):
@@ -470,10 +479,7 @@ class OverrideEngine:
     async def async_unmerge_device(self, source_id: str) -> None:
         """Zusammenfassung lösen: die Entitäten kehren zum Quellgerät zurück."""
         self._require_active()
-        for target_id, rec in list(self._ov["devices"].items()):
-            if source_id in (rec.get("merge_from") or []):
-                rec["merge_from"] = [s for s in rec["merge_from"] if s != source_id]
-                self._drop_empty_rec(target_id)
+        self._release_from_merges(source_id)
         self.async_reconcile_all()
         await self._async_save_now()
 
@@ -509,16 +515,12 @@ class OverrideEngine:
         for registry_id, item in list(ov["entities"].items()):
             if item.get("device_id") == device_id:
                 del item["device_id"]
-                if not any(k in item for k in ENTITY_ATTRIBUTES):
-                    del ov["entities"][registry_id]
+                self._set_entity_item(registry_id, item)
         # Eintrag des Geräts (samt Zusammenführungen hierher) entfernen und es
         # aus Zusammenführungen in andere Geräte lösen
         ov["devices"].pop(device_id, None)
         ov["originals"]["devices"].pop(device_id, None)
-        for other_id, rec in list(ov["devices"].items()):
-            if device_id in (rec.get("merge_from") or []):
-                rec["merge_from"] = [s for s in rec["merge_from"] if s != device_id]
-                self._drop_empty_rec(other_id)
+        self._release_from_merges(device_id)
         # Entitäten zurückgeben (schreibt die gemerkten Originale zurück). Ist die
         # Mechanik aus, hängt nichts mehr dran (Originale sind schon zurück).
         if self.active:
@@ -640,8 +642,7 @@ class OverrideEngine:
                 continue
             for key in [k for k in ENTITY_ATTRIBUTES if k in item and plain_value(getattr(entry, k)) == item[k]]:
                 del item[key]
-            if not any(k in item for k in ENTITY_ATTRIBUTES):
-                del self._ov["entities"][registry_id]
+            self._set_entity_item(registry_id, item)
 
     # ------------------------------------------------------------------ Übersicht
 
