@@ -90,7 +90,16 @@ class OverrideEngine:
         return bool(self._ov["active"])
 
     def _originals(self, kind: str, target: str) -> dict[str, Any]:
+        """Gemerkte Originalwerte eines Ziels (Eintrag wird bei Bedarf angelegt)."""
         return self._ov["originals"][kind].setdefault(target, {})
+
+    def _require_active(self) -> None:
+        """Bearbeiten über die Mechanik geht nur, wenn sie eingeschaltet ist."""
+        if not self.active:
+            raise StoreError(
+                "overrides_inactive",
+                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
+            )
 
     # ------------------------------------------------------------------ Start, Events
 
@@ -194,17 +203,64 @@ class OverrideEngine:
 
     @callback
     def _reconcile_entity(self, entry: er.RegistryEntry, external: bool) -> None:
-        desired = self.desired_entity(entry)
-        originals = self._ov["originals"]["entities"].get(entry.id, {})
-        if not desired and not originals:
-            return
-        key_id = f"entity:{entry.id}"
+        """Sollwerte einer Entität anwenden (external = Anlass ist eine fremde Änderung)."""
+        self._reconcile(
+            "entities",
+            entry.id,
+            entry,
+            self.desired_entity(entry),
+            external,
+            label=entry.entity_id,
+            write=lambda updates: er.async_get(self._hass).async_update_entity(
+                entry.entity_id, **updates
+            ),
+        )
+
+    @callback
+    def _reconcile_device(self, device_id: str, external: bool) -> None:
+        """Sollwerte eines Geräts anwenden (external = Anlass ist eine fremde Änderung)."""
+        device = dr.async_get(self._hass).async_get(device_id)
+        if device is None:
+            return  # z. B. selbst angelegtes Gerät, das noch nicht neu angelegt ist
+        self._reconcile(
+            "devices",
+            device_id,
+            device,
+            self.desired_device(device_id),
+            external,
+            label=f"Gerät {device_name(device) or device_id}",
+            write=lambda updates: dr.async_get(self._hass).async_update_device(
+                device_id, **updates
+            ),
+        )
+
+    @callback
+    def _reconcile(
+        self,
+        kind: str,
+        target_id: str,
+        target: Any,
+        desired: dict[str, Any],
+        external: bool,
+        label: str,
+        write: Callable[[dict[str, Any]], Any],
+    ) -> None:
+        """Ein Ziel (Entität oder Gerät) auf seine Sollwerte bringen.
+
+        kind: "entities" oder "devices" (Bereich in overrides["originals"]),
+        target: Registry-Eintrag mit den Ist-Werten, write: schreibt Änderungen
+        in die Registry, label: Bezeichnung fürs Log.
+        """
+        all_originals = self._ov["originals"][kind]
+        if not desired and target_id not in all_originals:
+            return  # nicht gesteuert
+        key_id = f"{'entity' if kind == 'entities' else 'device'}:{target_id}"
         if key_id in self.given_up:
             return
+        originals = self._originals(kind, target_id)
         updates: dict[str, Any] = {}
-        originals = self._originals("entities", entry.id)
         for key, value in desired.items():
-            current = plain_value(getattr(entry, key))
+            current = plain_value(getattr(target, key, None))
             if current == value:
                 # Stimmt schon (oft unsere eigene Änderung). Ist kein Original
                 # bekannt, nichts merken – sonst stünde der Sollwert als Original da.
@@ -216,66 +272,24 @@ class OverrideEngine:
         # Nicht mehr gesteuerte Werte zurückgeben
         for key in [k for k in originals if k not in desired]:
             original = originals.pop(key)
-            if plain_value(getattr(entry, key)) != original:
+            if plain_value(getattr(target, key, None)) != original:
                 updates[key] = original
         if not originals:
-            self._ov["originals"]["entities"].pop(entry.id, None)
+            all_originals.pop(target_id, None)
         self._schedule_save()
         if not updates:
             return
         if external and self._fighting(key_id):
             _LOGGER.warning(
                 "Device Manager: %s wird ständig von außen zurückgesetzt – gebe auf "
-                "(steuert noch ein anderes Werkzeug, z. B. Device Tools, diese Entität?)",
-                entry.entity_id,
+                "(steuert noch ein anderes Werkzeug, z. B. Device Tools, diese Werte?)",
+                label,
             )
             return
         try:
-            er.async_get(self._hass).async_update_entity(
-                entry.entity_id, **{k: _to_registry(k, v) for k, v in updates.items()}
-            )
+            write({k: _to_registry(k, v) for k, v in updates.items()})
         except (HomeAssistantError, ValueError) as err:
-            _LOGGER.warning("Device Manager: %s konnte nicht geändert werden: %s", entry.entity_id, err)
-
-    @callback
-    def _reconcile_device(self, device_id: str, external: bool) -> None:
-        device = dr.async_get(self._hass).async_get(device_id)
-        if device is None:
-            return  # z. B. selbst angelegtes Gerät, das noch nicht neu angelegt ist
-        key_id = f"device:{device_id}"
-        if key_id in self.given_up:
-            return
-        desired = self.desired_device(device_id)
-        originals = self._originals("devices", device_id)
-        updates: dict[str, Any] = {}
-        for key, value in desired.items():
-            current = plain_value(getattr(device, key, None))
-            if current == value:
-                continue
-            if external or key not in originals:
-                originals[key] = current
-            updates[key] = value
-        for key in [k for k in originals if k not in desired]:
-            original = originals.pop(key)
-            if plain_value(getattr(device, key, None)) != original:
-                updates[key] = original
-        if not originals:
-            self._ov["originals"]["devices"].pop(device_id, None)
-        self._schedule_save()
-        if not updates:
-            return
-        if external and self._fighting(key_id):
-            _LOGGER.warning(
-                "Device Manager: Gerät %s wird ständig von außen zurückgesetzt – gebe auf",
-                device_name(device) or device_id,
-            )
-            return
-        try:
-            dr.async_get(self._hass).async_update_device(
-                device_id, **{k: _to_registry(k, v) for k, v in updates.items()}
-            )
-        except (HomeAssistantError, ValueError) as err:
-            _LOGGER.warning("Device Manager: Gerät %s konnte nicht geändert werden: %s", device_id, err)
+            _LOGGER.warning("Device Manager: %s konnte nicht geändert werden: %s", label, err)
 
     def _fighting(self, key_id: str) -> bool:
         """Zählt fremde Rücksetzungen; True = zu viele → Ziel aufgeben."""
@@ -313,16 +327,10 @@ class OverrideEngine:
             self._ov["originals"]["devices"].get(device_id, {}).pop(key, None)
             if not reset:
                 dev_reg.async_update_device(device_id, **{key: _to_registry(key, value)})
-            await self._store.async_save()
+            await self._async_save_now()
             return
-        if not self.active:
-            raise StoreError(
-                "overrides_inactive",
-                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
-            )
-        devices = self._ov["devices"]
-        rec = devices.get(device_id)
-        attrs = (rec or {}).get("attrs") or {}
+        self._require_active()
+        attrs = (self._ov["devices"].get(device_id) or {}).get("attrs") or {}
         # Original: gemerkt, sonst (noch nicht überschrieben) der aktuelle Wert
         stored = self._ov["originals"]["devices"].get(device_id, {})
         if key in stored:
@@ -334,21 +342,11 @@ class OverrideEngine:
         if reset or value == original:
             attrs.pop(key, None)
         else:
-            if rec is None:
-                rec = devices[device_id] = {
-                    "name": device_name(device),
-                    "custom": False,
-                    "attrs": {},
-                    "merge_from": [],
-                    "source": "device_manager",
-                }
-            rec.setdefault("attrs", {})[key] = value
+            self._device_rec(device_id).setdefault("attrs", {})[key] = value
         self._reconcile_device(device_id, external=False)
         # Leeren Eintrag wieder entfernen (Originale sind dann schon zurückgeschrieben)
-        if rec is not None and not rec.get("attrs") and not rec.get("merge_from") and not rec.get("custom"):
-            devices.pop(device_id, None)
-        self._cancel_save()
-        await self._store.async_save()
+        self._drop_empty_rec(device_id)
+        await self._async_save_now()
 
     async def async_set_entity_device(self, entity_ids: list[str], device_id: str) -> None:
         """Eine oder mehrere Entitäten einem anderen Gerät zuordnen (Ziehen im Baum).
@@ -358,11 +356,7 @@ class OverrideEngine:
         Sollwert entfernt – das Original kommt zurück. Sonst wird er gesetzt.
         Gespeichert wird einmal am Ende.
         """
-        if not self.active:
-            raise StoreError(
-                "overrides_inactive",
-                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
-            )
+        self._require_active()
         ent_reg = er.async_get(self._hass)
         entries = [ent_reg.async_get(entity_id) for entity_id in entity_ids]
         if any(entry is None for entry in entries):
@@ -371,8 +365,7 @@ class OverrideEngine:
             raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
         for entry in entries:
             self._move_entity(entry, device_id)
-        self._cancel_save()
-        await self._store.async_save()
+        await self._async_save_now()
 
     @callback
     def _move_entity(self, entry: er.RegistryEntry, device_id: str) -> None:
@@ -420,6 +413,7 @@ class OverrideEngine:
         return rec
 
     def _drop_empty_rec(self, device_id: str) -> None:
+        """Eintrag eines Geräts entfernen, wenn er nichts mehr steuert."""
         rec = self._ov["devices"].get(device_id)
         if rec is not None and not rec.get("attrs") and not rec.get("merge_from") and not rec.get("custom"):
             self._ov["devices"].pop(device_id, None)
@@ -434,11 +428,7 @@ class OverrideEngine:
         Entitäten, die per eigenem Eintrag auf eine Quelle sollten, sollen nun
         aufs Ziel.
         """
-        if not self.active:
-            raise StoreError(
-                "overrides_inactive",
-                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
-            )
+        self._require_active()
         dev_reg = dr.async_get(self._hass)
         if dev_reg.async_get(target_id) is None:
             raise StoreError("not_found", "Das Zielgerät gibt es nicht mehr.")
@@ -475,23 +465,17 @@ class OverrideEngine:
                 else:
                     item["device_id"] = target_id
         self.async_reconcile_all()
-        self._cancel_save()
-        await self._store.async_save()
+        await self._async_save_now()
 
     async def async_unmerge_device(self, source_id: str) -> None:
         """Zusammenfassung lösen: die Entitäten kehren zum Quellgerät zurück."""
-        if not self.active:
-            raise StoreError(
-                "overrides_inactive",
-                "Das Überschreiben ist aus – erst in der ⇄-Übersicht einschalten.",
-            )
+        self._require_active()
         for target_id, rec in list(self._ov["devices"].items()):
             if source_id in (rec.get("merge_from") or []):
                 rec["merge_from"] = [s for s in rec["merge_from"] if s != source_id]
                 self._drop_empty_rec(target_id)
         self.async_reconcile_all()
-        self._cancel_save()
-        await self._store.async_save()
+        await self._async_save_now()
 
     @callback
     def async_absorb_own_devices(self) -> None:
@@ -559,8 +543,7 @@ class OverrideEngine:
         else:
             self.async_release_all()
             self._ov["active"] = False
-        self._cancel_save()
-        await self._store.async_save()
+        await self._async_save_now()
 
     @callback
     def async_release_all(self) -> None:
@@ -788,6 +771,11 @@ class OverrideEngine:
             self._hass.async_create_task(self._store.async_save(fire_event=False))
 
         self._save_pending = async_call_later(self._hass, SAVE_DELAY, _run)
+
+    async def _async_save_now(self) -> None:
+        """Sofort speichern (ein noch geplantes verzögertes Speichern entfällt)."""
+        self._cancel_save()
+        await self._store.async_save()
 
     @callback
     def _cancel_save(self) -> None:
