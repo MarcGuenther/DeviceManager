@@ -43,41 +43,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
-from .const import DOMAIN
+from .const import DEVICE_ATTRIBUTES, ENTITY_ATTRIBUTES
 from .store import DeviceManagerStore, StoreError
+from .util import NO_NAME, device_name, is_own_device, plain_value
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def is_own_device(device: dr.DeviceEntry) -> bool:
-    """Vom Device Manager selbst angelegtes Gerät? Dessen Werte gehören uns –
-    keine fremde Integration setzt sie zurück, also wird direkt geschrieben
-    statt überschrieben."""
-    return any(domain == DOMAIN for domain, *_ in device.identifiers)
-
-DEVICE_ATTRIBUTES = (
-    "manufacturer",
-    "model",
-    "model_id",
-    "sw_version",
-    "hw_version",
-    "serial_number",
-    "via_device_id",
-    "configuration_url",
-    "entry_type",
-)
-ENTITY_ATTRIBUTES = ("device_id", "entity_category")
 
 # Hin-und-her-Schutz: mehr als FIGHT_LIMIT Wiederherstellungen eines Ziels
 # innerhalb von FIGHT_WINDOW Sekunden → aufgeben
 FIGHT_LIMIT = 5
 FIGHT_WINDOW = 30.0
 SAVE_DELAY = 2.0
-
-
-def _plain(value: Any) -> Any:
-    """Enum-Werte (EntityCategory, DeviceEntryType) als Text, sonst unverändert."""
-    return getattr(value, "value", value)
 
 
 def _to_registry(key: str, value: Any) -> Any:
@@ -228,7 +204,7 @@ class OverrideEngine:
         updates: dict[str, Any] = {}
         originals = self._originals("entities", entry.id)
         for key, value in desired.items():
-            current = _plain(getattr(entry, key))
+            current = plain_value(getattr(entry, key))
             if current == value:
                 # Stimmt schon (oft unsere eigene Änderung). Ist kein Original
                 # bekannt, nichts merken – sonst stünde der Sollwert als Original da.
@@ -240,7 +216,7 @@ class OverrideEngine:
         # Nicht mehr gesteuerte Werte zurückgeben
         for key in [k for k in originals if k not in desired]:
             original = originals.pop(key)
-            if _plain(getattr(entry, key)) != original:
+            if plain_value(getattr(entry, key)) != original:
                 updates[key] = original
         if not originals:
             self._ov["originals"]["entities"].pop(entry.id, None)
@@ -273,7 +249,7 @@ class OverrideEngine:
         originals = self._originals("devices", device_id)
         updates: dict[str, Any] = {}
         for key, value in desired.items():
-            current = _plain(getattr(device, key, None))
+            current = plain_value(getattr(device, key, None))
             if current == value:
                 continue
             if external or key not in originals:
@@ -281,7 +257,7 @@ class OverrideEngine:
             updates[key] = value
         for key in [k for k in originals if k not in desired]:
             original = originals.pop(key)
-            if _plain(getattr(device, key, None)) != original:
+            if plain_value(getattr(device, key, None)) != original:
                 updates[key] = original
         if not originals:
             self._ov["originals"]["devices"].pop(device_id, None)
@@ -291,7 +267,7 @@ class OverrideEngine:
         if external and self._fighting(key_id):
             _LOGGER.warning(
                 "Device Manager: Gerät %s wird ständig von außen zurückgesetzt – gebe auf",
-                device.name_by_user or device.name or device_id,
+                device_name(device) or device_id,
             )
             return
         try:
@@ -352,7 +328,7 @@ class OverrideEngine:
         if key in stored:
             original = stored[key]
         elif key not in attrs:
-            original = _plain(getattr(device, key, None))
+            original = plain_value(getattr(device, key, None))
         else:
             original = object()  # unbekannt → nie gleich
         if reset or value == original:
@@ -360,7 +336,7 @@ class OverrideEngine:
         else:
             if rec is None:
                 rec = devices[device_id] = {
-                    "name": device.name_by_user or device.name,
+                    "name": device_name(device),
                     "custom": False,
                     "attrs": {},
                     "merge_from": [],
@@ -435,7 +411,7 @@ class OverrideEngine:
         if rec is None:
             device = dr.async_get(self._hass).async_get(device_id)
             rec = self._ov["devices"][device_id] = {
-                "name": (device.name_by_user or device.name) if device else None,
+                "name": device_name(device),
                 "custom": False,
                 "attrs": {},
                 "merge_from": [],
@@ -538,7 +514,7 @@ class OverrideEngine:
             updates = {
                 key: _to_registry(key, value)
                 for key, value in desired.items()
-                if _plain(getattr(device, key, None)) != value
+                if plain_value(getattr(device, key, None)) != value
             }
             if updates:
                 try:
@@ -622,14 +598,14 @@ class OverrideEngine:
             if entry is None:
                 continue
             attrs = device.get("attrs") or {}
-            for key in [k for k, v in attrs.items() if _plain(getattr(entry, k, None)) == v]:
+            for key in [k for k, v in attrs.items() if plain_value(getattr(entry, k, None)) == v]:
                 del attrs[key]
         for registry_id in list(self._ov["entities"]):
             item = self._ov["entities"][registry_id]
             entry = ent_reg.async_get(registry_id)
             if entry is None:
                 continue
-            for key in [k for k in ENTITY_ATTRIBUTES if k in item and _plain(getattr(entry, k)) == item[k]]:
+            for key in [k for k in ENTITY_ATTRIBUTES if k in item and plain_value(getattr(entry, k)) == item[k]]:
                 del item[key]
             if not any(k in item for k in ENTITY_ATTRIBUTES):
                 del self._ov["entities"][registry_id]
@@ -655,14 +631,14 @@ class OverrideEngine:
             if isinstance(device_id, str) and device_id not in names:
                 d = dev_reg.async_get(device_id)
                 names[device_id] = (
-                    {"name": d.name_by_user or d.name or "(ohne Namen)", "exists": True}
+                    {"name": device_name(d) or NO_NAME, "exists": True}
                     if d
                     else {"name": None, "exists": False}
                 )
 
         def entity_row(entry: er.RegistryEntry | None, registry_id: str, key: str, desired: Any) -> dict[str, Any]:
             stored = orig_ent.get(registry_id, {})
-            current = _plain(getattr(entry, key)) if entry else None
+            current = plain_value(getattr(entry, key)) if entry else None
             row = {
                 "registry_id": registry_id,
                 "entity_id": entry.entity_id if entry else (ov["entities"].get(registry_id) or {}).get("entity_id"),
@@ -690,14 +666,14 @@ class OverrideEngine:
             target = item.get("device_id")
             if isinstance(target, str) and target not in device_recs:
                 d = dev_reg.async_get(target)
-                device_recs[target] = {"name": (d.name_by_user or d.name) if d else None}
+                device_recs[target] = {"name": device_name(d)}
         for device_id, rec in device_recs.items():
             note(device_id)
             device = dev_reg.async_get(device_id)
             stored = orig_dev.get(device_id, {})
             changes = []
             for key, desired in (rec.get("attrs") or {}).items():
-                current = _plain(getattr(device, key, None)) if device else None
+                current = plain_value(getattr(device, key, None)) if device else None
                 if key == "via_device_id":
                     for value in (desired, current, stored.get(key)):
                         note(value)

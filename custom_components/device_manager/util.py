@@ -1,0 +1,50 @@
+"""Kleine Hilfen, die mehrere Module brauchen (Geräte, Registry-Werte)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+
+from .const import DOMAIN
+from .store import StoreError
+
+# Anzeige, wenn ein Gerät weder eigenen Namen noch Namen der Integration hat
+NO_NAME = "(ohne Namen)"
+
+
+def plain_value(value: Any) -> Any:
+    """Enum-Werte (EntityCategory, DeviceEntryType, …) als Text, sonst unverändert."""
+    return getattr(value, "value", value)
+
+
+def device_name(device: dr.DeviceEntry | None) -> str | None:
+    """Name eines Geräts wie in HA: vom Nutzer vergebener Name, sonst der der Integration."""
+    if device is None:
+        return None
+    return device.name_by_user or device.name
+
+
+def is_own_device(device: dr.DeviceEntry) -> bool:
+    """Vom Device Manager selbst angelegtes Gerät? Dessen Werte gehören uns –
+    keine fremde Integration setzt sie zurück, also wird direkt geschrieben
+    statt überschrieben."""
+    return any(domain == DOMAIN for domain, *_ in device.identifiers)
+
+
+def create_own_device(
+    hass: HomeAssistant, name: str, manufacturer: str | None = None, model: str | None = None
+) -> dr.DeviceEntry:
+    """Neues eigenes Gerät in HA anlegen (Kennung (DOMAIN, zufällige ID), ohne Entitäten)."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        raise StoreError("not_ready", "Device Manager ist nicht eingerichtet.")
+    return dr.async_get(hass).async_get_or_create(
+        config_entry_id=entries[0].entry_id,
+        identifiers={(DOMAIN, uuid.uuid4().hex)},
+        name=name,
+        manufacturer=manufacturer,
+        model=model,
+    )

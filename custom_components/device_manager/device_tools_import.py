@@ -35,23 +35,13 @@ from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import load_json
 
+from .const import DEVICE_ATTRIBUTES, ENTITY_ATTRIBUTES
+from .util import NO_NAME, device_name, plain_value
+
 _LOGGER = logging.getLogger(__name__)
 
 DT_DOMAIN = "device_tools"
 DT_STORE_KEY = "device_tools.original_data"
-
-DEVICE_ATTRIBUTES = (
-    "manufacturer",
-    "model",
-    "model_id",
-    "sw_version",
-    "hw_version",
-    "serial_number",
-    "via_device_id",
-    "configuration_url",
-    "entry_type",
-)
-ENTITY_ATTRIBUTES = ("device_id", "entity_category")
 
 # Sollwerte, die „leer“ bedeuten
 _EMPTY_SENTINELS = {("entity_category", "default"), ("entry_type", "none")}
@@ -66,11 +56,6 @@ async def async_dt_installed(hass: HomeAssistant) -> bool:
     except IntegrationNotFound:
         return False
     return True
-
-
-def _plain(value: Any) -> Any:
-    """Enum-Werte (EntityCategory, DeviceEntryType) als Text, sonst unverändert."""
-    return getattr(value, "value", value)
 
 
 def _desired(key: str, value: Any) -> Any:
@@ -112,7 +97,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
         device = devices.async_get(device_id)
         device_info[device_id] = (
             {
-                "name": device.name_by_user or device.name or "(ohne Namen)",
+                "name": device_name(device) or NO_NAME,
                 "exists": True,
             }
             if device
@@ -144,7 +129,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
         Speicher – dann ist das Original hier nicht bekannt.
         """
         entry = note_entity(entity_id)
-        current = _plain(getattr(entry, key, None)) if entry else None
+        current = plain_value(getattr(entry, key, None)) if entry else None
         stored = originals["entities"].get(entity_id, {})
         original = stored[key] if key in stored else (current if original_known else None)
         if key == "device_id":
@@ -165,7 +150,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
     ) -> dict[str, Any]:
         """Eine Geräte-Eigenschaft: Soll / Ist / Original."""
         device = devices.async_get(device_id)
-        current = _plain(getattr(device, key, None)) if device else None
+        current = plain_value(getattr(device, key, None)) if device else None
         stored = originals["devices"].get(device_id, {})
         original = stored[key] if key in stored else (current if original_known else None)
         if key == "via_device_id":
@@ -247,7 +232,7 @@ async def async_device_tools_inventory(hass: HomeAssistant) -> dict[str, Any]:
             "target_id": target_id,
             "target_name": data.get("modification_entry_name"),
             "custom_device": bool(data.get("modification_is_custom_entry")),
-            "state": _plain(entry.state),
+            "state": plain_value(entry.state),
             "disabled": entry.disabled_by is not None,
             "changes": [],  # Eigenschaften des Ziels
             "entities": [],  # zugeordnete / zusammengeführte Entitäten

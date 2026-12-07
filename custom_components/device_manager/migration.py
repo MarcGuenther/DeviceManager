@@ -29,7 +29,6 @@ und erst dann lässt sich zuverlässig erkennen, welche Sollwerte gar nichts
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import datetime
 from typing import Any
 
@@ -37,9 +36,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
-from .const import BOOT_KEY, DOMAIN
+from .const import BOOT_KEY
 from .device_tools_import import DT_DOMAIN, async_dt_installed
 from .store import DeviceManagerStore, StoreError
+from .util import create_own_device, device_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ async def async_wizard_status(hass: HomeAssistant, store: DeviceManagerStore, en
         "entities": len(ov["entities"]),
         "custom_pending": [_device_label(hass, store, d) for d in pending],
         "replaced": [
-            {"old": old, "new": new, "name": _device_name(hass, new) or old}
+            {"old": old, "new": new, "name": _name_of(hass, new) or old}
             for old, new in (ov.get("replaced") or {}).items()
         ],
         "references": _references(hass, old_ids),
@@ -95,16 +95,16 @@ async def async_wizard_status(hass: HomeAssistant, store: DeviceManagerStore, en
     }
 
 
-def _device_name(hass: HomeAssistant, device_id: str) -> str | None:
-    device = dr.async_get(hass).async_get(device_id)
-    return (device.name_by_user or device.name) if device else None
+def _name_of(hass: HomeAssistant, device_id: str) -> str | None:
+    """Name des Geräts mit dieser ID (None = gibt es nicht)."""
+    return device_name(dr.async_get(hass).async_get(device_id))
 
 
 def _device_label(hass: HomeAssistant, store: DeviceManagerStore, device_id: str) -> dict[str, Any]:
     rec = store.overrides["devices"].get(device_id) or {}
     return {
         "id": device_id,
-        "name": _device_name(hass, device_id) or rec.get("name") or device_id,
+        "name": _name_of(hass, device_id) or rec.get("name") or device_id,
         "exists": dr.async_get(hass).async_get(device_id) is not None,
     }
 
@@ -183,10 +183,6 @@ async def async_create_own_devices(
     """
     if store.overrides["active"]:
         raise StoreError("overrides_active", "Das Überschreiben ist schon aktiv.")
-    entries = hass.config_entries.async_entries(DOMAIN)
-    if not entries:
-        raise StoreError("not_ready", "Device Manager ist nicht eingerichtet.")
-    own_entry = entries[0]
     dev_reg = dr.async_get(hass)
     ov = store.overrides
     created: list[dict[str, Any]] = []
@@ -196,10 +192,9 @@ async def async_create_own_devices(
         old = dev_reg.async_get(old_id)
         attrs = rec.get("attrs") or {}
         name = (old.name if old else None) or rec.get("name") or "Gerät"
-        new = dev_reg.async_get_or_create(
-            config_entry_id=own_entry.entry_id,
-            identifiers={(DOMAIN, uuid.uuid4().hex)},
-            name=name,
+        new = create_own_device(
+            hass,
+            name,
             manufacturer=attrs.get("manufacturer") or (old.manufacturer if old else None),
             model=attrs.get("model") or (old.model if old else None),
         )

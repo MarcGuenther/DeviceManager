@@ -191,7 +191,7 @@ class HaSync:
             bus.async_listen(ar.EVENT_AREA_REGISTRY_UPDATED, self._on_area_event),
             bus.async_listen(EVENT_STATE_CHANGED, self._on_state_changed),
             bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_device_event),
-            bus.async_listen("label_registry_updated", self._on_label_event),
+            bus.async_listen(lr.EVENT_LABEL_REGISTRY_UPDATED,self._on_label_event),
         ]
 
         @callback

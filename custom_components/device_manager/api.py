@@ -11,7 +11,6 @@ Das Panel ruft sie mit hass.callWS({type: "device_manager/...", ...}) auf.
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
 import voluptuous as vol
@@ -26,9 +25,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integrations
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
-from .device_tools_import import async_device_tools_inventory, build_import
+from .device_tools_import import DT_DOMAIN, async_device_tools_inventory, build_import
 from .ha_sync import HaSync, get_persons
-from .overrides import is_own_device
+from .util import NO_NAME, create_own_device, device_name, is_own_device
 from .migration import (
     async_create_own_devices,
     async_remove_device_tools_entries,
@@ -164,7 +163,7 @@ async def ws_data(
         {
             "id": device.id,
             # Wie HA selbst: vom Nutzer vergebener Name, sonst Name der Integration
-            "name": device.name_by_user or device.name or "(ohne Namen)",
+            "name": device_name(device) or NO_NAME,
             "name_original": device.name,  # Name der Integration
             "renamed": bool(device.name_by_user),
             # vom Device Manager angelegt: Werte werden direkt gesetzt, nie überschrieben
@@ -512,16 +511,12 @@ async def ws_device_create(
 ) -> None:
     """Neues eigenes Gerät des Device Managers in HA anlegen.
 
-    Es gehört zum Eintrag des Device Managers (Kennung (DOMAIN, uuid)) und
+    Es gehört zum Eintrag des Device Managers (siehe create_own_device) und
     hat zunächst keine Entitäten. Optional wird es gleich einer Kategorie,
     einem Bereich (auch Unterbereich), einer Person oder einem Label
     zugeordnet. Antwort: {"device_id": ...}
     """
     if (store := _get_store(hass, connection, msg)) is None:
-        return
-    entries = hass.config_entries.async_entries(DOMAIN)
-    if not entries:
-        connection.send_error(msg["id"], "not_ready", "Device Manager ist nicht eingerichtet.")
         return
     name = msg["name"].strip()
     if not name:
@@ -531,14 +526,16 @@ async def ws_device_create(
     if person_id not in (None, UNASSIGNED_ID) and person_id not in {p["id"] for p in get_persons(hass)}:
         connection.send_error(msg["id"], "not_found", "Die Person wurde nicht gefunden.")
         return
-    dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get_or_create(
-        config_entry_id=entries[0].entry_id,
-        identifiers={(DOMAIN, uuid.uuid4().hex)},
-        name=name,
-        manufacturer=(msg.get("manufacturer") or "").strip() or None,
-        model=(msg.get("model") or "").strip() or None,
-    )
+    try:
+        device = create_own_device(
+            hass,
+            name,
+            manufacturer=(msg.get("manufacturer") or "").strip() or None,
+            model=(msg.get("model") or "").strip() or None,
+        )
+    except StoreError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
     sync = _get_sync(hass)
     ids = [device.id]
     try:
@@ -1270,7 +1267,7 @@ async def ws_overrides_set_active(
         return
     try:
         await engine.async_set_active(
-            msg["active"], len(hass.config_entries.async_entries("device_tools"))
+            msg["active"], len(hass.config_entries.async_entries(DT_DOMAIN))
         )
     except StoreError as err:
         connection.send_error(msg["id"], err.code, str(err))
@@ -1290,7 +1287,7 @@ async def ws_overrides_overview(
     if _get_store(hass, connection, msg) is None:
         return
     result = hass.data[DOMAIN]["engine"].overview()
-    result["device_tools_entries"] = len(hass.config_entries.async_entries("device_tools"))
+    result["device_tools_entries"] = len(hass.config_entries.async_entries(DT_DOMAIN))
     result["restart_pending"] = restart_pending(hass, hass.data[DOMAIN]["store"])
     connection.send_result(msg["id"], result)
 

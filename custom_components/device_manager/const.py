@@ -45,6 +45,21 @@ OFFER_VIEWS = ("areas", "labels", "persons")
 SUB_AREA_SEPARATOR = " · "
 MAX_NAME_LENGTH = 50
 
+# Eigenschaften, die sich überschreiben lassen (overrides.py) bzw. die Device
+# Tools ändern kann (device_tools_import.py)
+DEVICE_ATTRIBUTES = (
+    "manufacturer",
+    "model",
+    "model_id",
+    "sw_version",
+    "hw_version",
+    "serial_number",
+    "via_device_id",
+    "configuration_url",
+    "entry_type",
+)
+ENTITY_ATTRIBUTES = ("device_id", "entity_category")
+
 # Kategorien, die beim allerersten Start angelegt werden (danach frei änderbar).
 DEFAULT_CATEGORIES = [
     {"id": "devices", "name": "Geräte", "icon": "mdi:devices"},
