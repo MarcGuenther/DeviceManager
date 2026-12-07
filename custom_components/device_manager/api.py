@@ -1,12 +1,10 @@
 """WebSocket-Befehle, über die das Panel mit dem Backend spricht.
 
-Jeder Befehl ist eine Funktion mit Dekoratoren (C#: ungefähr wie Attribute an
-einer Controller-Action):
-- websocket_command: Name des Befehls ("type") und Schema der Parameter
-- require_admin:     nur für Administratoren
-- async_response:    die Funktion ist async (darf also awaiten, z. B. Speichern)
-- _with_store:       gemeinsamer Rahmen – holt den Store und meldet Fehler
-                     (StoreError) ans Panel, siehe unten
+Jeder Befehl ist eine Funktion mit dem Dekorator _command(name, schema)
+(C#: ungefähr wie ein Attribut an einer Controller-Action). Er legt den Namen
+("device_manager/<name>") und das Schema der Parameter fest, erlaubt den
+Befehl nur Administratoren, holt den Store und meldet Fehler (StoreError) ans
+Panel. Angemeldet werden alle so markierten Befehle in async_register_api.
 
 Das Panel ruft sie mit hass.callWS({type: "device_manager/...", ...}) auf.
 """
@@ -74,84 +72,52 @@ SETTINGS_SCHEMA = vol.Schema(
 )
 
 
+# ---------------------------------------------------------------------- Gemeinsamer Rahmen
+
+Connection = websocket_api.ActiveConnection
+Msg = dict[str, Any]
+StoreHandler = Callable[[HomeAssistant, Connection, Msg, DeviceManagerStore], Awaitable[None]]
+
+# Alle mit _command markierten Befehle (in der Reihenfolge im Quelltext)
+_COMMANDS: list[Callable[..., Any]] = []
+
+
+def _command(name: str, fields: dict[Any, Any] | None = None) -> Callable[[StoreHandler], Any]:
+    """Befehl "device_manager/<name>" mit diesen Parametern (fields) festlegen.
+
+    Der Befehl ist nur für Administratoren, läuft async und bekommt den Store
+    als vierten Parameter. Ist die Integration nicht eingerichtet, kommt
+    „not_ready“ zurück. Ein StoreError (aus Store, Abgleich, Mechanik oder den
+    Prüfungen unten) wird als Fehlerantwort mit Code und Text ans Panel gesendet.
+    """
+
+    def decorate(handler: StoreHandler) -> Any:
+        @functools.wraps(handler)
+        async def run(hass: HomeAssistant, connection: Connection, msg: Msg) -> None:
+            store = hass.data.get(DOMAIN, {}).get("store")
+            if store is None:
+                connection.send_error(msg["id"], "not_ready", "Device Manager ist nicht eingerichtet.")
+                return
+            try:
+                await handler(hass, connection, msg, store)
+            except StoreError as err:
+                connection.send_error(msg["id"], err.code, str(err))
+
+        schema = {vol.Required("type"): f"{DOMAIN}/{name}", **(fields or {})}
+        command = websocket_api.websocket_command(schema)(
+            websocket_api.require_admin(websocket_api.async_response(run))
+        )
+        _COMMANDS.append(command)
+        return command
+
+    return decorate
+
+
 @callback
 def async_register_api(hass: HomeAssistant) -> None:
     """Alle Befehle bei Home Assistant anmelden (einmal in async_setup)."""
-    for command in (
-        ws_data,
-        ws_category_create,
-        ws_category_update,
-        ws_category_delete,
-        ws_category_move,
-        ws_category_collapse,
-        ws_category_collapse_all,
-        ws_device_assign,
-        ws_device_create,
-        ws_device_delete,
-        ws_entity_move,
-        ws_device_merge,
-        ws_device_unmerge,
-        ws_device_assign_person,
-        ws_device_set_area,
-        ws_area_create_sub,
-        ws_area_update_sub,
-        ws_area_delete_sub,
-        ws_area_create,
-        ws_area_update,
-        ws_area_delete,
-        ws_area_move,
-        ws_device_set_labels,
-        ws_entity_set_labels,
-        ws_device_update_info,
-        ws_device_set_description,
-        ws_label_create,
-        ws_label_update,
-        ws_label_delete,
-        ws_person_update,
-        ws_settings_preview,
-        ws_settings_save,
-        ws_device_tools_inventory,
-        ws_device_tools_import,
-        ws_overrides_set_active,
-        ws_overrides_overview,
-        ws_import_dt_status,
-        ws_import_dt_create_devices,
-        ws_import_dt_remove,
-    ):
+    for command in _COMMANDS:
         websocket_api.async_register_command(hass, command)
-
-
-# ---------------------------------------------------------------------- Gemeinsamer Rahmen
-
-StoreHandler = Callable[
-    [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], DeviceManagerStore],
-    Awaitable[None],
-]
-
-
-def _with_store(handler: StoreHandler) -> Callable[..., Awaitable[None]]:
-    """Gemeinsamer Rahmen aller Befehle.
-
-    - Store holen; ist die Integration nicht eingerichtet, „not_ready“ melden.
-    - Der Befehl bekommt den Store als vierten Parameter.
-    - Ein StoreError (aus Store, Abgleich, Mechanik oder den Prüfungen unten)
-      wird als Fehlerantwort mit seinem Code und Text ans Panel gesendet.
-    """
-
-    @functools.wraps(handler)
-    async def run(
-        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-    ) -> None:
-        store = hass.data.get(DOMAIN, {}).get("store")
-        if store is None:
-            connection.send_error(msg["id"], "not_ready", "Device Manager ist nicht eingerichtet.")
-            return
-        try:
-            await handler(hass, connection, msg, store)
-        except StoreError as err:
-            connection.send_error(msg["id"], err.code, str(err))
-
-    return run
 
 
 def _get_sync(hass: HomeAssistant) -> HaSync:
@@ -185,25 +151,20 @@ def _require_person(hass: HomeAssistant, person_id: str | None) -> None:
 # ---------------------------------------------------------------------- Gesamtdaten
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/data"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("data")
 async def ws_data(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Alles, was das Panel anzeigt (Aufbau siehe panel_data.py)."""
     connection.send_result(msg["id"], await async_build_panel_data(hass, store, _get_engine(hass)))
 
+
 # ---------------------------------------------------------------------- Kategorien
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/create",
     {
-        vol.Required("type"): f"{DOMAIN}/category/create",
         vol.Required("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("parent_id"): PARENT_SCHEMA,
@@ -213,14 +174,8 @@ async def ws_data(
         vol.Optional("color"): DEFAULT_COLOR_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_create(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Kategorie anlegen."""
     category = await store.async_create_category(
@@ -235,9 +190,9 @@ async def ws_category_create(
     connection.send_result(msg["id"], category)
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/update",
     {
-        vol.Required("type"): f"{DOMAIN}/category/update",
         vol.Required("category_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
@@ -248,14 +203,8 @@ async def ws_category_create(
         vol.Optional("color"): DEFAULT_COLOR_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_update(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Kategorie ändern."""
     category = await store.async_update_category(
@@ -271,20 +220,14 @@ async def ws_category_update(
     connection.send_result(msg["id"], category)
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/delete",
     {
-        vol.Required("type"): f"{DOMAIN}/category/delete",
         vol.Required("category_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_delete(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Kategorie löschen."""
     await store.async_delete_category(msg["category_id"])
@@ -292,23 +235,17 @@ async def ws_category_delete(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/move",
     {
-        vol.Required("type"): f"{DOMAIN}/category/move",
         vol.Required("category_id"): cv.string,
         vol.Required("parent_id"): PARENT_SCHEMA,  # null = Hauptkategorie
         # Position unter den neuen Geschwistern; fehlt/null = ans Ende
         vol.Optional("index"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0))),
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_move(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Kategorie umhängen bzw. umsortieren."""
     await store.async_move_category(msg["category_id"], msg["parent_id"], msg.get("index"))
@@ -316,41 +253,29 @@ async def ws_category_move(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/collapse",
     {
-        vol.Required("type"): f"{DOMAIN}/category/collapse",
         vol.Required("category_id"): cv.string,  # auch "unassigned"
         vol.Required("collapsed"): cv.boolean,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_collapse(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Eine Kategorie auf- oder zuklappen."""
     await store.async_set_collapsed(msg["category_id"], msg["collapsed"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "category/collapse_all",
     {
-        vol.Required("type"): f"{DOMAIN}/category/collapse_all",
         vol.Required("collapsed"): cv.boolean,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_category_collapse_all(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Alle Ebenen auf einmal auf- oder zuklappen (ein Speichern, ein Event)."""
     await store.async_set_all_collapsed(msg["collapsed"])
@@ -360,22 +285,16 @@ async def ws_category_collapse_all(
 # ---------------------------------------------------------------------- Geräte
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/assign",
     {
-        vol.Required("type"): f"{DOMAIN}/device/assign",
         vol.Required("device_ids"): IDS_SCHEMA,
         # None oder "unassigned" = nach „Nicht zugeordnet“
         vol.Required("category_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_assign(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Geräte einer Kategorie zuordnen."""
     _require_devices(hass, msg["device_ids"])
@@ -384,9 +303,9 @@ async def ws_device_assign(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/create",
     {
-        vol.Required("type"): f"{DOMAIN}/device/create",
         vol.Required("name"): vol.All(cv.string, vol.Length(min=1, max=250)),
         vol.Optional("manufacturer"): vol.Any(None, vol.All(cv.string, vol.Length(max=250))),
         vol.Optional("model"): vol.Any(None, vol.All(cv.string, vol.Length(max=250))),
@@ -397,14 +316,8 @@ async def ws_device_assign(
         vol.Optional("label_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_create(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Neues eigenes Gerät des Device Managers in HA anlegen.
 
@@ -439,20 +352,14 @@ async def ws_device_create(
     connection.send_result(msg["id"], {"device_id": device.id})
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/delete",
     {
-        vol.Required("type"): f"{DOMAIN}/device/delete",
         vol.Required("device_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_delete(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Eigenes Gerät löschen; seine Entitäten kehren zum ursprünglichen Gerät zurück."""
     await _get_engine(hass).async_delete_own_device(msg["device_id"])
@@ -460,84 +367,60 @@ async def ws_device_delete(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "entity/move",
     {
-        vol.Required("type"): f"{DOMAIN}/entity/move",
         vol.Required("entity_ids"): IDS_SCHEMA,
         vol.Required("device_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_entity_move(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Entitäten einem anderen Gerät zuordnen (über die Überschreib-Mechanik)."""
     await _get_engine(hass).async_set_entity_device(msg["entity_ids"], msg["device_id"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/merge",
     {
-        vol.Required("type"): f"{DOMAIN}/device/merge",
         vol.Required("source_ids"): IDS_SCHEMA,
         vol.Required("target_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_merge(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Geräte zusammenfassen: Entitäten der Quellen gehören künftig zum Ziel."""
     await _get_engine(hass).async_merge_devices(msg["source_ids"], msg["target_id"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/unmerge",
     {
-        vol.Required("type"): f"{DOMAIN}/device/unmerge",
         vol.Required("device_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_unmerge(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Zusammenfassung lösen: Entitäten kehren zum Quellgerät zurück."""
     await _get_engine(hass).async_unmerge_device(msg["device_id"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/assign_person",
     {
-        vol.Required("type"): f"{DOMAIN}/device/assign_person",
         vol.Required("device_ids"): IDS_SCHEMA,
         # None oder "unassigned" = nach „Ohne Person“
         vol.Required("person_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_assign_person(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Geräte einer Person zuordnen. Wird nur in unserem Store gespeichert."""
     _require_devices(hass, msg["device_ids"])
@@ -548,9 +431,9 @@ async def ws_device_assign_person(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/update_info",
     {
-        vol.Required("type"): f"{DOMAIN}/device/update_info",
         vol.Required("device_id"): cv.string,
         # "name" oder eine der Geräteinformationen (DEVICE_INFO_ATTRS)
         vol.Required("key"): vol.In(("name", *DEVICE_INFO_ATTRS)),
@@ -560,14 +443,8 @@ async def ws_device_assign_person(
         vol.Optional("reset", default=False): cv.boolean,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_update_info(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Name oder Geräteinformation eines Geräts ändern (Regeln siehe
     OverrideEngine.async_update_device_info)."""
@@ -578,22 +455,16 @@ async def ws_device_update_info(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/set_description",
     {
-        vol.Required("type"): f"{DOMAIN}/device/set_description",
         vol.Required("device_id"): cv.string,
         # freier, auch mehrzeiliger Text; "" / null = keine Beschreibung
         vol.Optional("description"): vol.Any(None, vol.All(cv.string, vol.Length(max=2000))),
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_set_description(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Beschreibung eines Geräts setzen – nur in den eigenen Daten, nicht in HA."""
     await store.async_set_device_description(msg["device_id"], msg.get("description"))
@@ -603,22 +474,16 @@ async def ws_device_set_description(
 # ---------------------------------------------------------------------- Bereiche (schreiben in HA)
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/set_area",
     {
-        vol.Required("type"): f"{DOMAIN}/device/set_area",
         vol.Required("device_ids"): IDS_SCHEMA,
         # None oder "unassigned" = kein Bereich
         vol.Required("area_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_set_area(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Bereich von Geräten in HA setzen."""
     area_id = msg["area_id"] if _is_chosen(msg["area_id"]) else None
@@ -626,23 +491,17 @@ async def ws_device_set_area(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/create_sub",
     {
-        vol.Required("type"): f"{DOMAIN}/area/create_sub",
         vol.Required("parent_id"): cv.string,
         vol.Required("name"): NAME_SCHEMA,  # Kurzname, z. B. „Bett links“
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("color"): DEFAULT_COLOR_SCHEMA,  # Label-Farbe (Label-Modus)
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_create_sub(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Unterbereich anlegen (wird in HA als „Haupt · Kurz“ angelegt)."""
     area_id = await _get_sync(hass).async_create_sub_area(
@@ -651,23 +510,17 @@ async def ws_area_create_sub(
     connection.send_result(msg["id"], {"area_id": area_id})
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/update_sub",
     {
-        vol.Required("type"): f"{DOMAIN}/area/update_sub",
         vol.Required("area_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("color"): DEFAULT_COLOR_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_update_sub(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Kurzname/Icon eines Unterbereichs ändern."""
     await _get_sync(hass).async_update_sub_area(
@@ -676,42 +529,30 @@ async def ws_area_update_sub(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/delete_sub",
     {
-        vol.Required("type"): f"{DOMAIN}/area/delete_sub",
         vol.Required("area_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_delete_sub(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Unterbereich in HA löschen; seine Geräte kommen in den Hauptbereich."""
     await _get_sync(hass).async_delete_sub_area(msg["area_id"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/create",
     {
-        vol.Required("type"): f"{DOMAIN}/area/create",
         vol.Required("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("floor_id"): OPTIONAL_ID_SCHEMA,  # null/"" = keine Etage
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_create(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Hauptbereich in HA anlegen."""
     area_id = await _get_sync(hass).async_create_area(
@@ -720,9 +561,9 @@ async def ws_area_create(
     connection.send_result(msg["id"], {"area_id": area_id})
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/update",
     {
-        vol.Required("type"): f"{DOMAIN}/area/update",
         vol.Required("area_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
@@ -730,14 +571,8 @@ async def ws_area_create(
         vol.Optional("floor_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_update(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Hauptbereich ändern (Unterbereiche werden mit umbenannt)."""
     await _get_sync(hass).async_update_area(
@@ -746,9 +581,9 @@ async def ws_area_update(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/move",
     {
-        vol.Required("type"): f"{DOMAIN}/area/move",
         vol.Required("area_id"): cv.string,
         # Hauptbereich (→ wird Unterbereich) oder null (→ wird Hauptbereich)
         vol.Required("parent_id"): OPTIONAL_ID_SCHEMA,
@@ -756,14 +591,8 @@ async def ws_area_update(
         vol.Optional("floor_id"): OPTIONAL_ID_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_move(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Bereich umhängen: zum Unterbereich, zum Hauptbereich, auf eine andere Etage."""
     await _get_sync(hass).async_move_area(
@@ -772,21 +601,15 @@ async def ws_area_move(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "area/delete",
     {
-        vol.Required("type"): f"{DOMAIN}/area/delete",
         vol.Required("area_id"): cv.string,
         vol.Optional("delete_subs", default=True): cv.boolean,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_area_delete(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Hauptbereich in HA löschen, wahlweise samt Unterbereichen."""
     await _get_sync(hass).async_delete_area(msg["area_id"], msg["delete_subs"])
@@ -796,67 +619,49 @@ async def ws_area_delete(
 # ---------------------------------------------------------------------- Labels (schreiben in HA)
 
 
-@websocket_api.websocket_command(
+@_command(
+    "device/set_labels",
     {
-        vol.Required("type"): f"{DOMAIN}/device/set_labels",
         vol.Required("device_ids"): IDS_SCHEMA,
         vol.Optional("add", default=[]): [cv.string],
         vol.Optional("remove", default=[]): [cv.string],
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_device_set_labels(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Normale Labels an Geräten hinzufügen/entfernen (Personen-Labels nicht)."""
     await _get_sync(hass).async_set_device_labels(msg["device_ids"], msg["add"], msg["remove"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "entity/set_labels",
     {
-        vol.Required("type"): f"{DOMAIN}/entity/set_labels",
         vol.Required("entity_ids"): IDS_SCHEMA,
         vol.Optional("add", default=[]): [cv.string],
         vol.Optional("remove", default=[]): [cv.string],
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_entity_set_labels(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Normale Labels an Entitäten hinzufügen/entfernen (direkt in HA)."""
     await _get_sync(hass).async_set_entity_labels(msg["entity_ids"], msg["add"], msg["remove"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "label/create",
     {
-        vol.Required("type"): f"{DOMAIN}/label/create",
         vol.Required("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
         vol.Optional("color"): COLOR_SCHEMA,
         vol.Optional("description"): DESCRIPTION_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_label_create(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Label in HA anlegen."""
     label_id = await _get_sync(hass).async_create_label(
@@ -865,9 +670,9 @@ async def ws_label_create(
     connection.send_result(msg["id"], {"label_id": label_id})
 
 
-@websocket_api.websocket_command(
+@_command(
+    "label/update",
     {
-        vol.Required("type"): f"{DOMAIN}/label/update",
         vol.Required("label_id"): cv.string,
         vol.Optional("name"): NAME_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
@@ -875,14 +680,8 @@ async def ws_label_create(
         vol.Optional("description"): DESCRIPTION_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_label_update(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Label umbenennen bzw. Icon/Farbe ändern."""
     await _get_sync(hass).async_update_label(
@@ -891,20 +690,14 @@ async def ws_label_update(
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command(
+@_command(
+    "label/delete",
     {
-        vol.Required("type"): f"{DOMAIN}/label/delete",
         vol.Required("label_id"): cv.string,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_label_delete(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Label in HA löschen (wird auch von allen Geräten und Entitäten entfernt)."""
     await _get_sync(hass).async_delete_label(msg["label_id"])
@@ -914,23 +707,17 @@ async def ws_label_delete(
 # ---------------------------------------------------------------------- Personen
 
 
-@websocket_api.websocket_command(
+@_command(
+    "person/update",
     {
-        vol.Required("type"): f"{DOMAIN}/person/update",
         vol.Required("person_id"): cv.string,
         # Jeweils: fehlt = unverändert, "" / null = keins
         vol.Optional("color"): COLOR_SCHEMA,
         vol.Optional("icon"): ICON_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_person_update(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Farbe/Icon einer Person setzen (bei uns gespeichert, aufs Personen-Label übertragen)."""
     # Keine Prüfung, ob es die Person gibt: Direkt nach dem Anlegen (person/create
@@ -946,20 +733,14 @@ async def ws_person_update(
 # ---------------------------------------------------------------------- Einstellungen
 
 
-@websocket_api.websocket_command(
+@_command(
+    "settings/preview",
     {
-        vol.Required("type"): f"{DOMAIN}/settings/preview",
         vol.Required("settings"): SETTINGS_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_settings_preview(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Was würde sich in HA ändern, wenn diese Einstellungen gälten? (Liste von Sätzen)"""
     connection.send_result(
@@ -967,20 +748,14 @@ async def ws_settings_preview(
     )
 
 
-@websocket_api.websocket_command(
+@_command(
+    "settings/save",
     {
-        vol.Required("type"): f"{DOMAIN}/settings/save",
         vol.Required("settings"): SETTINGS_SCHEMA,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_settings_save(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Einstellungen übernehmen (wandelt Unterbereiche bei Bedarf um, gleicht Labels ab)."""
     settings = await _get_sync(hass).async_apply_settings(msg["settings"])
@@ -990,34 +765,22 @@ async def ws_settings_save(
 # ---------------------------------------------------------------------- Device Tools
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/inventory"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("device_tools/inventory")
 async def ws_device_tools_inventory(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Alle Änderungen der Integration Device Tools auflisten (nur lesen)."""
     connection.send_result(msg["id"], await async_inventory(hass, store, _get_engine(hass)))
 
 
-@websocket_api.websocket_command(
+@_command(
+    "overrides/set_active",
     {
-        vol.Required("type"): f"{DOMAIN}/overrides/set_active",
         vol.Required("active"): cv.boolean,
     }
 )
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
 async def ws_overrides_set_active(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Überschreiben ein-/ausschalten; Aus schreibt alle Originalwerte zurück."""
     engine = _get_engine(hass)
@@ -1025,15 +788,9 @@ async def ws_overrides_set_active(
     connection.send_result(msg["id"], engine.status())
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/overrides/overview"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("overrides/overview")
 async def ws_overrides_overview(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Eigene Sollwerte mit Original und aktuellem Wert (⇄-Übersicht)."""
     result = _get_engine(hass).overview()
@@ -1042,15 +799,9 @@ async def ws_overrides_overview(
     connection.send_result(msg["id"], result)
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/device_tools/import"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("device_tools/import")
 async def ws_device_tools_import(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Sollwerte aller Device-Tools-Einträge übernehmen (siehe migration.async_import)."""
     connection.send_result(msg["id"], await async_import(hass, store))
@@ -1059,44 +810,26 @@ async def ws_device_tools_import(
 # ---------------------------------------------------------------------- Import-Assistent Device Tools
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/status"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("import/device_tools/status")
 async def ws_import_dt_status(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Stand des Umstiegs (der Assistent leitet daraus die Schritte ab)."""
     connection.send_result(msg["id"], await async_wizard_status(hass, store, _get_engine(hass)))
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/create_devices"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("import/device_tools/create_devices")
 async def ws_import_dt_create_devices(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Eigene Geräte für die von Device Tools angelegten Geräte anlegen."""
     created = await async_create_own_devices(hass, store, _get_sync(hass))
     connection.send_result(msg["id"], {"created": created})
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import/device_tools/remove_entries"})
-@websocket_api.require_admin
-@websocket_api.async_response
-@_with_store
+@_command("import/device_tools/remove_entries")
 async def ws_import_dt_remove(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-    store: DeviceManagerStore,
+    hass: HomeAssistant, connection: Connection, msg: Msg, store: DeviceManagerStore
 ) -> None:
     """Alle Einträge von Device Tools löschen (Device Tools nimmt seine Änderungen zurück)."""
     removed = await async_remove_device_tools_entries(hass, store)
