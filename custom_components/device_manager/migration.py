@@ -37,7 +37,12 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 
 from .const import BOOT_KEY
-from .device_tools_import import DT_DOMAIN, async_dt_installed
+from .device_tools_import import (
+    DT_DOMAIN,
+    async_device_tools_inventory,
+    async_dt_installed,
+    build_import,
+)
 from .store import DeviceManagerStore, StoreError
 from .util import create_own_device, device_name
 
@@ -240,6 +245,55 @@ def _remap(store: DeviceManagerStore, old_id: str, new_id: str) -> None:
     for mapping in (store.assignments, store.person_assignments, store.sub_area_members):
         if old_id in mapping:
             mapping[new_id] = mapping[old_id]
+
+
+# ---------------------------------------------------------------------- Daten übernehmen, einschalten
+
+
+async def async_inventory(hass: HomeAssistant, store: DeviceManagerStore, engine: Any) -> dict[str, Any]:
+    """Bestandsaufnahme von Device Tools; je Eintrag zusätzlich "imported":
+    wann er übernommen wurde (oder None), dazu der Stand der Mechanik."""
+    inventory = await async_device_tools_inventory(hass)
+    imported = store.overrides["imported"]
+    for item in inventory["entries"]:
+        item["imported"] = (imported.get(item["entry_id"]) or {}).get("at")
+    inventory["overrides"] = engine.status()
+    return inventory
+
+
+async def async_import(hass: HomeAssistant, store: DeviceManagerStore) -> dict[str, Any]:
+    """Sollwerte aller Device-Tools-Einträge in den eigenen Speicher übernehmen.
+
+    In HA ändert sich dabei nichts. Erneutes Übernehmen ersetzt den vorigen
+    Stand – deshalb nur, solange das Überschreiben noch aus ist.
+    Liefert Anzahlen und die übersprungenen Einträge (Texte).
+    """
+    if store.overrides["active"]:
+        raise StoreError(
+            "overrides_active", "Das Überschreiben ist aktiv – Übernehmen ist nicht mehr möglich."
+        )
+    result = build_import(hass, await async_device_tools_inventory(hass))
+    await store.async_import_overrides(result["devices"], result["entities"], result["imported"])
+    return {
+        "devices": len(result["devices"]),
+        "entities": len(result["entities"]),
+        "entries": len(result["imported"]),
+        "skipped": result["skipped"],
+    }
+
+
+async def async_set_active(
+    hass: HomeAssistant, store: DeviceManagerStore, engine: Any, active: bool
+) -> None:
+    """Überschreiben ein-/ausschalten. Ein geht erst nach dem Neustart, der auf
+    das Entfernen von Device Tools folgt (und nur ohne Device-Tools-Einträge)."""
+    if active and restart_pending(hass, store):
+        raise StoreError(
+            "restart_pending",
+            "Erst Home Assistant neu starten – Device Tools wurde gerade entfernt, "
+            "die echten Originalwerte stehen erst nach dem Neustart fest.",
+        )
+    await engine.async_set_active(active, len(hass.config_entries.async_entries(DT_DOMAIN)))
 
 
 # ---------------------------------------------------------------------- Device Tools entfernen

@@ -303,6 +303,33 @@ class OverrideEngine:
 
     # ------------------------------------------------------------------ Bearbeiten
 
+    async def async_update_device_info(
+        self, device_id: str, key: str, value: str | None, reset: bool = False
+    ) -> None:
+        """Name oder Geräteinformation ändern (Dialog „Geräteinformation“).
+
+        Name: in HA der eigene Name (wie Umbenennen in HA); leer oder reset =
+              wieder der Name der Integration. Bei eigenen Geräten ist der
+              Gerätename selbst unserer (leer = unverändert).
+        Übrige Informationen (Hersteller, Modell, …): gehören der Integration
+              und würden von ihr zurückgesetzt – deshalb als Sollwert
+              (siehe async_set_device_attr).
+        """
+        if key != "name":
+            await self.async_set_device_attr(device_id, key, value, reset=reset)
+            return
+        dev_reg = dr.async_get(self._hass)
+        device = dev_reg.async_get(device_id)
+        if device is None:
+            raise StoreError("not_found", "Das Gerät gibt es nicht mehr.")
+        if is_own_device(device):
+            if value and not reset:
+                dev_reg.async_update_device(device_id, name=value, name_by_user=None)
+            return
+        if reset or value == device.name:
+            value = None
+        dev_reg.async_update_device(device_id, name_by_user=value)
+
     async def async_set_device_attr(
         self, device_id: str, key: str, value: Any, reset: bool = False
     ) -> None:

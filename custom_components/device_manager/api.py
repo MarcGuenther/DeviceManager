@@ -25,18 +25,21 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
 from .const import DEVICE_INFO_ATTRS, DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
-from .device_tools_import import DT_DOMAIN, async_device_tools_inventory, build_import
+from .device_tools_import import DT_DOMAIN
 from .ha_sync import HaSync
 from .migration import (
     async_create_own_devices,
+    async_import,
+    async_inventory,
     async_remove_device_tools_entries,
+    async_set_active,
     async_wizard_status,
     restart_pending,
 )
 from .overrides import OverrideEngine
 from .panel_data import async_build_panel_data
 from .store import SUBAREA_MODES, UNCHANGED, DeviceManagerStore, StoreError
-from .util import create_own_device, get_persons, is_own_device
+from .util import create_own_device, get_persons
 
 # ---------------------------------------------------------------------- Schemas der Parameter
 
@@ -566,31 +569,12 @@ async def ws_device_update_info(
     msg: dict[str, Any],
     store: DeviceManagerStore,
 ) -> None:
-    """Name oder Geräteinformation eines Geräts ändern (Bearbeiten im Baum).
-
-    Name: wird in HA als eigener Name gesetzt (wie Umbenennen in HA);
-          leer oder reset = wieder der Name der Integration.
-    Übrige Informationen (Hersteller, Modell, …): gehören der Integration und
-          würden von ihr zurückgesetzt – deshalb über die Überschreib-Mechanik
-          (Sollwert in den eigenen Daten, Original wird gemerkt).
-    """
-    dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get(msg["device_id"])
-    if device is None:
-        raise StoreError("not_found", "Das Gerät wurde nicht gefunden.")
+    """Name oder Geräteinformation eines Geräts ändern (Regeln siehe
+    OverrideEngine.async_update_device_info)."""
     value = (msg.get("value") or "").strip() or None
-    if msg["key"] == "name" and is_own_device(device):
-        # Eigenes Gerät: der Gerätename selbst ist unserer (leer = unverändert)
-        if value and not msg["reset"]:
-            dev_reg.async_update_device(device.id, name=value, name_by_user=None)
-    elif msg["key"] == "name":
-        if msg["reset"] or value == device.name:
-            value = None
-        dev_reg.async_update_device(device.id, name_by_user=value)
-    else:
-        await _get_engine(hass).async_set_device_attr(
-            device.id, msg["key"], value, reset=msg["reset"]
-        )
+    await _get_engine(hass).async_update_device_info(
+        msg["device_id"], msg["key"], value, reset=msg["reset"]
+    )
     connection.send_result(msg["id"])
 
 
@@ -1016,17 +1000,8 @@ async def ws_device_tools_inventory(
     msg: dict[str, Any],
     store: DeviceManagerStore,
 ) -> None:
-    """Alle Änderungen der Integration Device Tools auflisten (nur lesen).
-
-    Je Eintrag zusätzlich "imported": wann er in den Device Manager übernommen
-    wurde (oder null).
-    """
-    inventory = await async_device_tools_inventory(hass)
-    imported = store.overrides["imported"]
-    for item in inventory["entries"]:
-        item["imported"] = (imported.get(item["entry_id"]) or {}).get("at")
-    inventory["overrides"] = _get_engine(hass).status()
-    connection.send_result(msg["id"], inventory)
+    """Alle Änderungen der Integration Device Tools auflisten (nur lesen)."""
+    connection.send_result(msg["id"], await async_inventory(hass, store, _get_engine(hass)))
 
 
 @websocket_api.websocket_command(
@@ -1044,16 +1019,9 @@ async def ws_overrides_set_active(
     msg: dict[str, Any],
     store: DeviceManagerStore,
 ) -> None:
-    """Überschreiben ein-/ausschalten. Ein geht nur ohne Device-Tools-Einträge;
-    Aus schreibt alle Originalwerte zurück."""
-    if msg["active"] and restart_pending(hass, store):
-        raise StoreError(
-            "restart_pending",
-            "Erst Home Assistant neu starten – Device Tools wurde gerade entfernt, "
-            "die echten Originalwerte stehen erst nach dem Neustart fest.",
-        )
+    """Überschreiben ein-/ausschalten; Aus schreibt alle Originalwerte zurück."""
     engine = _get_engine(hass)
-    await engine.async_set_active(msg["active"], len(hass.config_entries.async_entries(DT_DOMAIN)))
+    await async_set_active(hass, store, engine, msg["active"])
     connection.send_result(msg["id"], engine.status())
 
 
@@ -1084,27 +1052,8 @@ async def ws_device_tools_import(
     msg: dict[str, Any],
     store: DeviceManagerStore,
 ) -> None:
-    """Sollwerte aller Device-Tools-Einträge in den eigenen Speicher übernehmen.
-
-    In HA wird dabei nichts geändert (die Mechanik ist noch nicht aktiv).
-    Erneutes Übernehmen ersetzt den vorigen Stand.
-    """
-    if store.overrides["active"]:
-        # Nach dem Umstieg würde ein erneutes Übernehmen die eigenen Daten leeren
-        raise StoreError(
-            "overrides_active", "Das Überschreiben ist aktiv – Übernehmen ist nicht mehr möglich."
-        )
-    result = build_import(hass, await async_device_tools_inventory(hass))
-    await store.async_import_overrides(result["devices"], result["entities"], result["imported"])
-    connection.send_result(
-        msg["id"],
-        {
-            "devices": len(result["devices"]),
-            "entities": len(result["entities"]),
-            "entries": len(result["imported"]),
-            "skipped": result["skipped"],
-        },
-    )
+    """Sollwerte aller Device-Tools-Einträge übernehmen (siehe migration.async_import)."""
+    connection.send_result(msg["id"], await async_import(hass, store))
 
 
 # ---------------------------------------------------------------------- Import-Assistent Device Tools
