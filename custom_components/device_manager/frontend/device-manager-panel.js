@@ -2225,7 +2225,7 @@ class DeviceManagerPanel extends HTMLElement {
           dev.own
             ? `<button class="head-btn dp-delete" data-dp="delete" data-id="${e(dev.id)}"
                  title="Gerät löschen – Entitäten kehren zu ihrem ursprünglichen Gerät zurück"
-                 aria-label="Gerät löschen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>`
+                 aria-label="Gerät löschen"><ha-icon icon="mdi:delete"></ha-icon></button>`
             : ""
         }
         ${brand ? `<img class="dp-brand" src="${e(brand)}" alt="" title="${e(dev.integration_name || dev.integration)}" referrerpolicy="no-referrer" />` : ""}
@@ -6165,8 +6165,7 @@ const STYLES = `
   .dp-name-link:hover { text-decoration: underline; }
   .dp-sub { font-size: 14px; color: var(--secondary-text-color); }
   .dp-brand { width: 48px; height: 48px; object-fit: contain; flex: none; }
-  .dp-head .dp-delete { flex: none; color: var(--secondary-text-color); }
-  .dp-head .dp-delete:hover { color: var(--error-color, #db4437); }
+  .dp-head .dp-delete { flex: none; }
   .dp-cols { display: grid; gap: 16px; align-items: start; }
   .dp-cols.cols-1 { grid-template-columns: minmax(0, 1fr); }
   .dp-cols.cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
