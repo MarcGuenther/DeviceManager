@@ -331,8 +331,6 @@ export const DevicePageMixin = (Base) => class extends Base {
     const e = (v) => this._escape(v);
     const ents = this._entitiesOf(dev.id);
     if (!ents.length) return [this._dpCard("Entitäten", `<p class="dp-empty">Keine Entitäten</p>`)];
-    const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
-    for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, dev) });
     const row = ({ ent, name }) => {
       return `
         <button class="dp-row${ent.disabled ? " disabled" : ""}" data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
@@ -348,12 +346,7 @@ export const DevicePageMixin = (Base) => class extends Base {
           <span class="dp-state" data-state-of="${e(ent.id)}">${e(this._dpState(ent))}</span>
         </button>`;
     };
-    return ENTITY_GROUPS.map(([kind, label]) => {
-      const list = byGroup.get(kind);
-      if (!list.length) return "";
-      list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
-      const active = list.filter((x) => !x.ent.disabled);
-      const inactive = list.filter((x) => x.ent.disabled);
+    return this._entityGroups(ents, dev).map(({ kind, label, list, active, inactive }) => {
       const key = `p:${dev.id}:${kind}`;
       const open = this._inactiveOpen.has(key);
       // Wie auf der Geräteseite von HA: „+2 deaktivierte Entitäten“ bzw. „Weniger anzeigen“
@@ -367,7 +360,7 @@ export const DevicePageMixin = (Base) => class extends Base {
         `${e(label)} <span class="dp-count">·&nbsp;${list.length}</span>`,
         active.map(row).join("") + inactiveHtml
       );
-    }).filter(Boolean);
+    });
   }
 
   /** Zustände der Entitäten live nachführen (ohne die Seite neu aufzubauen). */

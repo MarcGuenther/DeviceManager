@@ -159,12 +159,7 @@ export const DialogsMixin = (Base) => class extends Base {
       const label = (this._data ? this._data.labels || [] : []).find((l) => l.id === d.labelId);
       const ents = dev ? this._entitiesOf(dev.id) : [];
       title = "Entitäten zuordnen";
-      const groups = ENTITY_GROUPS.map(([kind, groupLabel]) => {
-        const list = ents
-          .filter((x) => this._entityGroup(x) === kind)
-          .map((ent) => ({ ent, name: this._entityName(ent, dev) }))
-          .sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
-        if (!list.length) return "";
+      const groups = this._entityGroups(ents, dev).map(({ label: groupLabel, list }) => {
         return `
           <div class="check-group-title">${e(groupLabel)}</div>
           ${list
@@ -190,7 +185,7 @@ export const DialogsMixin = (Base) => class extends Base {
       // Für ein Gerät (deviceId) oder eine Entität (entityId).
       let who = "";
       if (d.entityId) {
-        const ent = ((this._data && this._data.entities) || []).find((x) => x.id === d.entityId);
+        const ent = this._entity(d.entityId);
         const owner = ent ? this._device(ent.device_id) : null;
         who = ent && owner ? `${this._entityName(ent, owner)} · ${owner.name}` : d.entityId;
       } else {

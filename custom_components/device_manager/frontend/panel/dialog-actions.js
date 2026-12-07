@@ -718,7 +718,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
       case "dlg-labels-save": {
         const { deviceId, entityId, selected } = this._dialog;
         if (entityId) {
-          const ent = ((this._data && this._data.entities) || []).find((x) => x.id === entityId);
+          const ent = this._entity(entityId);
           this._closeDialog();
           if (!ent) return;
           const had = new Set(ent.labels || []);

@@ -186,7 +186,7 @@ export const InteractionMixin = (Base) => class extends Base {
           return;
         case "ent-labels": {
           // Label-Dialog einer Entität (Häkchen wie beim Gerät)
-          const ent = ((this._data && this._data.entities) || []).find((x) => x.id === actionEl.dataset.entity);
+          const ent = this._entity(actionEl.dataset.entity);
           if (ent) this._openDialog({ type: "labels", entityId: ent.id, selected: new Set(ent.labels || []) });
           return;
         }
@@ -280,10 +280,9 @@ export const InteractionMixin = (Base) => class extends Base {
       const id = entRow.dataset.entity;
       // Teil der Mehrfachauswahl → alle markierten Entitäten ziehen
       const ids = this._entMulti.has(id) && this._entMulti.size > 1 ? [...this._entMulti] : [id];
-      const all = (this._data && this._data.entities) || [];
       const from = new Map(); // Entität → bisheriges Gerät (für Rückgängig)
       for (const eid of ids) {
-        const ent = all.find((x) => x.id === eid);
+        const ent = this._entity(eid);
         if (ent) from.set(eid, ent.device_id);
       }
       if (!from.size) return;
@@ -340,8 +339,7 @@ export const InteractionMixin = (Base) => class extends Base {
       const section = el && el.closest("section.cat");
       if (!section) return null;
       const targetId = section.dataset.cat;
-      const all = (this._data && this._data.entities) || [];
-      const ents = this._drag.ids.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+      const ents = this._drag.ids.map((id) => this._entity(id)).filter(Boolean);
       const has = (x, l) => (x.labels || []).includes(l);
       const fromLabel = this._drag.fromLabel;
       if (targetId === UNASSIGNED) {
@@ -512,11 +510,10 @@ export const InteractionMixin = (Base) => class extends Base {
    * „Rückgängig“ schiebt jede an ihr bisheriges Gerät zurück.
    */
   async _moveEntities(from, toId, undoable = true) {
-    const all = (this._data && this._data.entities) || [];
     const ids = [...from.keys()].filter((id) => from.get(id) !== toId);
     if (!ids.length) return;
     for (const id of ids) {
-      const ent = all.find((x) => x.id === id);
+      const ent = this._entity(id);
       if (ent) ent.device_id = toId;
     }
     this._entsByDev = null;
@@ -531,7 +528,7 @@ export const InteractionMixin = (Base) => class extends Base {
     const to = this._device(toId);
     let what = `${ids.length} Entitäten`;
     if (ids.length === 1) {
-      const ent = all.find((x) => x.id === ids[0]);
+      const ent = this._entity(ids[0]);
       what = `„${ent && to ? this._entityName(ent, to) : ids[0]}“`;
     }
     this._toast(`${what} nach „${to ? to.name : "?"}“ verschoben`, {
@@ -598,7 +595,7 @@ export const InteractionMixin = (Base) => class extends Base {
   async _deleteOwnDevice(deviceId) {
     const dev = this._device(deviceId);
     if (!dev || !dev.own) return;
-    const count = (this._data.entities || []).filter((x) => x.device_id === deviceId).length;
+    const count = this._entitiesOf(deviceId).length;
     if (
       !confirm(
         `Gerät „${dev.name}“ löschen?\n\n` +

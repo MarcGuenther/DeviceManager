@@ -385,8 +385,7 @@ export const ViewActionsMixin = (Base) => class extends Base {
 
   /** Labels an Entitäten hinzufügen/entfernen (Ziehen im Baum, Label-Dialog der Entität). */
   _applyEntityLabels(entityIds, add, remove, undoable = true) {
-    const all = (this._data && this._data.entities) || [];
-    const entities = entityIds.map((id) => all.find((x) => x.id === id)).filter(Boolean);
+    const entities = entityIds.map((id) => this._entity(id)).filter(Boolean);
     this._changeLabels("entity", entities, add, remove, undoable);
   }
 

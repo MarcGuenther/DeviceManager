@@ -826,6 +826,28 @@ export const TreeMixin = (Base) => class extends Base {
     return name;
   }
 
+  /**
+   * Entitäten eines Geräts nach ENTITY_GROUPS gruppieren (leere Gruppen fallen
+   * weg). Je Gruppe { kind, label, icon, list, active, inactive }; list enthält
+   * { ent, name }, aktive alphabetisch oben, deaktivierte alphabetisch darunter.
+   */
+  _entityGroups(ents, dev) {
+    const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
+    for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, dev) });
+    return ENTITY_GROUPS.filter(([kind]) => byGroup.get(kind).length).map(([kind, label, icon]) => {
+      const list = byGroup.get(kind);
+      list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
+      return {
+        kind,
+        label,
+        icon,
+        list,
+        active: list.filter((x) => !x.ent.disabled),
+        inactive: list.filter((x) => x.ent.disabled),
+      };
+    });
+  }
+
   /** Linktext zum Auf-/Zuklappen der deaktivierten Entitäten (wie die Geräteseite von HA). */
   _inactiveToggleText(n, open) {
     if (open) return "Weniger anzeigen";
@@ -835,18 +857,10 @@ export const TreeMixin = (Base) => class extends Base {
   _entityGroupsHtml(d, ents) {
     const e = (v) => this._escape(v);
     if (!ents.length) return this._leafNoteHtml(1, "Keine Entitäten");
-    const byGroup = new Map(ENTITY_GROUPS.map(([k]) => [k, []]));
-    for (const ent of ents) byGroup.get(this._entityGroup(ent)).push({ ent, name: this._entityName(ent, d) });
-    return ENTITY_GROUPS.map(([kind, label, icon]) => {
-      const list = byGroup.get(kind);
-      if (!list.length) return "";
-      // Aktive alphabetisch oben, deaktivierte alphabetisch darunter – wie auf
-      // der Geräteseite von HA zugeklappt hinter „+2 deaktivierte Entitäten“,
-      // aufgeklappt endet die Liste mit „Weniger anzeigen“
-      list.sort((a, b) => a.ent.disabled - b.ent.disabled || COLLATOR.compare(a.name, b.name));
+    // Deaktivierte wie auf der Geräteseite von HA zugeklappt hinter
+    // „+2 deaktivierte Entitäten“, aufgeklappt endet die Liste mit „Weniger anzeigen“
+    return this._entityGroups(ents, d).map(({ kind, label, icon, list, active, inactive }) => {
       const key = `d:${d.id}:ent:${kind}`;
-      const active = list.filter((x) => !x.ent.disabled);
-      const inactive = list.filter((x) => x.ent.disabled);
       const inactiveOpen = this._inactiveOpen.has(key);
       const rows = (part) => this._entityRowsHtml(part);
       const toggle = inactive.length

@@ -419,6 +419,10 @@ class DeviceManagerPanel extends PanelBase {
     return this._data ? this._data.devices.find((d) => d.id === id) : undefined;
   }
 
+  _entity(id) {
+    return this._data ? (this._data.entities || []).find((x) => x.id === id) : undefined;
+  }
+
   /**
    * Direkte Kinder (parentId null = oberste Ebene), in Anzeige-Reihenfolge.
    * nodes: Gruppen der Ansicht; ohne Angabe die Kategorien.
