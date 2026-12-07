@@ -449,7 +449,7 @@ class DeviceManagerPanel extends PanelBase {
       // Hauptbereiche hängen (wenn es Etagen gibt) unter ihrer Etage.
       .map((g) => ({
         ...g,
-        kind: this._view === "areas" ? "area" : this._view,
+        kind: VIEWS[this._view].kind,
         name: g.short_name || g.name,
         parent_id: g.parent_id ?? (useFloors ? floorNodeId(g.floor_id) : null),
         collapsed: collapsed.has(g.id),

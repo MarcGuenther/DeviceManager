@@ -417,14 +417,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
     const d = this._dialog;
     const ids = [...d.selected];
     this._closeDialog();
-    if (!ids.length) return;
-    if (d.view === "persons") {
-      this._assignPersonMany(ids, d.groupId);
-    } else if (d.view === "areas") {
-      this._setAreaMany(ids, d.groupId);
-    } else {
-      this._applyLabelsMany(ids, [d.groupId], []);
-    }
+    if (ids.length) this._assignToGroup(d.view, ids, d.groupId);
   }
 
   /**
@@ -686,9 +679,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
         const { deviceId, view } = this._dialog;
         const id = a.dataset.id === UNASSIGNED ? null : a.dataset.id;
         this._closeDialog();
-        if (view === "areas") this._setAreaMany([deviceId], id);
-        else if (view === "persons") this._assignPersonMany([deviceId], id);
-        else this._assignMany([deviceId], id);
+        this._assignToGroup(view, [deviceId], id);
         return;
       }
       case "dlg-ent-labels-save": {

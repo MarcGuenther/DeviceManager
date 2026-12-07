@@ -312,7 +312,7 @@ export const InteractionMixin = (Base) => class extends Base {
       this._drag = { kind: "device", id, ids, from: dev.closest("section.cat").dataset.cat };
     } else {
       // In der Bereichs-Ansicht zieht man Bereiche, sonst Kategorien
-      this._drag = { kind: this._view === "areas" ? "area" : "category", id: head.dataset.id };
+      this._drag = { kind: VIEWS[this._view].kind, id: head.dataset.id };
     }
     // Labels: Ziehen fügt hinzu (Kopieren), Shift+Ziehen verschiebt
     ev.dataTransfer.effectAllowed = dev && this._view === "labels" ? "copyMove" : "move";
@@ -489,16 +489,12 @@ export const InteractionMixin = (Base) => class extends Base {
       this._moveArea(drag.id, info);
     } else if (drag.kind === "device" && info.op === "merge") {
       this._mergeDevices(drag.ids, info.targetId);
-    } else if (drag.kind === "device" && this._view === "areas") {
-      this._setAreaMany(drag.ids, target);
-    } else if (drag.kind === "device" && this._view === "persons") {
-      this._assignPersonMany(drag.ids, target);
     } else if (drag.kind === "device" && this._view === "labels") {
       if (info.op === "add") this._applyLabelsMany(drag.ids, [info.targetId], []);
       else if (info.op === "move") this._applyLabelsMany(drag.ids, [info.targetId], [drag.from]);
       else this._applyLabelsMany(drag.ids, [], [drag.from]); // auf „Ohne Label“
     } else if (drag.kind === "device") {
-      this._assignMany(drag.ids, target);
+      this._assignToGroup(this._view, drag.ids, target);
     } else {
       this._moveCategory(drag.id, info.targetId, info.mode);
     }

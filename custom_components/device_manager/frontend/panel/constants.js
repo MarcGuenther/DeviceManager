@@ -26,10 +26,12 @@ export const ICON_FORMAT = /^[a-z0-9_-]+:[a-z0-9_-]+$/i; // Icon-Eingabe wie „
  * `editable: true` gibt es nur bei Kategorien: Die Gruppenköpfe lassen sich
  * ziehen (umsortieren/umhängen) und haben den Knopf „Unterkategorie anlegen“.
  * Bei den übrigen Ansichten hat der Kopf stattdessen „Geräte hinzufügen …“.
+ * `kind`: Art einer Gruppe dieser Ansicht im Baum (data-kind; dazu kommt „floor“).
  */
 export const VIEWS = {
   categories: {
     title: "Kategorien",
+    kind: "category",
     one: "Kategorie",
     noneName: UNASSIGNED_NAME,
     noneIcon: UNASSIGNED_ICON,
@@ -38,6 +40,7 @@ export const VIEWS = {
   },
   areas: {
     title: "Bereiche",
+    kind: "area",
     one: "Bereich",
     noneName: "Ohne Bereich",
     noneIcon: "mdi:map-marker-off-outline",
@@ -46,6 +49,7 @@ export const VIEWS = {
   },
   labels: {
     title: "Labels",
+    kind: "label",
     one: "Label",
     noneName: "Ohne Label",
     noneIcon: "mdi:label-off-outline",
@@ -56,6 +60,7 @@ export const VIEWS = {
   // Person speichert dagegen der Device Manager, sie funktioniert also schon.
   persons: {
     title: "Personen",
+    kind: "person",
     one: "Person",
     noneName: "Ohne Person",
     noneIcon: "mdi:account-off-outline",

@@ -147,7 +147,7 @@ export const DialogsMixin = (Base) => class extends Base {
               ${
                 t.id === UNASSIGNED // „Ohne …“ ist nie ein Label
                   ? `${this._iconHtml(t.icon || DEFAULT_ICON, t.picture)}<span>${e(t.name)}</span>`
-                  : this._groupLabelHtml(d.view || "categories", { ...t, kind: d.view === "areas" ? "area" : d.view }, DEFAULT_ICON)
+                  : this._groupLabelHtml(d.view || "categories", { ...t, kind: VIEWS[d.view || "categories"].kind }, DEFAULT_ICON)
               }
             </button>`
             )
@@ -294,7 +294,7 @@ export const DialogsMixin = (Base) => class extends Base {
             group
               ? this._groupLabelHtml(
                   d.view,
-                  { kind: d.view === "areas" ? "area" : d.view, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
+                  { kind: VIEWS[d.view].kind, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
                   v.defaultIcon
                 )
               : ""
@@ -316,7 +316,7 @@ export const DialogsMixin = (Base) => class extends Base {
             group
               ? this._groupLabelHtml(
                   d.view,
-                  { kind: d.view === "areas" ? "area" : d.view, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
+                  { kind: VIEWS[d.view].kind, id: group.id, icon: group.icon, picture: group.picture, name: group.name, color: group.color },
                   v.defaultIcon
                 )
               : ""
@@ -417,7 +417,7 @@ export const DialogsMixin = (Base) => class extends Base {
         <div class="person-head">
           ${this._groupLabelHtml(
             "persons",
-            { kind: "persons", id: d.id, icon: p && p.icon, picture: p && p.picture, name: p ? p.name : "", color: d.color },
+            { kind: VIEWS.persons.kind, id: d.id, icon: p && p.icon, picture: p && p.picture, name: p ? p.name : "", color: d.color },
             VIEWS.persons.defaultIcon
           )}
         </div>

@@ -266,6 +266,17 @@ export const ViewActionsMixin = (Base) => class extends Base {
   }
 
   /**
+   * Geräte der Gruppe einer Ansicht zuordnen: Bereich setzen, Person oder
+   * Kategorie zuordnen bzw. Label hinzufügen (groupId null = „Ohne …“).
+   */
+  _assignToGroup(view, deviceIds, groupId) {
+    if (view === "areas") this._setAreaMany(deviceIds, groupId);
+    else if (view === "persons") this._assignPersonMany(deviceIds, groupId);
+    else if (view === "labels") this._applyLabelsMany(deviceIds, [groupId], []);
+    else this._assignMany(deviceIds, groupId);
+  }
+
+  /**
    * Gemeinsamer Weg für Zuordnungen mit genau einem Wert je Gerät:
    * field = "category_id" | "area_id" | "person_id", value null = keine.
    * Zeigt sofort an, speichert, und bietet „Rückgängig“ (stellt je Gerät
