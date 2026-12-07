@@ -27,6 +27,25 @@ def device_name(device: dr.DeviceEntry | None) -> str | None:
     return device.name_by_user or device.name
 
 
+def get_persons(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Personen von HA, gelesen über die person.*-Entitäten.
+
+    Das Attribut "id" ist die feste ID der Person (bleibt bei Umbenennung).
+    """
+    persons = []
+    for state in hass.states.async_all("person"):
+        person_id = state.attributes.get("id") or state.entity_id
+        persons.append(
+            {
+                "id": str(person_id),
+                "name": state.attributes.get("friendly_name") or state.entity_id,
+                "icon": state.attributes.get("icon"),
+                "picture": state.attributes.get("entity_picture"),
+            }
+        )
+    return persons
+
+
 def is_own_device(device: dr.DeviceEntry) -> bool:
     """Vom Device Manager selbst angelegtes Gerät? Dessen Werte gehören uns –
     keine fremde Integration setzt sie zurück, also wird direkt geschrieben

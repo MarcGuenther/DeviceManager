@@ -20,11 +20,9 @@ das tut, legen die globalen Einstellungen fest (store.settings, Zahnrad im Panel
    Es trägt eine kurze Beschreibung, z. B. „Device Manager: Personenlabel“, und
    erscheint nicht in der Label-Ansicht des Panels.
 
-3. Namenskonflikte (überall, wo wir Namen vergeben)
-   Der erste behält seinen Namen, weitere bekommen „ 2“, „ 3“ … Fremde Bereiche
-   und Labels (nicht von uns) werden nie umbenannt oder übernommen, sie
-   blockieren den Namen nur. Bei verwalteten Namen bleiben die Zähler
-   lückenlos: Löst sich ein Konflikt auf, rücken die anderen nach.
+3. Namenskonflikte (überall, wo wir Namen vergeben): Zähler „ 2“, „ 3“ …,
+   Regeln siehe naming.py. Fremde Bereiche und Labels (nicht von uns) werden
+   nie umbenannt oder übernommen, sie blockieren den Namen nur.
 
 4. Hauptbereiche, normale Labels, Bereich/Labels von Geräten.
 
@@ -36,7 +34,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import uuid
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -51,7 +48,8 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 
-from .const import EVENT_UPDATED, MAX_NAME_LENGTH, SUB_AREA_SEPARATOR
+from .const import EVENT_UPDATED, MAX_NAME_LENGTH
+from .naming import assign_names, first_free_name, normalize, rename_two_phase, sub_area_name
 from .store import (
     SUBAREA_AREA_MODES,
     SUBAREA_LABEL,
@@ -62,6 +60,7 @@ from .store import (
     StoreError,
     clean_settings,
 )
+from .util import get_persons
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,88 +70,6 @@ SUB_LABEL_ICON = "mdi:texture-box"
 # Beschreibungen unserer Labels beginnen immer damit; so erkennen wir eigenen
 # Text und überschreiben nie eine Beschreibung des Nutzers.
 DESC_MARK = "Device Manager:"
-
-
-# ---------------------------------------------------------------------- Hilfen
-
-
-def normalize(name: str) -> str:
-    """Namen so vergleichen wie HA (Groß-/Kleinschreibung und Leerzeichen egal)."""
-    return name.casefold().replace(" ", "")
-
-
-def with_counter(base: str, number: int) -> str:
-    """„Bett links“, „Bett links 2“, „Bett links 3“ …"""
-    return base if number <= 1 else f"{base} {number}"
-
-
-def counter_of(name: str | None, base: str) -> int:
-    """Welche Nummer trägt `name` bezogen auf `base`? 1 = ohne Zahl, sehr groß = passt nicht."""
-    if not name:
-        return 10**6
-    match = re.fullmatch(re.escape(base) + r"(?: (\d+))?", name, flags=re.IGNORECASE)
-    if not match:
-        return 10**6
-    return int(match.group(1)) if match.group(1) else 1
-
-
-def first_free_name(base: str, taken: set[str]) -> str:
-    """Erster freier Name: base, base 2, base 3 … (`taken` = normalisierte Namen)."""
-    number = 1
-    while normalize(with_counter(base, number)) in taken:
-        number += 1
-    return with_counter(base, number)
-
-
-def assign_names(
-    items: Iterable[tuple[str, str, str | None]], reserved: set[str]
-) -> dict[str, str]:
-    """Namen mit lückenlosen Zählern vergeben.
-
-    items: (Schlüssel, Grundname, aktueller Name oder None)
-    reserved: normalisierte Namen, die fremde Objekte belegen (wird ergänzt)
-    Innerhalb gleicher Grundnamen bleibt die bisherige Reihenfolge erhalten
-    (kleinste Nummer zuerst); wer neu dazukommt, kommt ans Ende.
-    """
-    groups: dict[str, list[tuple[str, str, str | None]]] = {}
-    for item in items:
-        groups.setdefault(normalize(item[1]), []).append(item)
-    result: dict[str, str] = {}
-    for group in groups.values():
-        group.sort(key=lambda it: (counter_of(it[2], it[1]), it[0]))
-        number = 1
-        for key, base, _current in group:
-            while normalize(with_counter(base, number)) in reserved:
-                number += 1
-            name = with_counter(base, number)
-            result[key] = name
-            reserved.add(normalize(name))
-            number += 1
-    return result
-
-
-def get_persons(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Personen von HA, gelesen über die person.*-Entitäten.
-
-    Das Attribut "id" ist die feste ID der Person (bleibt bei Umbenennung).
-    """
-    persons = []
-    for state in hass.states.async_all("person"):
-        person_id = state.attributes.get("id") or state.entity_id
-        persons.append(
-            {
-                "id": str(person_id),
-                "name": state.attributes.get("friendly_name") or state.entity_id,
-                "icon": state.attributes.get("icon"),
-                "picture": state.attributes.get("entity_picture"),
-            }
-        )
-    return persons
-
-
-def sub_area_name(parent_name: str, short_name: str) -> str:
-    """„Schlafzimmer · Bett links“."""
-    return f"{parent_name}{SUB_AREA_SEPARATOR}{short_name}"
 
 
 def _description(kind: str) -> str:
@@ -413,29 +330,12 @@ class HaSync:
             items.append((sid, self._target_area_base(e, parent.name), current))
         reserved = self._area_names_taken(exclude=[e["ha_area_id"] for e in subs.values()])
         targets = assign_names(items, reserved)
-        self._rename_two_phase(
+        rename_two_phase(
             {subs[sid]["ha_area_id"]: name for sid, name in targets.items()},
             get_name=lambda aid: areas.async_get_area(aid).name,
             rename=lambda aid, name: areas.async_update(aid, name=name),
         )
         self._expected_area_names = {subs[sid]["ha_area_id"]: n for sid, n in targets.items()}
-
-    @staticmethod
-    def _rename_two_phase(
-        targets: dict[str, str],
-        get_name: Callable[[str], str],
-        rename: Callable[[str, str], Any],
-    ) -> None:
-        """Umbenennen ohne Zwischenkonflikte: erst auf eindeutige Zwischennamen,
-        dann auf die Zielnamen (z. B. „X 2“ → „X“, während „X“ → „Y“ wird)."""
-        todo = {oid: name for oid, name in targets.items() if get_name(oid) != name}
-        for oid in todo:
-            rename(oid, f"~dm~{oid}")
-        for oid, name in todo.items():
-            try:
-                rename(oid, name)
-            except ValueError:
-                _LOGGER.warning("Device Manager: Name „%s“ ist belegt", name)
 
     @callback
     def _check_members(self) -> bool:
@@ -572,7 +472,7 @@ class HaSync:
         names = assign_names(items, reserved)
 
         # 3) Bestehende umbenennen (zweistufig), neue anlegen
-        self._rename_two_phase(
+        rename_two_phase(
             {managed[k]["label_id"]: n for k, n in names.items() if k in managed},
             get_name=lambda lid: labels.async_get_label(lid).name,
             rename=lambda lid, name: labels.async_update(lid, name=name),

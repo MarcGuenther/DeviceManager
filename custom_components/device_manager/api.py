@@ -30,7 +30,7 @@ from homeassistant.loader import async_get_integrations
 
 from .const import DOMAIN, MAX_NAME_LENGTH, OFFER_VIEWS, UNASSIGNED_ID
 from .device_tools_import import DT_DOMAIN, async_device_tools_inventory, build_import
-from .ha_sync import HaSync, get_persons
+from .ha_sync import HaSync
 from .migration import (
     async_create_own_devices,
     async_remove_device_tools_entries,
@@ -39,7 +39,7 @@ from .migration import (
 )
 from .overrides import OverrideEngine
 from .store import SUBAREA_MODES, UNCHANGED, DeviceManagerStore, StoreError
-from .util import NO_NAME, create_own_device, device_name, is_own_device
+from .util import NO_NAME, create_own_device, device_name, get_persons, is_own_device
 
 # ---------------------------------------------------------------------- Schemas der Parameter
 
