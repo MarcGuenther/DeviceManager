@@ -1,7 +1,7 @@
 {
   "domain": "device_manager",
   "name": "Device Manager",
-  "version": "0.17.28",
+  "version": "0.17.29",
   "codeowners": [],
   "config_flow": true,
   "single_config_entry": true,

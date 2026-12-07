@@ -58,8 +58,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
         title: "Einstellungen übernehmen?",
         body: `
           <p>Dadurch ändert sich in Home Assistant:</p>
-          <ul class="changes">${d.changes.map((c) => `<li>${e(c)}</li>`).join("")}</ul>
-          <p class="hint small">Vorher ein Backup von Home Assistant ist empfehlenswert.</p>`,
+          <ul class="changes">${d.changes.map((c) => `<li>${e(c)}</li>`).join("")}</ul>`,
         actions: `<button class="secondary" data-action="dlg-settings-back">Abbrechen</button>
                   <button data-action="dlg-settings-apply">Übernehmen</button>`,
       };
