@@ -2731,7 +2731,8 @@ class DeviceManagerPanel extends HTMLElement {
       return;
     }
     const st = ov.status;
-    const empty = !st.devices && !st.entities;
+    // leer = keine Sollwerte und keine eigenen Geräte
+    const empty = !st.devices && !st.entities && !ov.devices.length;
     const blockReason = empty
       ? "Es sind noch keine Daten gespeichert."
       : ov.device_tools_entries
@@ -2768,7 +2769,7 @@ class DeviceManagerPanel extends HTMLElement {
       return `
         <div class="dt-card">
           <div class="dt-card-head"><span class="dt-target">${target}</span>${badges}</div>
-          ${body || `<p class="dt-line dt-sub">Keine Werte gespeichert.</p>`}
+          ${body || `<p class="dt-line dt-sub">${d.own ? "Noch keine Entitäten zugeordnet." : "Keine Werte gespeichert."}</p>`}
         </div>`;
     };
     const entityCard = (it) => `

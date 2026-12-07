@@ -641,15 +641,18 @@ class OverrideEngine:
 
         devices: list[dict[str, Any]] = []
         shown_entities: set[str] = set()
-        # Geräte: eigene Einträge – plus jedes Ziel verschobener Entitäten, auch
-        # ohne eigenen Eintrag (z. B. im Device Manager neu angelegtes Gerät,
-        # dessen Eigenschaften nicht überschrieben sind)
+        # Geräte: eigene Einträge – plus jedes Ziel verschobener Entitäten und
+        # jedes eigene Gerät, auch ohne eigenen Eintrag (z. B. im Device Manager
+        # neu angelegt, noch ohne Entitäten)
         device_recs: dict[str, dict[str, Any]] = dict(ov["devices"])
         for item in ov["entities"].values():
             target = item.get("device_id")
             if isinstance(target, str) and target not in device_recs:
                 d = dev_reg.async_get(target)
                 device_recs[target] = {"name": device_name(d)}
+        for d in dev_reg.devices.values():
+            if d.id not in device_recs and is_own_device(d):
+                device_recs[d.id] = {"name": device_name(d)}
         for device_id, rec in device_recs.items():
             note(device_id)
             device = dev_reg.async_get(device_id)
