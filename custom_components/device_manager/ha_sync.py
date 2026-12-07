@@ -155,7 +155,7 @@ def sub_area_name(parent_name: str, short_name: str) -> str:
     return f"{parent_name}{SUB_AREA_SEPARATOR}{short_name}"
 
 
-def _description(kind: str, _created: bool) -> str:
+def _description(kind: str) -> str:
     """Kurzer Hinweistext, z. B. „Device Manager: Personenlabel“."""
     return f"{DESC_MARK} {kind}"
 
@@ -596,7 +596,7 @@ class HaSync:
                     name,
                     icon=spec["icon"] or None,
                     color=spec["color"] or None,
-                    description=_description(spec["what"], True),
+                    description=_description(spec["what"]),
                 )
             except ValueError:
                 _LOGGER.warning("Device Manager: Label „%s“ konnte nicht angelegt werden", name)
@@ -618,7 +618,7 @@ class HaSync:
                 kwargs["color"] = None
             if spec["icon"] and label.icon != spec["icon"]:
                 kwargs["icon"] = spec["icon"]
-            desc = _description(spec["what"], created)
+            desc = _description(spec["what"])
             if label.description != desc and (
                 created or not label.description or _is_own_description(label.description)
             ):
@@ -684,7 +684,7 @@ class HaSync:
 
     # ================================================================== Unterbereiche anlegen/ändern
 
-    def _new_sub_area_in_ha(self, sid: str, entry: dict[str, Any], parent: Any) -> str:
+    def _new_sub_area_in_ha(self, entry: dict[str, Any], parent: Any) -> str:
         """HA-Bereich für einen Unterbereich anlegen (Name mit Zähler, Etage des Hauptbereichs)."""
         name = first_free_name(self._target_area_base(entry, parent.name), self._area_names_taken())
         area = ar.async_get(self._hass).async_create(
@@ -709,7 +709,7 @@ class HaSync:
             if not self._areas_mode():
                 sid = uuid.uuid4().hex
             else:
-                area_id = self._new_sub_area_in_ha("new", entry, parent)
+                area_id = self._new_sub_area_in_ha(entry, parent)
                 entry["ha_area_id"] = area_id
                 sid = area_id  # HA-Bereich und Unterbereich haben dieselbe ID
             self._store.sub_areas[sid] = entry
@@ -785,7 +785,7 @@ class HaSync:
         parent = ar.async_get(self._hass).async_get_area(entry["parent_id"])
         if parent is None:
             return None
-        area_id = self._new_sub_area_in_ha(sid, entry, parent)
+        area_id = self._new_sub_area_in_ha(entry, parent)
         entry["ha_area_id"] = area_id
         devices = dr.async_get(self._hass)
         for device_id in [d for d, s in self._store.sub_area_members.items() if s == sid]:

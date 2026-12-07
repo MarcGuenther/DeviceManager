@@ -335,7 +335,7 @@ class DeviceManagerStore:
                 parent_id = parent["parent_id"]
 
     async def async_save(self, fire_event: bool = True) -> None:
-        """Speichern von außen (ha_sync.py ändert person_labels/sub_areas direkt)."""
+        """Speichern von außen (ha_sync.py, overrides.py und migration.py ändern Felder direkt)."""
         await self._async_save(fire_event)
 
     async def _async_save(self, fire_event: bool = True) -> None:
