@@ -2,7 +2,7 @@
  * Device Manager Panel
  *
  * Links eine Seitenleiste mit allen Geräten, gruppiert nach Kategorien,
- * Bereichen, Labels oder Personen; rechts die Geräteseite von Home Assistant.
+ * Bereichen, Labels oder Personen; rechts die eigene Geräteseite.
  *
  * Kategorien bilden einen Baum (Feld parent_id). Unterkategorien entstehen über
  * den Plus-Knopf einer Kategorie, über „Übergeordnete Kategorie“ im
@@ -19,7 +19,7 @@
  *   _renderTree()    linke Leiste: Gruppen mit Geräten (bei jeder Änderung neu).
  *                    Gruppiert wird nach Kategorien, Bereichen, Labels oder
  *                    Personen (VIEWS).
- *   _renderMain()    rechter Bereich: eingebettete Geräteseite von HA
+ *   _renderMain()    rechter Bereich: eigene Geräteseite, ⇄-Übersicht oder Einstellungen
  *   _renderDialog()  alle Dialoge (Kategorie, Bereich, Unterbereich, Label,
  *                    Person, Löschen, Verschieben, Geräte hinzufügen)
  *
@@ -260,9 +260,7 @@ class DeviceManagerPanel extends HTMLElement {
     // ⇄-Übersicht: zugeklappte Gruppen ("own" | "changed" | "entities")
     const ovCollapsed = this._lsGet(LS_OV_COLLAPSED, []);
     this._ovCollapsed = new Set(Array.isArray(ovCollapsed) ? ovCollapsed : []);
-    // Rechts: eigene Geräteseite ("own") oder die von HA ("ha")
-    // Immer die eigene Seite; die von HA gibt es per ↗ neben dem Gerätenamen
-    this._devicePage = "own";
+    // Rechts steht die eigene Geräteseite; die von HA öffnet der Gerätename (Link)
     this._ownFor = null; // Gerät, dessen eigene Seite gerade steht
     this._activity = null; // Logbuch der eigenen Geräteseite
     this._actFor = null;
@@ -401,8 +399,6 @@ class DeviceManagerPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
-    // Eingebettete Geräteseite braucht jeden neuen Zustand (live Werte)
-    if (this._deviceEl && this._deviceEl.localName !== "iframe") this._deviceEl.hass = hass;
     this._refreshUpdateBadge();
     this._updateOwnStates(); // eigene Geräteseite: Zustände live
     if (!first) {
@@ -421,7 +417,6 @@ class DeviceManagerPanel extends HTMLElement {
   set narrow(narrow) {
     this._narrow = narrow;
     if (this._menu) this._menu.narrow = narrow;
-    this._applyDeviceLayout(); // Geräteseite an die neue Breite anpassen
   }
 
   set panel(_panel) {}
@@ -1756,7 +1751,6 @@ class DeviceManagerPanel extends HTMLElement {
 
   // ------------------------------------------------------------ Unterebenen der Geräte
 
-  /** Gerätezeile mit Pfeil zum Aufklappen; aufgeklappt folgt der Unterbaum. */
   /**
    * Label-Ansicht: Gerät steht nur unter dem Label, weil Entitäten von ihm das
    * Label tragen (das Gerät selbst nicht) → grau, darunter nur diese Entitäten.
@@ -1765,6 +1759,7 @@ class DeviceManagerPanel extends HTMLElement {
     return this._view === "labels" && sectionId !== UNASSIGNED && !(d.labels || []).includes(sectionId);
   }
 
+  /** Gerätezeile mit Pfeil zum Aufklappen; aufgeklappt folgt der Unterbaum. */
   _deviceRowHtml(d, sectionId) {
     const e = (v) => this._escape(v);
     const gray = this._isGray(d, sectionId);
@@ -2091,11 +2086,6 @@ class DeviceManagerPanel extends HTMLElement {
   _renderOwnDevicePage(dev) {
     const same = this._ownFor === dev.id;
     const scroll = same ? this._main.scrollTop : 0;
-    // Eingebettete HA-Seite (falls da) abbauen
-    this._deviceEl = null;
-    this._deviceElFor = null;
-    this._stopSizeWatch();
-    this._main.classList.remove("device-mode");
     this._main.classList.add("own-device");
     if (!same) {
       this._unsubActivity();
@@ -2526,169 +2516,31 @@ class DeviceManagerPanel extends HTMLElement {
   }
 
   /**
-   * Rechter Bereich: die Geräteseite von Home Assistant für das markierte Gerät.
-   *
-   * Eingebettet wird <ha-config-devices> – derselbe Baustein, der in HA unter
-   * Einstellungen → Geräte die Seiten anzeigt. Er bekommt eine „Route“, als
-   * stünde /config/devices/device/<id> in der Adresszeile, und zeigt dann die
-   * Geräteseite samt Entitäten, Automationen usw.
-   *
-   * Damit die Seite sauber aussieht:
-   *  - Je Gerät wird sie neu aufgebaut (wie in HA beim Aufruf), statt nur die
-   *    Adresse zu tauschen – sonst bleiben Reste des vorigen Geräts stehen.
-   *  - Ihre Spaltenaufteilung (narrow/isWide) richtet sich nach der echten
-   *    Breite des rechten Bereichs, nicht nach dem Fenster (unsere Seitenleiste
-   *    nimmt Platz weg), und wird bei jeder Größenänderung nachgeführt.
-   * Ein Neuzeichnen der Seitenleiste (Daten-Update) lässt die Seite in Ruhe.
-   *
-   * Klappt das Laden nicht (interne HA-Wege können sich ändern), wird die
-   * Seite ersatzweise per iframe angezeigt (dann mit HA-Seitenleiste).
+   * Rechter Bereich: die eigene Geräteseite des markierten Geräts – oder,
+   * je nach this._mainMode, die ⇄-Übersicht bzw. die Einstellungen.
    */
   _renderMain() {
     if (!this._main) return;
     this._renderTabs();
     const dev = this._selected ? this._device(this._selected) : null;
-    // Eigene Geräteseite (Standard) – die HA-Seite gibt es per Knopf in der Kopfzeile
-    if (!this._mainMode && dev && this._devicePage === "own") {
+    if (!this._mainMode && dev) {
       this._renderOwnDevicePage(dev);
       return;
     }
     this._leaveOwnDevicePage();
-    if (this._mainMode || !dev) {
-      this._deviceEl = null;
-      this._deviceElFor = null;
-      this._stopSizeWatch();
-      this._main.classList.remove("device-mode");
-      if (this._mainMode === "overview") {
-        this._renderOverview();
-        return;
-      }
-      if (this._mainMode === "settings") {
-        this._renderSettingsPage();
-        return;
-      }
-      this._main.innerHTML = `
-        <div class="placeholder">
-          <ha-icon icon="mdi:gesture-tap"></ha-icon>
-          <p>Wähle links ein Gerät aus.</p>
-        </div>`;
+    if (this._mainMode === "overview") {
+      this._renderOverview();
       return;
     }
-    this._main.classList.add("device-mode");
-    // Dieselbe Seite für dasselbe Gerät steht schon → nichts tun
-    if (this._deviceEl && this._deviceElFor === dev.id && this._main.contains(this._deviceEl)) return;
-    if (customElements.get("ha-config-devices")) {
-      this._mountDevicePage(dev.id, true);
+    if (this._mainMode === "settings") {
+      this._renderSettingsPage();
       return;
     }
-    if (this._deviceLoadingShown) return; // lädt schon
-    this._deviceLoadingShown = true;
-    this._main.innerHTML = `<p class="hint pad loading">Geräteseite wird geladen …</p>`;
-    this._loadDevicePage().then((ok) => {
-      this._deviceLoadingShown = false;
-      const current = this._selected ? this._device(this._selected) : null;
-      if (current) this._mountDevicePage(current.id, ok); // sonst inzwischen abgewählt
-    });
-  }
-
-  /** Geräteseite für `deviceId` frisch anlegen und einsetzen (ok=false → iframe). */
-  _mountDevicePage(deviceId, ok) {
-    let el;
-    if (ok) {
-      el = document.createElement("ha-config-devices");
-      el.hass = this._hass;
-      el.showAdvanced = !!(this._hass.userData && this._hass.userData.showAdvanced);
-      this._main.innerHTML = "";
-      this._main.appendChild(el); // erst einsetzen, damit die Breite messbar ist
-      this._deviceEl = el;
-      this._applyDeviceLayout();
-      el.route = { prefix: "/config/devices", path: `/device/${deviceId}` };
-      this._watchSize();
-      this._hookBackArrow();
-    } else {
-      el = document.createElement("iframe");
-      el.className = "device-frame";
-      el.title = "Geräteseite";
-      el.setAttribute("src", `/config/devices/device/${encodeURIComponent(deviceId)}`);
-      this._main.innerHTML = "";
-      this._main.appendChild(el);
-      this._deviceEl = el;
-    }
-    this._deviceElFor = deviceId;
-  }
-
-  /**
-   * Spaltenaufteilung der Geräteseite aus der echten Breite des rechten
-   * Bereichs ableiten. HA selbst rechnet mit der Fensterbreite und zieht
-   * seine Seitenleiste (256 px) ab: „isWide“ ab 1040 px Fenster ≈ 784 px
-   * Inhalt, „narrow“ unter 870 px Fenster ≈ 615 px Inhalt.
-   */
-  _applyDeviceLayout() {
-    const el = this._deviceEl;
-    if (!el || el.localName === "iframe" || !this._main) return;
-    const width = this._main.clientWidth;
-    if (!width) return; // noch nicht sichtbar
-    const narrow = this._narrow || width < 615;
-    const isWide = width >= 784;
-    if (el.narrow !== narrow) el.narrow = narrow;
-    if (el.isWide !== isWide) el.isWide = isWide;
-  }
-
-  /** Größe des rechten Bereichs beobachten (Fenster, Seitenleiste, Handy). */
-  _watchSize() {
-    if (this._sizeObserver || typeof ResizeObserver === "undefined") return;
-    this._sizeObserver = new ResizeObserver(() => this._applyDeviceLayout());
-    this._sizeObserver.observe(this._main);
-  }
-
-  _stopSizeWatch() {
-    if (this._sizeObserver) {
-      this._sizeObserver.disconnect();
-      this._sizeObserver = null;
-    }
-  }
-
-  /**
-   * Zurück-Pfeil der eingebetteten Geräteseite umbiegen: Er soll die
-   * Geräteseite schließen statt zur Geräteliste von HA zu springen.
-   * Der Pfeil sitzt in <hass-subpage> (tief in Shadow-DOMs); dieses Element
-   * ruft backCallback auf, wenn gesetzt. Die Seite baut sich nach dem Laden
-   * erst auf, deshalb einige Sekunden lang wiederholt suchen.
-   */
-  _hookBackArrow() {
-    clearInterval(this._backHookTimer);
-    let tries = 0;
-    this._backHookTimer = setInterval(() => {
-      tries += 1;
-      const el = this._deviceEl;
-      if (!el || el.localName === "iframe" || tries > 40) {
-        clearInterval(this._backHookTimer);
-        return;
-      }
-      for (const sub of this._findDeep(el, "hass-subpage", 5)) {
-        if (!sub._dmHooked) {
-          sub.backCallback = () => this._closeDevicePage();
-          sub._dmHooked = true;
-        }
-      }
-    }, 250);
-  }
-
-  /** Elemente mit Tag `tag` unterhalb von `root` suchen, auch in Shadow-DOMs. */
-  _findDeep(root, tag, depth) {
-    const found = [];
-    const walk = (node, d) => {
-      if (!node || d < 0) return;
-      const scopes = [node, node.shadowRoot].filter(Boolean);
-      for (const scope of scopes) {
-        for (const child of scope.children || []) {
-          if (child.localName === tag) found.push(child);
-          walk(child, d - 1);
-        }
-      }
-    };
-    walk(root, depth);
-    return found;
+    this._main.innerHTML = `
+      <div class="placeholder">
+        <ha-icon icon="mdi:gesture-tap"></ha-icon>
+        <p>Wähle links ein Gerät aus.</p>
+      </div>`;
   }
 
   // ------------------------------------------------------------ Rechter Bereich: Übersicht und Einstellungen
@@ -3604,13 +3456,6 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
-  /** Geräteseite schließen (Zurück-Pfeil): Auswahl aufheben. */
-  _closeDevicePage() {
-    this._selected = null;
-    this._renderTree();
-    this._renderMain();
-  }
-
   // ------------------------------------------------------------ Klicks in der Leiste
 
   _onAsideClick(ev) {
@@ -3675,9 +3520,6 @@ class DeviceManagerPanel extends HTMLElement {
           // markierte Entitäten zieht man gemeinsam auf ein anderes Gerät
           if (this._entitySelectClick(ev, actionEl.dataset.entity)) return;
           this._moreInfo(actionEl.dataset.entity);
-          return;
-        case "related-open":
-          this._openRelated(actionEl.dataset.entity);
           return;
       }
       // Eintrag im Plus-Menü gewählt → Menü schließen (Fokus weg, sonst bleibt es offen)
@@ -5414,7 +5256,6 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
-  /** „Hinzufügen“ im Fenster: Personen, Bereiche und Labels werden gespeichert. */
   /** „Neues Gerät anlegen …“: Gerät in HA anlegen, der Gruppe zuordnen und öffnen. */
   async _createDevice() {
     const d = this._dialog;
@@ -5444,6 +5285,7 @@ class DeviceManagerPanel extends HTMLElement {
     }
   }
 
+  /** „Hinzufügen“ im Fenster: Personen, Bereiche und Labels werden gespeichert. */
   _addSelectedDevices() {
     const d = this._dialog;
     const ids = [...d.selected];
@@ -5637,21 +5479,6 @@ class DeviceManagerPanel extends HTMLElement {
     const cpr = document.createElement("ha-panel-config");
     await cpr.routerOptions.routes[route].load();
     await withTimeout(customElements.whenDefined(tag), 5000);
-  }
-
-  /** Geräteseite von HA (<ha-config-devices>) laden. true = verfügbar. */
-  _loadDevicePage() {
-    if (customElements.get("ha-config-devices")) return Promise.resolve(true);
-    if (!this._devicePageLoading) {
-      this._devicePageLoading = this._loadConfigRoute("devices", "ha-config-devices")
-        .catch((err) => console.warn("Device Manager: Geräteseite konnte nicht geladen werden", err))
-        .then(() => {
-          const ok = !!customElements.get("ha-config-devices");
-          if (!ok) this._devicePageLoading = null;
-          return ok;
-        });
-    }
-    return this._devicePageLoading;
   }
 
   /**
@@ -6250,15 +6077,6 @@ const STYLES = `
   .tab-close:hover { background: var(--divider-color); }
   /* Kleiner Tab am Ende: alle schließen */
   .tab.tab-all { padding: 0 8px; --mdc-icon-size: 16px; }
-  /* Eingebettete Geräteseite: füllt den Bereich, scrollt selbst */
-  main.device-mode { padding: 0; overflow: hidden; position: relative; min-width: 0; }
-  main.device-mode > ha-config-devices { display: block; height: 100%; }
-  main.device-mode > .device-frame { display: block; width: 100%; height: 100%; border: 0; }
-  main.device-mode > .loading { padding: 16px; }
-  @media (max-width: 700px) {
-    /* Handy: Leiste oben, Geräteseite darunter mit fester Höhe */
-    main.device-mode { height: calc(100vh - 56px); }
-  }
   /* ---------- Eigene Geräteseite (Stil angelehnt an die Geräteseite von HA) */
   main.own-device { padding: 16px 16px 24px; overflow-y: auto; min-width: 0; }
   .dp { margin: 0 auto; } /* volle Breite, keine Höchstbreite */
