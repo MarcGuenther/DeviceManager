@@ -31,7 +31,7 @@
 const UNASSIGNED = "unassigned"; // muss zu UNASSIGNED_ID in const.py passen
 const UNASSIGNED_NAME = "Nicht zugeordnet";
 const UNASSIGNED_ICON = "mdi:inbox";
-const DEFAULT_ICON = "mdi:folder";
+const DEFAULT_ICON = "mdi:devices"; // Kategorie ohne eigenes Icon – wie DEFAULT_ICON in const.py
 const EVENT_UPDATED = "device_manager_updated";
 
 /**
