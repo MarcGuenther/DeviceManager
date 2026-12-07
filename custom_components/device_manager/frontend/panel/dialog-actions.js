@@ -50,7 +50,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
    * was sich in HA ändern würde (Unterbereiche umwandeln, Labels anlegen/
    * entfernen) – erst „Übernehmen“ ändert etwas.
    */
-  _settingsDialogParts(d, cancel) {
+  _settingsDialogParts(d) {
     const e = (v) => this._escape(v);
     const s = d.s;
     if (d.step === "confirm") {
@@ -60,11 +60,11 @@ export const DialogActionsMixin = (Base) => class extends Base {
           <p>Dadurch ändert sich in Home Assistant:</p>
           <ul class="changes">${d.changes.map((c) => `<li>${e(c)}</li>`).join("")}</ul>
           <p class="hint small">Vorher ein Backup von Home Assistant ist empfehlenswert.</p>`,
-        actions: `<button class="secondary" data-action="dlg-settings-back">Zurück</button>
+        actions: `<button class="secondary" data-action="dlg-settings-back">Abbrechen</button>
                   <button data-action="dlg-settings-apply">Übernehmen</button>`,
       };
     }
-    const actions = `${cancel}<button data-action="dlg-settings-save">Speichern</button>`;
+    const actions = ""; // jede Änderung wird sofort gespeichert
     if (d.page === "general") {
       return {
         title: "Allgemein",

@@ -375,12 +375,12 @@ export const MainAreaMixin = (Base) => class extends Base {
     if (set.page === "import-dt") {
       content = this._wizardHtml();
     } else {
-      const parts = this._settingsDialogParts(set, `<button class="secondary" data-action="dlg-cancel">Zurücksetzen</button>`);
+      const parts = this._settingsDialogParts(set);
       content = `
         <h3 class="set-title">${parts.title}</h3>
         ${parts.body}
         <p class="error" id="set-error"></p>
-        <div class="actions">${parts.actions}</div>`;
+        ${parts.actions ? `<div class="actions">${parts.actions}</div>` : ""}`;
     }
     this._main.innerHTML = `
       <div class="dt set-wrap">
@@ -402,7 +402,7 @@ export const MainAreaMixin = (Base) => class extends Base {
     if (el) el.textContent = text;
   }
 
-  /** „Speichern“: Vorschau holen; gibt es Änderungen in HA, erst bestätigen lassen. */
+  /** Jede Änderung sofort speichern; ändert sich dadurch etwas in HA, erst bestätigen lassen. */
   async _saveSettings() {
     const set = this._set;
     try {
@@ -444,8 +444,8 @@ export const MainAreaMixin = (Base) => class extends Base {
     else if (t.name === "dm-subarea-mode" && t.checked) s.subarea_mode = t.value;
     else if (t.id === "dlg-set-person") s.person_labels = t.checked;
     else if (t.id === "dlg-set-category") s.category_labels = t.checked;
-    // Farbauswahl ein-/ausblenden (input + change feuern beide → nur bei Änderung)
-    if (JSON.stringify(s) !== before) this._renderMain();
+    // Sofort speichern (input + change feuern beide → nur bei Änderung)
+    if (JSON.stringify(s) !== before) this._saveSettings();
   }
 
   // ---------------------------------------------- Assistent „Import › Device Tools“
@@ -924,22 +924,16 @@ export const MainAreaMixin = (Base) => class extends Base {
       case "dlg-color": {
         const group = a.closest(".swatches");
         const target = (group && group.dataset.target) || "color";
+        if (this._set.s[target] === (a.dataset.color || null)) break;
         this._set.s[target] = a.dataset.color || null;
-        if (group) group.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("selected", s === a));
-        break;
-      }
-      case "dlg-settings-save":
         this._saveSettings();
         break;
+      }
       case "dlg-settings-apply":
         this._applySettings();
         break;
       case "dlg-settings-back":
-        this._set.step = "edit";
-        this._renderMain();
-        break;
-      case "dlg-cancel":
-        // „Zurücksetzen“: gespeicherte Einstellungen wieder anzeigen
+        // Abbrechen: gespeicherte Einstellungen wieder anzeigen
         this._set.step = "edit";
         this._set.s = { ...this._settings() };
         this._renderMain();
