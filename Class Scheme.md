@@ -1,0 +1,767 @@
+# Class Scheme – Device Manager
+
+Konzept für die objektorientierte Überarbeitung des Device Managers. Die
+Klassen werden hier Stück für Stück erarbeitet: je Klasse Ziel, Eigenschaften,
+Methoden und Festlegungen. Erst wenn das Konzept steht, wird Code geändert.
+
+**Status der Einträge:**
+- **Festgelegt** – gemeinsam beschlossen
+- **Entwurf** – vorgeschlagen, noch nicht besprochen
+- **Offen** – Frage, die noch geklärt werden muss
+
+---
+
+<br>
+
+## 1. Grundsätze
+
+<br>
+
+### 1.1 Schreibweise (Festgelegt)
+
+Wir halten uns an [PEP 8](https://peps.python.org/pep-0008/), den üblichen
+Stil in Python und in Home Assistant.
+
+| Was | Schreibweise | Beispiel | C#-Entsprechung |
+|---|---|---|---|
+| Klassen | PascalCase | `ItemDevice`, `SaveLoadAdapterDevice` | gleich |
+| Eigenschaften, Methoden, Variablen | snake_case | `name_by_user`, `assign_category()` | `NameByUser`, `AssignCategory()` |
+| Konstanten | GROSS_MIT_UNTERSTRICH | `MAX_NAME_LENGTH` | `MaxNameLength` |
+| Intern (nicht für außen) | führender Unterstrich | `_store`, `_reconcile()` | `private` |
+
+Gründe: Home Assistant nutzt durchgehend snake_case, Prüfwerkzeuge (Ruff,
+Pylint) erwarten es, und die JSON-Schlüssel der Speicherdatei lassen sich eins
+zu eins abbilden.
+
+Klassennamen sind englisch (wie in Home Assistant und Python),
+Kommentare und Docstrings dürfen deutsch sein.
+
+<br>
+
+### 1.2 Verweise auf andere Items (Festgelegt)
+
+Eigenschaften, die auf ein anderes Item verweisen, enden auf `_id`, davor
+steht das Item: `category_id`, `person_id`, `sub_area_id`. Die eigene ID
+eines Items heißt nur `id`.
+
+Das ist dieselbe Schreibweise wie in Home Assistant (`area_id`,
+`via_device_id`, `device_id`), so passen unsere Namen und die von HA
+zusammen.
+
+Listen oder Mengen von Verweisen enden auf `_ids`, das Item davor steht in
+der Einzahl: `label_ids`, `merged_source_ids`.
+
+<br>
+
+### 1.3 Aufbau einer Klassenbeschreibung (Festgelegt)
+
+Alle Daten eines Items sind **Member**. Die Beschreibung eines Items ist
+nach seinen **Dateien** gegliedert (siehe 1.8); jede Datei bildet eine
+Überschrift:
+
+1. `item_<name>.py` – allgemeingültig, mit der **Identität** `id`
+2. `item_<name>_ha.py` – Mixin Home Assistant
+3. `item_<name>_dm.py` – Mixin Device Manager
+
+Unter jeder Datei stehen immer dieselben drei Gruppen:
+
+- **Member** – gespeicherte Daten; erst die Verweise (`…_id`,
+  alphabetisch), dann die übrigen Werte
+- **Getter** – aus den Membern berechnet, nirgends gespeichert
+- **Methoden** – ändern Member
+
+Danach folgen die Aufgaben im zugehörigen Service.
+
+**Getter fragen, Methoden ändern** (C#/allgemein: Command-Query Separation)
+
+- **Getter** liefern eine Information und ändern nichts – auch Prüfungen
+  wie `can_delete` oder `is_expired(now)`.
+- **Methoden** ändern Member und liefern keine Information.
+- Getter **ohne** Parameter werden im Code als `@property` geschrieben
+  (`device.can_delete`). Getter **mit** Parameter werden im Code als Methode
+  geschrieben (`device.is_expired(now)`), weil `@property` (wie die
+  C#-Property) keine Parameter kennt. Im Konzept sind beide Getter.
+
+<br>
+
+### 1.4 IDs in Home Assistant (Festgelegt)
+
+- **Geräte-ID:** von HA vergebene zufällige UUID, 32 Hex-Zeichen ohne
+  Bindestriche, z. B. `a3f1c9e27b5d4e0f8c6a1b2d3e4f5a6b`. Ohne Bedeutung,
+  stabil über Neustarts und Updates.
+- HA erkennt ein Gerät über die Kennungen der Integration wieder
+  (`identifiers`, z. B. `("hue", "…")`, und `connections`, z. B. `("mac", "…")`)
+  und behält dann die ID.
+- **Eigene Geräte** des Device Managers tragen die Kennung
+  `("device_manager", <zufällige Hex-ID>)`.
+- **Bereichs-IDs** werden aus dem Namen gebildet, z. B. `wohnzimmer`.
+- **Entitäten** haben eine interne Registry-ID (UUID, stabil) und die
+  sichtbare `entity_id` wie `sensor.wohnzimmer_temperatur` (ändert sich beim
+  Umbenennen).
+- Gespeichert werden die Geräte in `config/.storage/core.device_registry`
+  (nur lesen, nie von Hand ändern).
+- **Geräte-ID und Kennungen:** Die Geräte-ID ist ein künstlicher Schlüssel
+  (C#/Datenbank: Surrogate Key), die Kennungen (`identifiers`,
+  `connections`) sind fachliche Schlüssel der Integration (Natural Key).
+  HA nutzt die Kennungen nur, um ein Gerät wiederzuerkennen und so die
+  Geräte-ID stabil zu halten. **Wir arbeiten nur mit der Geräte-ID**; die
+  Kennungen bildet das `ItemDevice` nicht ab.
+- Ein HA-Eintrag (`DeviceEntry`) ist **unveränderlich**: Ändert HA ein Gerät,
+  wird der Eintrag nicht angepasst, sondern durch einen neuen ersetzt.
+
+<br>
+
+### 1.5 Item, Service und SaveLoadAdapter (Festgelegt)
+
+Drei Rollen, jede in eigenen Klassen. Im Konzept und im Gespräch werden nur
+diese drei Begriffe verwendet:
+
+| Rolle | Aufgabe |
+|---|---|
+| **Item** (`ItemDevice`, `ItemCategory` …) | Enthält alle Member, kennt seine Regeln, ändert seine Member über seine Methoden und merkt sich, was sich geändert hat |
+| **SaveLoadAdapter** (`SaveLoadAdapterDevice` …) | Einziger Zugang zu den Quellen: baut beim Laden das Item aus HA-Registry und unserer Datei, schreibt beim Speichern die geänderten Member zurück in ihre Quelle. Entscheidet nichts. |
+| **Service** (`ServiceDevice` …) | Nimmt Aufträge an, lässt Items laden, ruft ihre Methoden auf, lässt speichern, stößt Folgearbeiten an |
+
+**Alles geht über das Item.** Der Service spricht mit dem
+SaveLoadAdapter nur über Items: `load()` liefert eines, `save(obj)`
+schreibt es zurück. In C# entspricht das Entity Framework: Entity ändern, dann
+`SaveChanges()`.
+
+**Weg einer Änderung** (Beispiel: Gerät in Bereich „Küche“ und Kategorie
+„Lampen“):
+
+```
+Panel ─► API-Befehl ─► ServiceDevice
+                          │ 1. SaveLoadAdapterDevice.load(id)    ─► ItemDevice
+                          │ 2. device.set_area("kueche")
+                          │    device.assign_category("lampen")
+                          │ 3. SaveLoadAdapterDevice.save(device)
+                          │       Member (Device Manager)  ─► unsere Datei
+                          │       Member (Home Assistant)  ─► HA-Registry
+                          └ 4. Folgearbeiten (z. B. Label-Abgleich in HA)
+                                    ▼
+                    Event „device_manager_updated“ ─► Panels laden neu
+```
+
+**Änderungsverfolgung** (C#: Change Tracking): Das Item merkt sich
+beim Laden die Ausgangswerte. Beim Speichern schreibt der SaveLoadAdapter **nur die
+geänderten** Member, und zwar jeweils in ihre Quelle. So wird nie ein Wert
+überschrieben, den jemand anderes (z. B. du in HA) zwischenzeitlich geändert
+hat und der in diesem Durchlauf gar nicht angefasst wurde.
+
+**Regeln**
+
+- Die Aufforderung geht nie zuerst an das Item, sondern an den
+  Service. Das Item stößt keinen Service an.
+- **Nur SaveLoadAdapter greifen auf Quellen zu** (HA-Registries, Store).
+  Services und Items nie direkt.
+- **Member werden nur über Methoden des Items geändert**, nicht durch
+  direktes Zuweisen – so gelten seine Regeln immer, auch wenn ein anderer
+  Service das Item bearbeitet (z. B. `ServicePerson` ruft
+  `device.clear_person()` auf).
+- **Services rufen sich nicht gegenseitig auf.** Braucht ein Service fremde
+  Items, holt er sie über deren SaveLoadAdapter (z. B. `ServicePerson`
+  nutzt `SaveLoadAdapterPerson` und `SaveLoadAdapterDevice`). So entstehen
+  keine Ketten, bei denen unklar ist, wer was auslöst und wie oft gespeichert
+  wird.
+- Der SaveLoadAdapter **entscheidet nichts**, er überträgt nur.
+- **Anlegen und Löschen** sind keine Änderung eines Members. Dafür hat der
+  SaveLoadAdapter eigene Befehle (z. B. `create_own()`, `remove(obj)`) –
+  auch sie arbeiten mit Items.
+
+**Aufgaben im Ablauf**
+
+| Wer | Aufgabe |
+|---|---|
+| Panel | Nimmt die Aktion entgegen, schickt den Befehl |
+| API-Befehl | Eingang ins Backend: prüft die Parameter, ruft den Service auf |
+| Service | Lässt Items laden, prüft Zusammenhänge, ruft ihre Methoden auf, lässt speichern, stößt Folgearbeiten an |
+| Item | Ändert seine Member, prüft dabei seine Regeln, merkt sich die Änderungen |
+| SaveLoadAdapter | Baut Items aus den Quellen; schreibt geänderte Member in ihre Quelle zurück |
+
+**Validierung auf drei Ebenen**
+
+| Ebene | Prüft | Beispiel |
+|---|---|---|
+| API-Befehl | Form der Eingabe | Name 1–50 Zeichen, Farbformat |
+| Service | Zusammenhänge zwischen Items | Gibt es die Kategorie? Gibt es die Person in HA? |
+| Item | Eigene Regeln | Nur eigene Geräte löschen; Kategorie nicht in eigene Unterkategorie verschieben |
+
+**Welche Klassen einen Service bekommen**
+
+- Die **Items**, die man im Panel direkt bearbeitet: `ServiceDevice`,
+  `ServiceCategory`, `ServiceArea`, `ServiceLabel`, `ServicePerson`,
+  `ServiceSettings`.
+- **Kleine Bausteine**, die Teil eines Items sind (z. B.
+  `OfferSettings` in der Kategorie), bekommen keinen eigenen Service; sie
+  werden über den Service ihres Items geändert.
+- **Abläufe über mehrere Items** (z. B. Abgleich der gepflegten Labels)
+  bekommen eigene Klassen, die von den Services angestoßen werden.
+
+<br>
+
+### 1.6 Namensschema bei Vererbung (Festgelegt)
+
+Eine abgeleitete Klasse übernimmt den Namen ihrer Basisklasse und ergänzt ihn
+um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
+
+| Basisklasse | Abgeleitete Klassen |
+|---|---|
+| `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory` |
+| `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
+| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory` |
+
+Gilt, wo es sich sinnvoll umsetzen lässt – auch für die Items selbst
+(`ItemDevice`, nicht `Device`). Vorteile: Alle Klassen einer Familie
+stehen in Dateilisten und in der Autovervollständigung beieinander, und die
+drei Klassen eines Items enden gleich (`ItemDevice`,
+`ServiceDevice`, `SaveLoadAdapterDevice`). Variablen bleiben kurz:
+`device = adapter.load(id)`. (In
+Python ist sonst die umgekehrte Reihenfolge üblich, z. B.
+`DeviceSaveLoadAdapter`; PEP 8 erlaubt beides.)
+
+**Ausnahme: Mixins.** Ein Item wird nach seinen Quellen auf drei Dateien
+verteilt (siehe 1.8). Die beiden Teile sind Mixins (Bausteine einer Klasse,
+vergleichbar mit einer C#-`partial class`). Sie tragen den Namen der Klasse
+plus ein Kürzel für die Quelle – `ItemDeviceHa`, `ItemDeviceDm` –, obwohl
+`ItemDevice` von ihnen erbt und nicht umgekehrt:
+
+```python
+class ItemDevice(ItemDeviceHa, ItemDeviceDm, Item): ...
+```
+
+Kürzel: `Ha` = Home Assistant, `Dm` = Device Manager.
+
+Vermieden werden Namensendungen, die anderswo schon belegt sind:
+`…Manager` (Integration und Hauptklasse `DeviceManager`), `…Registry`
+(Klassen von HA), `…Store` (unsere Speicherdatei, Klasse `Store` von HA).
+
+<br>
+
+### 1.7 Lebensdauer (Festgelegt)
+
+| Art | Beispiele | Lebensdauer | C#-Entsprechung |
+|---|---|---|---|
+| Service | `ServiceDevice` | dauerhaft: einmal beim Start der Integration angelegt, bis sie entladen wird | Singleton |
+| SaveLoadAdapter | `SaveLoadAdapterDevice` | dauerhaft | Singleton |
+| Item | `ItemDevice` | **ein Durchlauf** | Transient |
+
+- **Ein Durchlauf** ist die Bearbeitung eines Befehls aus dem Panel oder eines
+  Events aus HA (z. B. „Gerät wurde gelöscht“).
+- **Items** werden zu Beginn eines Durchlaufs vom SaveLoadAdapter frisch
+  gebaut (mit dem aktuellen Stand aus HA und aus unserer Datei), benutzt,
+  gespeichert und danach verworfen. Sie werden nie aufbewahrt.
+- **Services und SaveLoadAdapter** bewahren **keine Daten von Items** zwischen
+  zwei Durchläufen auf – sie wären sonst veraltet. Sie halten nur Verweise auf
+  ihre Helfer. Erlaubt ist Zustand, der den **Ablauf** betrifft (z. B. eine
+  Sperre, damit nie zwei Änderungen gleichzeitig laufen).
+- Die dauerhaften Klassen legt beim Start die Hauptklasse `DeviceManager` an
+  (C#: Composition Root) und übergibt ihnen ihre Helfer und Quellen
+  (Injection).
+- Die Quellen halten ihre Daten selbst im Arbeitsspeicher: Der Store lädt
+  unsere Datei einmal beim Start und schreibt sie beim Speichern zurück; die
+  HA-Registry macht es mit `core.device_registry` genauso.
+
+<br>
+
+### 1.8 Ordner- und Dateistruktur (Festgelegt)
+
+```
+custom_components/device_manager/
+│
+├── __init__.py, manifest.json, config_flow.py, const.py, …   (von HA vorgegeben)
+│
+├── framework/                            Basisklassen und ihre Helfer
+│   ├── __init__.py
+│   ├── item/
+│   │   ├── __init__.py
+│   │   └── item.py                       class Item
+│   ├── save_load_adapter/
+│   │   ├── __init__.py
+│   │   └── save_load_adapter.py          class SaveLoadAdapter
+│   └── service/
+│       ├── __init__.py
+│       └── service.py                    class Service  (falls eingeführt)
+│
+├── items/                                ein Ordner je Item
+│   ├── __init__.py
+│   ├── device/
+│   │   ├── __init__.py
+│   │   ├── item_device.py                class ItemDevice     (allgemeingültig)
+│   │   ├── item_device_ha.py             class ItemDeviceHa   (Mixin: Home Assistant)
+│   │   ├── item_device_dm.py             class ItemDeviceDm   (Mixin: Device Manager)
+│   │   ├── service_device.py             class ServiceDevice
+│   │   └── save_load_adapter_device.py   class SaveLoadAdapterDevice
+│   ├── info/                             Baustein, von mehreren Items genutzt
+│   │   ├── __init__.py
+│   │   ├── info.py                       class Info              (abstrakt)
+│   │   ├── info_own.py                   class InfoOwn
+│   │   ├── info_integration.py           class InfoIntegration
+│   │   └── info_overridden.py            class InfoOverridden
+│   ├── entity/       (gleicher Aufbau, folgt)
+│   ├── category/     (gleicher Aufbau, folgt)
+│   ├── area/         (gleicher Aufbau, folgt)
+│   ├── label/        (gleicher Aufbau, folgt)
+│   └── person/       (gleicher Aufbau, folgt)
+│
+└── settings/                             (Entwurf, siehe unten)
+    ├── __init__.py
+    ├── settings.py                       class Settings
+    ├── service_settings.py               class ServiceSettings
+    └── save_load_adapter_settings.py     class SaveLoadAdapterSettings
+```
+
+- **Ordner und Dateien in snake_case** (in Python sind sie Module, PEP 8).
+  Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`.
+- **Eine Klasse pro Datei**, der Dateiname entspricht dem Klassennamen.
+- **Ein Item verteilt sich auf drei Dateien:**
+  - `item_<name>.py` – die Klasse selbst, mit allem, was allgemeingültig ist
+    oder beide Quellen betrifft
+  - `item_<name>_ha.py` – Mixin mit den Membern (Home Assistant) und den
+    Gettern und Methoden, die nur von ihnen abhängen
+  - `item_<name>_dm.py` – Mixin mit den Membern (Device Manager) und den
+    Gettern und Methoden, die nur von ihnen abhängen
+
+  *(Entwurf)* Hat ein Item nur eine Quelle (z. B. Kategorie: nur unsere
+  Datei), entfällt die Aufteilung – das klären wir beim jeweiligen Item. Von außen sieht man nur die Klasse selbst
+  (`device.area_id`, `device.assign_category()`).
+- **`framework/`** enthält je Basisklasse einen Ordner. Weitere Klassen, die
+  zu einer Basisklasse gehören, kommen mit in deren Ordner.
+- **`items/`** enthält je Item einen Ordner mit seinen drei Klassen. Das
+  `__init__.py` des Ordners bündelt sie:
+  `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
+- **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
+  in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
+  (kein Service, kein SaveLoadAdapter).
+- **Settings ist kein Item** (Entwurf): Es gibt sie nur einmal, ohne `id`,
+  sie stehen nicht als Ding im Panel und niemand verweist auf sie. Sie nutzen
+  aber dieselben Framework-Bausteine und liegen deshalb in einem eigenen
+  Ordner neben `items/`.
+- **Offen:** Der Vertrag `load(id)` passt nicht zu Settings (keine ID). Wie
+  der SaveLoadAdapter dafür aussieht, klären wir bei den Settings.
+- **Offen:** Ordner für Klassen außerhalb von Items (WebSocket-Befehle,
+  Label-Abgleich, Aufbau der Panel-Daten, Umstieg von Device Tools,
+  Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen Klassen kommen.
+
+---
+
+<br>
+
+## 2. Items
+
+<br>
+
+### 2.1 ItemDevice (Entwurf)
+
+**Ziel:** Ein Gerät, wie der Device Manager es sieht – ein Item mit allen
+Daten des Geräts aus zwei Quellen:
+
+- **Home Assistant:** Name, Hersteller, Bereich, Labels … stehen in der
+  Geräte-Registry von HA.
+- **Device Manager:** Kategorie, Besitzer, Beschreibung, Unterbereich kennt
+  nur der Device Manager; sie stehen in unserer Datei.
+
+Heute gibt es diese Klasse nicht: Die Daten eines Geräts liegen verteilt in
+vier Wörterbüchern im Store (`assignments`, `person_assignments`,
+`device_descriptions`, `sub_area_members`) plus im HA-Eintrag.
+
+**Entstehung:** Ein `ItemDevice` baut nur der `SaveLoadAdapterDevice` und befüllt
+dabei alle Member aus beiden Quellen. Das `ItemDevice` kennt keine HA-Dienste
+(`hass`, Registries) und nicht die Datei – nur seine Member. Lebensdauer: ein
+Durchlauf (siehe 1.7).
+
+Die Klasse verteilt sich auf drei Dateien (siehe 1.8). Die Inhalte sind
+festgelegt, ihre Zuordnung zu den Dateien ist noch **Entwurf**.
+
+```python
+class ItemDevice(ItemDeviceHa, ItemDeviceDm, Item): ...
+```
+
+<br>
+
+#### 2.1.1 item_device.py – `ItemDevice` (allgemeingültig)
+
+Alles, was beide Quellen verbindet. Von außen arbeitet man nur mit dieser
+Klasse.
+
+**Identität** (aus der Basisklasse `Item`)
+
+| Eigenschaft | Typ | Bedeutung |
+|---|---|---|
+| `id` | `str` | Geräte-ID von HA (Schlüssel für unsere Daten) |
+
+**Member** – Quelle: HA-Registry und unsere Datei
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| `infos` | `dict[str, Info]` | Geräteinformationen `manufacturer`, `model`, `model_id`, `sw_version`, `hw_version`, `serial_number` – je Schlüssel ein `Info`-Objekt (siehe 3.5). Welche Klasse, entscheidet der `SaveLoadAdapterDevice` beim Laden (Factory): `InfoOwn` bei eigenen Geräten, `InfoIntegration` bzw. `InfoOverridden` bei fremden. |
+
+**Getter**
+
+| Getter | Bedeutung |
+|---|---|
+| `effective_area` | Unterbereich (DM), falls vorhanden, sonst HA-Bereich (so zeigt es das Panel) |
+| `can_set_info(key)` | Darf diese Geräteinformation gesetzt werden? Nur erlaubte Schlüssel |
+| `changes` | *(aus `Item`)* Welche Member sich seit dem Laden geändert haben (für `save()`) |
+
+**Methoden**
+
+- `set_info(key, value)` / `reset_info(key)` – ersetzen das `Info`-Objekt
+  durch das, das `info.set_value(value)` bzw. `info.reset()` liefert. Das
+  Gerät braucht keine Fallunterscheidung; das Verhalten steckt in den
+  Info-Klassen.
+- `accept_external_info(key, value)` – die Integration hat einen
+  überschriebenen Wert geändert („Wache“): ersetzt das Objekt durch
+  `info.accept_external(value)`; der neue Wert wird zum Original, angezeigt
+  bleibt der Sollwert.
+
+<br>
+
+#### 2.1.2 item_device_ha.py – `ItemDeviceHa` (Mixin: Home Assistant)
+
+**Member** – Quelle: HA-Registry
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| `name` | `str` | Name, den die Integration vergeben hat |
+| `name_by_user` | `str \| None` | Vom Nutzer vergebener Name |
+| `area_id` | `str \| None` | Bereich in HA |
+| `via_device_id` | `str \| None` | „Verbunden über“ ein anderes Gerät |
+| `configuration_url` | `str \| None` | Link zur Konfiguration |
+| `label_ids` | `set[str]` | Labels in HA |
+| `disabled_by` | `str \| None` | Wer deaktiviert hat: `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
+| `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `primary_config_entry`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
+
+Fehlt das Gerät in HA (`exists` ist `False`), sind diese Member leer.
+
+**Entitäten** (Festgelegt): Das `ItemDevice` enthält **keine** Entitäten.
+Wie in HA gehört die Zuordnung der Entität: `ItemEntity.device_id` (folgt
+beim Item Entity). Wer die Entitäten eines Geräts braucht, holt sie über
+`SaveLoadAdapterEntity`:
+
+| Situation | Aufruf | Gelesen werden |
+|---|---|---|
+| Ganzer Baum im Panel | `load_all()` **einmal** je Durchlauf, dann nach `device_id` gruppieren (C#: `GroupBy`) | alle Entitäten, je einmal |
+| Ein oder wenige Geräte (Zusammenfassen, Löschen) | `load_by_device(device_id)` | nur deren Entitäten, über den Index der Entitäten-Registry |
+
+So steht die Zuordnung nur an einer Stelle; eine Entität verschieben ändert
+nur die Entität. Die Liste „Gerät mit seinen Entitäten“ für den Baum baut der
+Aufbau der Panel-Daten (C#: ViewModel), nicht das Item.
+
+**Eigene und gepflegte Labels** (Festgelegt): `label_ids` enthält alle
+Labels des Geräts in HA – deine eigenen und die, die der Device Manager
+pflegt (Person, Kategorie, Unterbereich). Ob ein Label gepflegt ist, ist
+eine Eigenschaft des **Labels**, nicht des Geräts: Getter
+`ItemLabel.is_managed` (folgt beim Item Label). Wer nur die eigenen Labels
+braucht (Panel, Schutz in `ServiceDevice`), filtert selbst:
+
+```python
+managed = {label.id for label in adapter_label.load_all() if label.is_managed}
+user_labels = device.label_ids - managed
+```
+
+**Getter**
+
+| Getter | Bedeutung |
+|---|---|
+| `display_name` | Angezeigter Name: `name_by_user`, sonst `name` |
+| `disabled` | In HA deaktiviert (`disabled_by` ist gesetzt) |
+| `exists` | Gibt es das Gerät gerade in HA? |
+| `is_own` | Vom Device Manager selbst angelegt: `integration_id` ist `device_manager` |
+| `can_delete` | Darf gelöscht werden? Nur eigene Geräte |
+| `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `config_entry`); dann muss erst die Integration in HA aktiviert werden |
+
+**Methoden**
+
+- `rename(name)` / `reset_name()` – ändert `name_by_user`; bei eigenen
+  Geräten den Namen selbst
+- `set_area(area_id)` – ändert `area_id`; welcher Bereich es je nach
+  Unterbereichs-Modus ist, entscheidet der Service (siehe unten)
+- `add_labels(label_ids)` / `remove_labels(label_ids)` – ändert `label_ids`
+- `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `user`);
+  `enable()` nur, wenn `can_enable`
+
+<br>
+
+#### 2.1.3 item_device_dm.py – `ItemDeviceDm` (Mixin: Device Manager)
+
+**Member** – Quelle: unsere Datei
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| `category_id` | `str \| None` | Kategorie; `None` = „Nicht zugeordnet“ |
+| `merged_into_id` | `str \| None` | Gerät, in das dieses zusammengefasst ist (dann im Baum ausgeblendet); `None` = nicht zusammengefasst |
+| `person_id` | `str \| None` | Besitzer des Geräts (genau eine Person oder keine) |
+| `sub_area_id` | `str \| None` | Unterbereich, nur wenn er in HA kein eigener Bereich ist |
+| `deleted_at` | `datetime \| None` | Zeitpunkt, zu dem wir bemerkt haben, dass das Gerät in HA fehlt; `None` = vorhanden |
+| `description` | `str \| None` | Freie Beschreibung |
+
+**Getter**
+
+| Getter | Bedeutung |
+|---|---|
+| `is_merged` | Ist in ein anderes Gerät zusammengefasst (`merged_into_id` ist gesetzt) |
+| `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30`. `now` wird übergeben, damit sich die Frist testen lässt. |
+
+**Methoden**
+
+- `assign_category(category_id)` / `clear_category()`
+- `assign_person(person_id)` / `clear_person()`
+- `assign_sub_area(sub_area_id)` / `clear_sub_area()` – nur Mitgliedschaft bei
+  uns
+- `set_description(text)`
+- `merge_into(target_id)` / `unmerge()` – setzt bzw. löscht `merged_into_id`;
+  nicht in sich selbst
+- `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben)
+- `restore()` – setzt `deleted_at` zurück (Gerät ist mit derselben ID wieder da)
+
+<br>
+
+#### 2.1.4 Aufgaben im `ServiceDevice`
+
+Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern,
+Folgearbeiten (siehe 3.3)
+
+- Für jeden Panel-Befehl: Item(s) laden, Methode(n) aufrufen, speichern –
+  bei **Mehrfachauswahl** für alle Geräte, dann einmal Folgearbeiten
+- `set_area(target)` – entscheidet je nach Unterbereichs-Modus: eigener
+  HA-Bereich → `device.set_area(...)`; Unterbereich nur bei uns →
+  `device.set_area(hauptbereich)` plus `device.assign_sub_area(...)`
+- `add_labels(...)` / `remove_labels(...)` – vom Device Manager gepflegte
+  Labels sind geschützt; der Service ermittelt sie über
+  `SaveLoadAdapterLabel` (Getter `ItemLabel.is_managed`) und filtert sie
+  heraus, bevor er `device.add_labels()` bzw. `device.remove_labels()`
+  aufruft
+- `merge(target_id, source_ids)` / `unmerge(source_id)` – Zusammenfassen
+  betrifft mehrere Geräte und ihre Entitäten: je Quelle
+  `source.merge_into(target_id)` bzw. `source.unmerge()`, die Entitäten
+  wechseln das Gerät (über `ItemEntity`). Prüft Zusammenhänge, z. B. dass
+  das Ziel nicht selbst zusammengefasst ist. Die Quellen eines Ziels
+  liefert `adapter.load_by_merged_into(target_id)`.
+
+**Zusammenfassen** (Festgelegt): Der Verweis steht bei der **Quelle**
+(`merged_into_id`), nicht als Liste beim Ziel – dieselbe Regel wie bei den
+Entitäten (Verweis auf der Seite der „vielen“). So kann ein Gerät gar nicht
+in zwei Ziele zusammengefasst sein.
+- `create_own(name, manufacturer, model)` – über `adapter.create_own()`
+- `delete(id)` – nur wenn `device.can_delete`, über `adapter.remove()`
+- `handle_removed(id)` – Gerät wurde in HA gelöscht: `device.mark_deleted()`,
+  Daten bleiben erhalten
+- `handle_returned(id)` – Gerät ist mit derselben ID zurück:
+  `device.restore()`, Kategorie, Besitzer usw. gelten wieder
+- `purge_expired()` – Daten aller Geräte mit abgelaufener Frist endgültig
+  entfernen (z. B. beim Start und einmal täglich)
+
+<br>
+
+#### 2.1.5 Offene Fragen
+
+1. ~~**Wo liegen die HA-Daten?**~~ **Festgelegt:** Alle Daten sind Member
+   des Items. Der `SaveLoadAdapterDevice` befüllt beim Laden auch die
+   HA-Member. Da ein `ItemDevice` nur einen Durchlauf lebt, ist der Stand **pro
+   Durchlauf** aktuell. Ob die Werte dabei kopiert oder aus dem HA-Eintrag
+   durchgereicht werden, entscheidet die Umsetzung.
+2. ~~**Schreibt das Gerät selbst?**~~ **Festgelegt:** Der Service schreibt
+   über die Methoden des `ItemDevice` – auch in HA-Member. Der
+   `SaveLoadAdapterDevice` schreibt beim Speichern die geänderten Member in
+   ihre Quelle (unsere Datei bzw. HA-Registry). Das `ItemDevice` selbst greift
+   nie auf eine Quelle zu (siehe 1.5).
+3. ~~**Nur eine Person je Gerät?**~~ **Festgelegt:** Die Person ist der
+   **Besitzer** des Geräts, deshalb höchstens eine Person je Gerät
+   (`person_id`). Ein Gerät steht in der Personen-Ansicht genau einmal,
+   Ziehen auf eine Person ersetzt den bisherigen Besitzer. Mehrfache Nutzung
+   lässt sich bei Bedarf über normale Labels abbilden.
+4. ~~**Wiedererkennung nach Neueinbindung?**~~ **Festgelegt:** Variante B,
+   Aufbewahren für 30 Tage. HA merkt sich gelöschte Geräte selbst
+   (`deleted_devices`) und vergibt beim Neueinbinden mit denselben Kennungen
+   die alte ID wieder. Bisher hat der Device Manager seine Daten aber sofort
+   gelöscht. Künftig bleiben sie 30 Tage erhalten (`deleted_at`); kommt die ID
+   zurück, gilt alles wieder. Eigene Kennungen (`identifiers`) merken wir
+   nicht (Risiko falscher Treffer).
+5. ~~**Fehlt etwas?**~~ **Festgelegt:** Aktivieren/Deaktivieren kommt dazu
+   (`enable()` / `disable()` und Getter `can_enable` im Gerät, Member
+   `disabled_by`). Alles Weitere ist unter „Für später“ gesammelt.
+
+---
+
+<br>
+
+## 3. Basisklassen und Ableitungen
+
+<br>
+
+### 3.1 SaveLoadAdapter (Entwurf)
+
+**Ziel:** Abstrakte Basisklasse aller SaveLoadAdapter. Legt den Vertrag fest,
+den jeder Adapter erfüllt, und dass er seine Quellen von außen bekommt.
+
+- Generisch für eine Art von Item: `SaveLoadAdapter[T: Item]`
+  (C#: `SaveLoadAdapter<T> where T : Item`).
+- **Injection:** Kein Adapter holt sich seine Quellen selbst (z. B. aus
+  `hass.data`). `DeviceManager` erzeugt alle Adapter beim Start und übergibt
+  ihnen ihre Quellen. Welche Quellen das sind, legt jede abgeleitete Klasse
+  fest (Device: HA-Registry und Store; Category: nur Store). Für Tests werden
+  Test-Quellen übergeben.
+- **Lebensdauer:** dauerhaft, hält keine Daten von Items (siehe 1.7).
+
+**Vertrag (Methoden)**
+
+| Methode | Aufgabe |
+|---|---|
+| `load(id) → T` | Item erzeugen und befüllen – in einem Schritt, es gibt nie ein halb gefülltes |
+| `load_many(ids) → list[T]` | mehrere Items |
+| `load_all() → list[T]` | alle Items dieser Art |
+| `save(obj)` | geänderte Member des Items in ihre Quelle schreiben (Änderungsverfolgung, siehe 1.5) |
+
+**Zusätzliche Lademethoden** (Festgelegt): Abgeleitete SaveLoadAdapter
+dürfen über den Vertrag hinaus weitere Lademethoden anbieten. Sie heißen
+`load_by_<verweis>(<verweis>_id)` und liefern eine Liste, z. B.
+`SaveLoadAdapterEntity.load_by_device(device_id)` oder später
+`load_by_category(category_id)`. Es sind eigene Methoden statt einer
+`load()` mit verschiedenen IDs, weil alle IDs Strings sind (keine
+Überladung nach Typ möglich) und das Ergebnis verschieden ist (ein Item
+oder eine Liste).
+
+<br>
+
+### 3.2 SaveLoadAdapterDevice (Entwurf)
+
+**Ziel:** Einziger Zugang zu den Quellen für Geräte. Wird von allen Services
+genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
+`ServicePerson`, Aufbau der Panel-Daten, Label-Abgleich …).
+
+**Quellen (per Injection):** HA-Geräte-Registry, Store.
+
+**Laden**
+
+- `load(id)`, `load_many(ids)`, `load_all()` – HA-Eintrag aus der Registry
+  plus unsere Member aus dem Store → `ItemDevice` mit allen Membern
+- `load_by_merged_into(target_id)` – alle Geräte, die in dieses Ziel
+  zusammengefasst sind
+- Für `infos` ist der Adapter die **Factory** (siehe 3.5): eigenes Gerät →
+  `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
+  sonst `InfoIntegration`
+
+**Speichern**
+
+- `save(device)` – nur die geänderten Member (`device.changes`):
+  - Member (Device Manager) → unsere Datei
+  - Member (Home Assistant) → HA-Registry (HA ersetzt dabei den Eintrag,
+    siehe 1.4)
+  - `infos`: `value` jeder geänderten Info → HA-Registry; bei
+    `InfoOverridden` zusätzlich Sollwert und Original → unsere Datei; wurde
+    aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag in
+    unserer Datei entfernt
+
+**Anlegen und Löschen**
+
+- `create_own(name, manufacturer, model) → ItemDevice` – eigenes Gerät in HA
+  anlegen, liefert das `ItemDevice`
+- `remove(device)` – eigenes Gerät in HA löschen
+- `purge(device)` – unsere Member endgültig aus der Datei entfernen
+
+<br>
+
+### 3.3 Service und ServiceDevice (Entwurf)
+
+**ServiceDevice:** Nimmt alle Befehle entgegen, die ausdrücklich ein Gerät
+bearbeiten (Aufgaben siehe 2.1). Nutzt `SaveLoadAdapterDevice` und bei
+Bedarf weitere SaveLoadAdapter. Lebensdauer: dauerhaft.
+
+**Offen:** Gibt es eine gemeinsame Basisklasse `Service`? Sinnvoll, wenn alle
+Services etwas teilen – z. B. die Sperre gegen gleichzeitige Änderungen oder
+das Auslösen des Events „device_manager_updated“.
+
+<br>
+
+### 3.4 Item (Entwurf)
+
+**Ziel:** Abstrakte Basisklasse aller Items. Enthält, was jedes Item
+braucht, damit es nicht in jeder abgeleiteten Klasse neu geschrieben
+wird.
+
+| Inhalt | Zweck |
+|---|---|
+| `id` | Identität, bei jedem Item gleich |
+| Ausgangswerte merken | Beim Bauen durch den SaveLoadAdapter hält das Item die geladenen Werte fest – Grundlage der Änderungsverfolgung (siehe 1.5) |
+| `changes` | Welche Member sich seit dem Laden geändert haben |
+| Vergleich über `id` | Zwei Items mit derselben `id` gelten als dasselbe (C#: `Equals`/`GetHashCode` überschreiben) |
+
+Abgeleitete Klassen: `ItemDevice`, später `ItemCategory`,
+`ItemPerson` usw.
+
+<br>
+
+### 3.5 Info (Entwurf)
+
+**Ziel:** Eine Information eines Items (z. B. Hersteller eines Geräts) mit
+Schlüssel und angezeigtem Wert. Je nachdem, wem der Wert gehört, verhält sie
+sich anders – das bildet je eine abgeleitete Klasse ab (Polymorphie statt
+Fallunterscheidung). Kleiner Baustein: kein Service, kein SaveLoadAdapter.
+Liegt in `items/info/`, damit später auch andere Items (z. B. Entität,
+Person) Infos bekommen können.
+
+**Unveränderlich** (C#: `record`): Eine Änderung liefert ein **neues**
+Objekt, ggf. einer anderen Klasse. Das Item tauscht das Objekt nur aus.
+
+**`Info`** (abstrakte Basisklasse, C#: Interface)
+
+| | Bedeutung |
+|---|---|
+| `key` | Schlüssel, z. B. `manufacturer` |
+| `value` | Angezeigter Wert (steht auch in HA) |
+| `set_value(value) → Info` | Neues Objekt mit geändertem Wert |
+| `reset() → Info` | Neues Objekt ohne eigene Änderung |
+
+**Abgeleitete Klassen**
+
+| Klasse | Wann | hält | `set_value(v)` liefert | `reset()` liefert |
+|---|---|---|---|---|
+| `InfoOwn` | eigenes Gerät | `value` | `InfoOwn(v)` | *(offen: Wert leeren?)* |
+| `InfoIntegration` | fremdes Gerät, nicht überschrieben | `value` (von der Integration) | `InfoOverridden(v, original=value)` | sich selbst |
+| `InfoOverridden` | fremdes Gerät, überschrieben | `value` (Sollwert), `original` | `InfoOverridden(v, original)` | `InfoIntegration(original)` |
+
+Nur `InfoOverridden` hat zusätzlich `accept_external(new) → Info`: Die
+Integration hat den Wert geändert; liefert `InfoOverridden(value, original=new)`.
+
+**Erzeugen:** Die passende Klasse wählt der SaveLoadAdapter beim Laden aus
+(Factory-Muster, keine Injection). **Speichern:** Der SaveLoadAdapter
+schreibt je nach Klasse – `value` immer nach HA, Sollwert und Original nur
+bei `InfoOverridden` zusätzlich in unsere Datei.
+
+---
+
+<br>
+
+## 9. Für später
+
+Themen, die bewusst zurückgestellt sind. Sie werden erst entschieden, wenn
+das Grundkonzept steht.
+
+<br>
+
+### Device
+
+- **Weitere überschreibbare Eigenschaften:** Die Überschreib-Mechanik kann
+  heute auch `via_device_id`, `configuration_url` und `entry_type` steuern
+  (aus dem Device-Tools-Import), im Panel aber nicht bearbeiten. Offen: auch
+  über `set_info()` änderbar machen oder nur für den Import behalten?
+- **Bild zuweisen:** neuer Member (z. B. `image`) mit Methoden zum Setzen und
+  Entfernen (laut Anleitung geplant).
+- **Inventar-Angaben:** Kaufdatum, Garantie bis, Händler, Preis, Link zur
+  Anleitung/zum Datenblatt, Batterietyp und letzter Batteriewechsel. Offen:
+  feste Felder (je Angabe ein Member, klar und sortierbar) oder freie
+  Zusatzfelder (Name-Wert-Paare, flexibel, aber ohne feste Bedeutung)?
+- **Liste „Gelöschte Geräte“** im Panel, um aufbewahrte Daten (30 Tage) von
+  Hand zu verwerfen.
+- **Speicherformat Zusammenfassen:** Unsere Datei speichert heute
+  `merge_from` als Liste beim Ziel. Beim Umstieg auf den neuen Code einmal
+  umschreiben in `merged_into_id` je Quelle (über `migration.py`).
+
+### Entity
+
+- **Zurück beim Auflösen:** Entitäten, die beim Zusammenfassen das Gerät
+  wechseln, müssen sich merken, zu welchem Gerät sie zurückkehren. Das ist
+  eine Eigenschaft der Entität (beim `ItemEntity` klären).
+- **`id` der Entität:** die stabile Registry-ID, nicht die sichtbare
+  `entity_id` (ändert sich beim Umbenennen).
