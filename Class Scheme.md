@@ -158,7 +158,8 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
 
 - Die Aufforderung geht nie zuerst an das Item, sondern an den
   Service. Das Item stößt keinen Service an.
-- **Nur SaveLoadAdapter greifen auf Quellen zu** (HA-Registries, Store).
+- **Nur SaveLoadAdapter greifen auf Quellen zu** (HA-Registries,
+  `SourceFile`).
   Services und Items nie direkt.
 - **Member werden nur über Methoden des Items geändert**, nicht durch
   direktes Zuweisen – so gelten seine Regeln immer, auch wenn ein anderer
@@ -222,7 +223,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `Sync` | `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
-| Enum (`StrEnum`) | `EnumMemberSource`, `EnumMemberDeviceHa`, `EnumMemberDeviceDm`, `EnumMemberDeviceInfo` |
+| Enum (`StrEnum`) | `EnumMemberSource`, `EnumMemberDeviceHa`, `EnumMemberDeviceDm`, `EnumMemberDeviceInfo`, `EnumSourceFileSection` |
 
 **Enums** beginnen mit `Enum`, gefolgt vom Zweck. Der Name des Enums steht
 in PascalCase (in Python ist ein Enum eine Klasse), die Werte in
@@ -257,6 +258,7 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 | Service | `ServiceDevice` | dauerhaft: einmal beim Start der Integration angelegt, bis sie entladen wird | Singleton |
 | SaveLoadAdapter | `SaveLoadAdapterDevice` | dauerhaft | Singleton |
 | Sync | `SyncLabel` | dauerhaft | Singleton |
+| Quelle | `SourceFile`, HA-Registries | dauerhaft | Singleton |
 | Item | `ItemDevice` | **ein Durchlauf** | Transient |
 
 - **Ein Durchlauf** ist die Bearbeitung eines Befehls aus dem Panel oder eines
@@ -271,9 +273,11 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 - Die dauerhaften Klassen legt beim Start die Hauptklasse `DeviceManager` an
   (C#: Composition Root) und übergibt ihnen ihre Helfer und Quellen
   (Injection).
-- Die Quellen halten ihre Daten selbst im Arbeitsspeicher: Der Store lädt
-  unsere Datei einmal beim Start und schreibt sie beim Speichern zurück; die
-  HA-Registry macht es mit `core.device_registry` genauso.
+- Die Quellen halten ihre Daten selbst im Arbeitsspeicher: `SourceFile` lädt
+  unsere Datei einmal beim Start und schreibt sie am Ende eines Durchlaufs
+  zurück (siehe 3.9); die HA-Registry macht es mit `core.device_registry`
+  genauso. Unsere Datei ändert niemand außer uns, deshalb veraltet das
+  Dateiobjekt nie.
 
 <br>
 
@@ -307,6 +311,10 @@ custom_components/device_manager/
 │   ├── sync/
 │   │   ├── __init__.py
 │   │   └── sync.py                       class Sync
+│   ├── source/
+│   │   ├── __init__.py
+│   │   ├── source_file.py                class SourceFile
+│   │   └── enum_source_file_section.py   class EnumSourceFileSection
 │   └── error/
 │       ├── __init__.py
 │       ├── error.py                      class Error
@@ -387,17 +395,18 @@ custom_components/device_manager/
 
 ### 1.9 Speichern und Lock (Festgelegt)
 
-**Wie die Quellen schreiben:** HA-Registry und Store ändern ihre Daten im
-Arbeitsspeicher **sofort**; auf die Platte schreiben sie später bzw. mit
-`await store.async_save()`. Ablehnen kann praktisch nur HA (z. B. Bereich
-gibt es nicht).
+**Wie die Quellen schreiben:** HA-Registry und `SourceFile` ändern ihre
+Daten im Arbeitsspeicher **sofort**. Auf die Platte schreibt HA seine
+Registries selbst; unsere Datei schreibt der Rahmen einmal am Ende des
+Durchlaufs (`source_file.flush()`, siehe 1.11, 3.9). Ablehnen kann praktisch
+nur HA (z. B. Bereich gibt es nicht).
 
-**1. Feste Reihenfolge in `save()`**
+**1. Feste Reihenfolge**
 
 ```
-1. HA-Registry      kann ablehnen  → Fehler: bei uns wurde noch nichts geändert
-2. unser Store      kann nicht ablehnen
-3. Datei schreiben  scheitert höchstens bei Plattenfehlern; Arbeitsspeicher bleibt richtig
+1. HA-Registry          kann ablehnen  → Fehler: bei uns wurde noch nichts geändert   (in save())
+2. SourceFile           kann nicht ablehnen                                            (in save())
+3. Datei schreiben      scheitert höchstens bei Plattenfehlern → ErrorSource            (im Rahmen)
 ```
 
 Alle HA-Änderungen eines Items gehen in **einem** Aufruf an HA – ganz oder
@@ -500,6 +509,7 @@ Schritt in der Mitte:
 Lock holen
     → Work                                  (die eigentliche Arbeit des Services)
     → alle Syncs der Reihe nach
+    → source_file.flush()                   (unsere Datei schreiben, nur wenn geändert)
     → Event „device_manager_updated“
 Lock freigeben                              (auch bei einem Fehler, async with)
 ```
@@ -883,8 +893,11 @@ den jeder Adapter erfüllt, und dass er seine Quellen von außen bekommt.
 - **Injection:** Kein Adapter holt sich seine Quellen selbst (z. B. aus
   `hass.data`). `DeviceManager` erzeugt alle Adapter beim Start und übergibt
   ihnen ihre Quellen. Welche Quellen das sind, legt jede abgeleitete Klasse
-  fest (Device: HA-Registry und Store; Category: nur Store). Für Tests werden
-  Test-Quellen übergeben.
+  fest (Device: HA-Registry und `SourceFile`; Category: nur `SourceFile`).
+  Für Tests werden Test-Quellen übergeben.
+- **Ein Abschnitt je Adapter:** Jeder Adapter besitzt in `SourceFile` genau
+  einen Abschnitt (`EnumSourceFileSection`) und fasst keinen anderen an
+  (siehe 3.9).
 - **Lebensdauer:** dauerhaft, hält keine Daten von Items (siehe 1.7).
 
 **Vertrag (Methoden)**
@@ -913,18 +926,20 @@ oder eine Liste).
 genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 `ServicePerson`, Aufbau der Panel-Daten, Label-Abgleich …).
 
-**Quellen (per Injection):** HA-Geräte-Registry, Store.
+**Quellen (per Injection):** HA-Geräte-Registry, `SourceFile` (Abschnitt
+`DEVICES`).
 
 ```
 SaveLoadAdapterDevice                              items/device/save_load_adapter_device.py
     Member:    DeviceRegistry                      _device_registry
-               Store                               _store
+               SourceFile                          _source_file
 ```
 
 **Laden**
 
 - `load(id)`, `load_many(ids)`, `load_all()` – HA-Eintrag aus der Registry
-  plus unsere Member aus dem Store → `ItemDevice` mit allen Membern
+  plus unser Eintrag aus `SourceFile` → `ItemDevice` mit allen Membern. Fehlt
+  der Eintrag, gelten die Standardwerte (`None`).
 - `load_by_merged_into(target_id)` – alle Geräte, die in dieses Ziel
   zusammengefasst sind
 - Für die Infos (Quelle `INFO`) ist der Adapter die **Factory** (siehe 3.5): eigenes Gerät →
@@ -939,18 +954,22 @@ SaveLoadAdapterDevice                              items/device/save_load_adapte
   Quelle), in der Reihenfolge aus 1.9 (erst HA, dann unsere Datei), danach
   `device._accept_changes()`:
   - `HA` → HA-Registry (HA ersetzt dabei den Eintrag, siehe 1.4)
-  - `DM` → unsere Datei, als `json` des Members
+  - `DM` → `source_file.set_values(DEVICES, id, {name: member.json, …})`,
+    nur die geänderten Schlüssel
   - `INFO`: `value` jeder geänderten Info → HA-Registry; bei
-    `InfoOverridden` zusätzlich Sollwert und Original → unsere Datei; wurde
-    aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag in
-    unserer Datei entfernt
+    `InfoOverridden` zusätzlich Sollwert und Original → `SourceFile`; wurde
+    aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag dort
+    entfernt
+- Auf die Platte schreibt `save()` nicht; das macht der Rahmen am Ende des
+  Durchlaufs (siehe 1.11).
 
 **Anlegen und Löschen**
 
 - `create_own(name, manufacturer, model) → ItemDevice` – eigenes Gerät in HA
   anlegen, liefert das `ItemDevice`
 - `remove(device)` – eigenes Gerät in HA löschen
-- `purge(device)` – unsere Member endgültig aus der Datei entfernen
+- `purge(device)` – unseren Eintrag endgültig entfernen
+  (`source_file.remove_entry(DEVICES, id)`)
 
 <br>
 
@@ -967,14 +986,16 @@ Rahmen, die abgeleiteten Services schreiben nur die Work (siehe 1.11).
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
+               SourceFile                          _source_file
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 ```
 
 - `_lock` – einer für alle Services, per Injection (siehe 1.9)
 - `_syncs` – dieselbe Liste für alle Services, in fester Reihenfolge, per
   Injection
-- `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs → Event
-  „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
+- `_source_file` – unser Dateiobjekt, per Injection (siehe 3.9)
+- `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs →
+  `_source_file.flush()` → Event „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter.
 
 **ServiceSync** (Entwurf): Durchlauf ohne Work, nur die Syncs. Aufgerufen
@@ -1234,6 +1255,114 @@ SyncLabel  : Sync                                  items/label/sync_label.py
 Person, Kategorie oder eines Unterbereichs liefert –, klären wir beim Item
 Label, zusammen mit `ItemLabel.is_managed`.
 
+<br>
+
+### 3.9 SourceFile (Festgelegt)
+
+**Ziel:** Unsere Datei (`.storage/device_manager`) im Arbeitsspeicher – das
+Gegenstück zu den HA-Registries für unsere eigenen Daten. Gilt nur für unsere
+Datei; HA-Registries bekommen die Adapter direkt, HA speichert sie selbst.
+
+**Enums**
+
+```
+EnumSourceFileSection                              framework/source/enum_source_file_section.py
+    DEVICES
+    ENTITIES
+    CATEGORIES
+    PERSONS
+    SUB_AREAS
+    MANAGED_LABELS
+    SETTINGS
+```
+
+**Klassenschema**
+
+```
+SourceFile                                         framework/source/source_file.py
+    Member:    Store[dict[str, JsonValueType]]                                    _store
+               dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
+               bool                                                               _dirty
+    Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
+               dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
+    Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
+               None                                                               remove_entry(EnumSourceFileSection section, str id)
+               async None                                                         load()
+               async None                                                         flush()
+```
+
+- **Warum es das Objekt gibt:** Mehrere Adapter teilen sich eine Datei, und
+  HAs `Store` kann eine Datei nur als Ganzes lesen und schreiben. Einer muss
+  die ganze Datei halten – das ist `SourceFile`. So bleibt `load()` der
+  Adapter synchron (kein Plattenzugriff), und am Ende eines Durchlaufs wird
+  einmal geschrieben.
+- **Nur JSON, keine Items:** `_data` ist der Dateiinhalt – Abschnitt →
+  ID → Eintrag (ein JSON-Objekt). Die Typen kennt das Item; aus JSON werden
+  echte Typen im Adapter (`from_json`, siehe 3.7). `SourceFile` kennt keine
+  Items und keine Fachlogik (C#: `Dictionary<Section, Dictionary<string,
+  Dictionary<string, JsonNode?>>>`).
+- **Lebensdauer:** dauerhaft. `DeviceManager` ruft beim Start einmal
+  `load()` auf. Unsere Datei ändert niemand außer uns, das Objekt veraltet
+  nie.
+- **Ein Abschnitt je Adapter:** Jeder Adapter liest und schreibt nur seinen
+  Abschnitt.
+- **Teilschreiben im Arbeitsspeicher:** `set_values()` ersetzt nur die
+  übergebenen Schlüssel eines Eintrags (`dict.update()`), alle anderen
+  bleiben. Ein vergessener Member wird so nie still gelöscht.
+- **Ganz schreiben auf der Platte:** `flush()` schreibt die ganze Datei
+  (HAs `Store` schreibt sicher über eine temporäre Datei). Aufgerufen nur vom
+  Rahmen, am Ende des Durchlaufs. Scheitert es, wirft `flush()`
+  `ErrorSource("save_failed")`.
+- **`_dirty`:** `set_values()` und `remove_entry()` setzen es ohne
+  Vergleich – wer sie aufruft, hat eine echte Änderung, denn die
+  Änderungsverfolgung steckt im `Member` (`changed`). `flush()` schreibt nur,
+  wenn `_dirty` gesetzt ist, und setzt es danach zurück.
+- **Nur Abweichungen vom Standard:** Ein Item ohne eigene Werte hat keinen
+  Eintrag; fehlt er, lädt der Adapter Standardwerte.
+
+**Dateiformat** (Beispiel)
+
+```json
+{
+  "devices": {
+    "a1b2c3": {
+      "category_id": "lampen", "person_id": "marc", "sub_area_id": "bett_links",
+      "description": "Flur, über der Tür", "merged_into_id": null, "deleted_at": null,
+      "info": { "manufacturer": { "value": "Signify", "original": "Philips" } }
+    }
+  },
+  "entities":       { "7f3e…": { "device_id": "a1b2c3", "entity_category": null } },
+  "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "parent_id": null, "position": 2, … } },
+  "persons":        { "marc": { "color": "blue", "icon": "mdi:account" } },
+  "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", … } },
+  "managed_labels": { "person:marc": { "label_id": "marc", "created": true } },
+  "settings":       { "main": { "subarea_mode": "prefixed", "person_labels": true, … } }
+}
+```
+
+| Abschnitt | Besitzer | heute in `store.py` |
+|---|---|---|
+| `devices` | `SaveLoadAdapterDevice` | `assignments`, `person_assignments`, `sub_area_members`, `device_descriptions`, `overrides.devices`, `overrides.originals.devices` |
+| `entities` | `SaveLoadAdapterEntity` | `overrides.entities`, `overrides.originals.entities` |
+| `categories` | `SaveLoadAdapterCategory` | `categories` (Liste) |
+| `persons` | `SaveLoadAdapterPerson` | `person_colors`, `person_icons` |
+| `sub_areas` | `SaveLoadAdapterArea` | `sub_areas` |
+| `managed_labels` | `SaveLoadAdapterLabel` | `managed_labels` |
+| `settings` | `SaveLoadAdapterSettings` | `settings` |
+
+Das alte Format wird beim Laden einmalig über die Versionierung von HAs
+`Store` umgestellt (Teil des Migrationswegs). Die Fachlogik des heutigen
+`DeviceManagerStore` (`category_chain`, `_check_parent` …) wandert in Items
+und Services.
+
+**Offen:**
+- Reihenfolge der Kategorien: heute die Position in der Liste, künftig ein
+  Member `position`?
+- `unassigned_collapsed` (Klappzustand „Nicht zugeordnet“): in `settings`?
+- Daten zum Umstieg von Device Tools (`imported`, `replaced`,
+  `dt_removed_at`, `active`): eigener Abschnitt oder beim Umstellen entfallen
+  (Migrationsweg)?
+
 ---
 
 <br>
@@ -1252,6 +1381,15 @@ EnumMemberSource                                   framework/item/enum_member_so
     HA
     DM
     INFO
+
+EnumSourceFileSection                              framework/source/enum_source_file_section.py
+    DEVICES
+    ENTITIES
+    CATEGORIES
+    PERSONS
+    SUB_AREAS
+    MANAGED_LABELS
+    SETTINGS
 
 EnumMemberDeviceHa                                 items/device/enum/enum_member_device_ha.py
     NAME
@@ -1318,6 +1456,7 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
+               SourceFile                          _source_file
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 
 ServiceSync  : Service                             framework/service/service_sync.py
@@ -1325,6 +1464,17 @@ ServiceSync  : Service                             framework/service/service_syn
 
 Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
+
+SourceFile                                         framework/source/source_file.py
+    Member:    Store[dict[str, JsonValueType]]                                    _store
+               dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
+               bool                                                               _dirty
+    Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
+               dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
+    Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
+               None                                                               remove_entry(EnumSourceFileSection section, str id)
+               async None                                                         load()
+               async None                                                         flush()
 
 Error  (abstrakt)                                  framework/error/error.py
     Member:    str                                 code
@@ -1429,7 +1579,7 @@ ItemDevice  : Item                                 items/device/item_device.py
                None                                accept_external_info(EnumMemberDeviceInfo name, str | None value)
 SaveLoadAdapterDevice  : SaveLoadAdapter[ItemDevice]   items/device/save_load_adapter_device.py
     Member:    DeviceRegistry                      _device_registry
-               Store                               _store
+               SourceFile                          _source_file
     Methoden:  list[ItemDevice]                    load_by_merged_into(str target_id)
                ItemDevice                          create_own(str name, str | None manufacturer, str | None model)
                None                                remove(ItemDevice device)
@@ -1500,9 +1650,9 @@ Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    wird.
 2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Adapter,
    Syncs und Services und verbindet sie.
-3. **Store als gemeinsame Quelle:** Mehrere Adapter schreiben in dieselbe
-   Datei. Vorschlag: die Datei einmal am Ende des Durchlaufs im Rahmen
-   schreiben statt bei jedem `save()`.
+3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
+   unsere Datei, ein Abschnitt je Adapter, geschrieben einmal am Ende des
+   Durchlaufs im Rahmen (siehe 3.9).
 4. **Settings:** nur einmal vorhanden, ohne `id` – wie `load()` dafür
    aussieht.
 5. **Ordner außerhalb von `items/`:** für die Eingänge und `DeviceManager`;
@@ -1510,8 +1660,8 @@ Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
    an die Basisklasse weiter (`super().__init__(…)`).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
-   einmaliger Umstellung des Speicherformats (`merge_from` →
-   `merged_into_id`, `attrs`/`originals` → Info).
+   einmaliger Umstellung des Speicherformats ins neue Dateiformat (3.9),
+   u. a. `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
 8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
    Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs).
 
