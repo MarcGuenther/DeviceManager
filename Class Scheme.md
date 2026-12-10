@@ -55,15 +55,19 @@ der Einzahl: `label_ids`, `merged_source_ids`.
 
 ### 1.3 Aufbau einer Klassenbeschreibung (Festgelegt)
 
-Alle Daten eines Items sind **Member**. Die Beschreibung eines Items ist
-nach seinen **Dateien** gegliedert (siehe 1.8); jede Datei bildet eine
+Alle Daten eines Items sind **Member**. Ein Item ist **eine Klasse in einer
+Datei** (siehe 1.8). Seine Beschreibung ist nach den **Quellen** der Member
+gegliedert (siehe `EnumMemberSource`, 3.4); jede Quelle bildet eine
 Überschrift:
 
-1. `item_<name>.py` – allgemeingültig, mit der **Identität** `id`
-2. `item_<name>_ha.py` – Mixin Home Assistant
-3. `item_<name>_dm.py` – Mixin Device Manager
+1. Allgemein – mit der **Identität** `id` und allem, was mehrere Quellen
+   betrifft
+2. Home Assistant (`HA`)
+3. Device Manager (`DM`)
+4. Info (`INFO`), sofern das Item Infos hat
 
-Unter jeder Datei stehen immer dieselben drei Gruppen:
+In derselben Reihenfolge stehen die Member auch in der Datei. Unter jeder
+Quelle stehen immer dieselben drei Gruppen:
 
 - **Member** – gespeicherte Daten; erst die Verweise (`…_id`,
   alphabetisch), dann die übrigen Werte
@@ -231,17 +235,8 @@ drei Klassen eines Items enden gleich (`ItemDevice`,
 Python ist sonst die umgekehrte Reihenfolge üblich, z. B.
 `DeviceSaveLoadAdapter`; PEP 8 erlaubt beides.)
 
-**Ausnahme: Mixins.** Ein Item wird nach seinen Quellen auf drei Dateien
-verteilt (siehe 1.8). Die beiden Teile sind Mixins (Bausteine einer Klasse,
-vergleichbar mit einer C#-`partial class`). Sie tragen den Namen der Klasse
-plus ein Kürzel für die Quelle – `ItemDeviceHa`, `ItemDeviceDm` –, obwohl
-`ItemDevice` von ihnen erbt und nicht umgekehrt:
-
-```python
-class ItemDevice(ItemDeviceHa, ItemDeviceDm, Item): ...
-```
-
-Kürzel: `Ha` = Home Assistant, `Dm` = Device Manager.
+Kürzel für die Quellen (in den Enum-Namen): `Ha` = Home Assistant,
+`Dm` = Device Manager.
 
 Vermieden werden Namensendungen, die anderswo schon belegt sind:
 `…Manager` (Integration und Hauptklasse `DeviceManager`), `…Registry`
@@ -313,12 +308,12 @@ custom_components/device_manager/
 │   ├── __init__.py
 │   ├── device/
 │   │   ├── __init__.py
-│   │   ├── item_device.py                class ItemDevice     (allgemeingültig)
-│   │   ├── item_device_ha.py             class ItemDeviceHa   (Mixin: Home Assistant)
-│   │   ├── item_device_dm.py             class ItemDeviceDm   (Mixin: Device Manager)
-│   │   ├── enum_member_device_ha.py      class EnumMemberDeviceHa
-│   │   ├── enum_member_device_dm.py      class EnumMemberDeviceDm
-│   │   ├── enum_member_device_info.py    class EnumMemberDeviceInfo
+│   │   ├── enum/
+│   │   │   ├── __init__.py
+│   │   │   ├── enum_member_device_ha.py      class EnumMemberDeviceHa
+│   │   │   ├── enum_member_device_dm.py      class EnumMemberDeviceDm
+│   │   │   └── enum_member_device_info.py    class EnumMemberDeviceInfo
+│   │   ├── item_device.py                class ItemDevice
 │   │   ├── service_device.py             class ServiceDevice
 │   │   └── save_load_adapter_device.py   class SaveLoadAdapterDevice
 │   ├── info/                             Baustein, von mehreren Items genutzt
@@ -344,21 +339,16 @@ custom_components/device_manager/
 - **Ordner und Dateien in snake_case** (in Python sind sie Module, PEP 8).
   Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`.
 - **Eine Klasse pro Datei**, der Dateiname entspricht dem Klassennamen.
-- **Ein Item verteilt sich auf drei Dateien:**
-  - `item_<name>.py` – die Klasse selbst, mit allem, was allgemeingültig ist
-    oder beide Quellen betrifft
-  - `item_<name>_ha.py` – Mixin mit den Membern (Home Assistant) und den
-    Gettern und Methoden, die nur von ihnen abhängen
-  - `item_<name>_dm.py` – Mixin mit den Membern (Device Manager) und den
-    Gettern und Methoden, die nur von ihnen abhängen
-
-  *(Entwurf)* Hat ein Item nur eine Quelle (z. B. Kategorie: nur unsere
-  Datei), entfällt die Aufteilung – das klären wir beim jeweiligen Item. Von außen sieht man nur die Klasse selbst
-  (`device.area_id`, `device.assign_category()`).
+- **Ein Item ist eine Datei** `item_<name>.py`. Die Quelle eines Members
+  legt die Anmeldung mit `_register()` fest (siehe 3.4), nicht die Datei;
+  eine Aufteilung nach Quellen ist deshalb nicht nötig. In der Datei stehen
+  die Member nach Quellen geordnet (siehe 1.3). Wird eine Item-Klasse später
+  zu groß, kann sie immer noch aufgeteilt werden.
 - **`framework/`** enthält je Basisklasse einen Ordner. Weitere Klassen, die
   zu einer Basisklasse gehören, kommen mit in deren Ordner.
-- **`items/`** enthält je Item einen Ordner mit seinen drei Klassen. Das
-  `__init__.py` des Ordners bündelt sie:
+- **`items/`** enthält je Item einen Ordner. Darin liegen Item, Service und
+  SaveLoadAdapter direkt, die Enums der Member im Unterordner `enum/`. Das
+  `__init__.py` des Item-Ordners bündelt die Klassen:
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
   in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
@@ -503,17 +493,17 @@ dabei alle Member aus beiden Quellen. Das `ItemDevice` kennt keine HA-Dienste
 (`hass`, Registries) und nicht die Datei – nur seine Member. Lebensdauer: ein
 Durchlauf (siehe 1.7).
 
-Die Klasse verteilt sich auf drei Dateien (siehe 1.8). Die Inhalte sind
-festgelegt, ihre Zuordnung zu den Dateien ist noch **Entwurf**.
+Die Klasse steht in einer Datei, `items/device/item_device.py` (siehe 1.8),
+und ist im Folgenden nach den Quellen ihrer Member gegliedert (siehe 1.3).
 
 ```python
-class ItemDevice(ItemDeviceHa, ItemDeviceDm, Item): ...
+class ItemDevice(Item): ...
 ```
 
-Jeder Member ist ein typisiertes Attribut `Member[T]` im zuständigen Mixin und
-wird im Konstruktor unter seiner Quelle (`EnumMemberSource`) angemeldet
+Jeder Member ist ein typisiertes Attribut `Member[T]` und wird im
+Konstruktor unter seiner Quelle (`EnumMemberSource`) angemeldet
 (siehe 3.4, 3.6). Die Namen kommen aus diesen Enums (je eine Datei in
-`items/device/`, alle `StrEnum`, Wert = Name in Kleinbuchstaben):
+`items/device/enum/`, alle `StrEnum`, Wert = Name in Kleinbuchstaben):
 
 ```
 EnumMemberDeviceHa
@@ -545,10 +535,9 @@ EnumMemberDeviceInfo
 
 <br>
 
-#### 2.1.1 item_device.py – `ItemDevice` (allgemeingültig)
+#### 2.1.1 Allgemein
 
-Alles, was beide Quellen verbindet. Von außen arbeitet man nur mit dieser
-Klasse.
+Alles, was mehrere Quellen verbindet.
 
 **Identität** (aus der Basisklasse `Item`)
 
@@ -556,38 +545,18 @@ Klasse.
 |---|---|---|
 | `id` | `str` | Geräte-ID von HA (Schlüssel für unsere Daten) |
 
-**Member** – Quelle: HA-Registry und unsere Datei
-
-| Member | Typ | Bedeutung |
-|---|---|---|
-| Infos (angemeldet unter `EnumMemberSource.INFO`, Name aus `EnumMemberDeviceInfo`) | `Member[Info]` je Info, Converter `ConverterJsonInfo` | Geräteinformationen `manufacturer`, `model`, `model_id`, `sw_version`, `hw_version`, `serial_number` – je Name ein `Member`, dessen Wert ein `Info`-Objekt ist (siehe 3.5). Welche Info-Klasse, entscheidet der `SaveLoadAdapterDevice` beim Laden (Factory): `InfoOwn` bei eigenen Geräten, `InfoIntegration` bzw. `InfoOverridden` bei fremden. |
-
 **Getter**
 
 | Getter | Bedeutung |
 |---|---|
 | `effective_area` | Unterbereich (DM), falls vorhanden, sonst HA-Bereich (so zeigt es das Panel) |
-| `info(name)` | Das `Info`-Objekt zu einem Namen aus `EnumMemberDeviceInfo` (Wert, bei `InfoOverridden` auch Original) |
-| `can_set_info(name)` | Darf diese Geräteinformation gesetzt werden? Nur Namen aus `EnumMemberDeviceInfo` |
 | `changes(source)` | *(aus `Item`)* Welche Member einer Quelle sich seit dem Laden geändert haben (für `save()`) |
-
-**Methoden**
-
-- `set_info(name, value)` / `reset_info(name)` – setzen im `Member` das
-  `Info`-Objekt, das `info.set_value(value)` bzw. `info.reset()` liefert
-  (`member.set(member.value.set_value(value))`). Das
-  Gerät braucht keine Fallunterscheidung; das Verhalten steckt in den
-  Info-Klassen.
-- `accept_external_info(name, value)` – die Integration hat einen
-  überschriebenen Wert geändert („Wache“): ersetzt das Objekt durch
-  `info.accept_external(value)`; der neue Wert wird zum Original, angezeigt
-  bleibt der Sollwert.
 
 <br>
 
-#### 2.1.2 item_device_ha.py – `ItemDeviceHa` (Mixin: Home Assistant)
+#### 2.1.2 Home Assistant
 
-**Member** – Quelle: HA-Registry
+**Member** – Quelle: HA-Registry (`EnumMemberSource.HA`)
 
 | Member | Typ | Bedeutung |
 |---|---|---|
@@ -651,9 +620,9 @@ user_labels = device.label_ids - managed
 
 <br>
 
-#### 2.1.3 item_device_dm.py – `ItemDeviceDm` (Mixin: Device Manager)
+#### 2.1.3 Device Manager
 
-**Member** – Quelle: unsere Datei
+**Member** – Quelle: unsere Datei (`EnumMemberSource.DM`)
 
 | Member | Typ | Bedeutung |
 |---|---|---|
@@ -685,7 +654,36 @@ user_labels = device.label_ids - managed
 
 <br>
 
-#### 2.1.4 Aufgaben im `ServiceDevice`
+#### 2.1.4 Info
+
+**Member** – Quelle: HA-Registry und unsere Datei (`EnumMemberSource.INFO`)
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| Infos (Name aus `EnumMemberDeviceInfo`) | `Member[Info]` je Info, Converter `ConverterJsonInfo` | Geräteinformationen `manufacturer`, `model`, `model_id`, `sw_version`, `hw_version`, `serial_number` – je Name ein `Member`, dessen Wert ein `Info`-Objekt ist (siehe 3.5). Welche Info-Klasse, entscheidet der `SaveLoadAdapterDevice` beim Laden (Factory): `InfoOwn` bei eigenen Geräten, `InfoIntegration` bzw. `InfoOverridden` bei fremden. |
+
+**Getter**
+
+| Getter | Bedeutung |
+|---|---|
+| `info(name)` | Das `Info`-Objekt zu einem Namen aus `EnumMemberDeviceInfo` (Wert, bei `InfoOverridden` auch Original) |
+| `can_set_info(name)` | Darf diese Geräteinformation gesetzt werden? Nur Namen aus `EnumMemberDeviceInfo` |
+
+**Methoden**
+
+- `set_info(name, value)` / `reset_info(name)` – setzen im `Member` das
+  `Info`-Objekt, das `info.set_value(value)` bzw. `info.reset()` liefert
+  (`member.set(member.value.set_value(value))`). Das
+  Gerät braucht keine Fallunterscheidung; das Verhalten steckt in den
+  Info-Klassen.
+- `accept_external_info(name, value)` – die Integration hat einen
+  überschriebenen Wert geändert („Wache“): ersetzt das Objekt durch
+  `info.accept_external(value)`; der neue Wert wird zum Original, angezeigt
+  bleibt der Sollwert.
+
+<br>
+
+#### 2.1.5 Aufgaben im `ServiceDevice`
 
 Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern,
 Folgearbeiten (siehe 3.3)
@@ -725,7 +723,7 @@ in zwei Ziele zusammengefasst sein.
 
 <br>
 
-#### 2.1.5 Offene Fragen
+#### 2.1.6 Offene Fragen
 
 1. ~~**Wo liegen die HA-Daten?**~~ **Festgelegt:** Alle Daten sind Member
    des Items. Der `SaveLoadAdapterDevice` befüllt beim Laden auch die
@@ -898,7 +896,7 @@ Item  (abstrakt)                                   framework/item/item.py
 
   Items ohne HA-Daten oder ohne Infos haben dort keine Einträge. Eine weitere
   Quelle wäre nur ein weiterer Enum-Wert.
-- **Typisierte Member im Item:** Jedes Mixin hält jeden Member als eigenes,
+- **Typisierte Member im Item:** Das Item hält jeden Member als eigenes,
   typisiertes Attribut (z. B. `Member[str | None] _area_id`) und meldet ihn
   im Konstruktor mit `_register()` an:
 
@@ -1071,7 +1069,7 @@ EnumMemberSource                                   framework/item/enum_member_so
     DM
     INFO
 
-EnumMemberDeviceHa                                 items/device/enum_member_device_ha.py
+EnumMemberDeviceHa                                 items/device/enum/enum_member_device_ha.py
     NAME
     NAME_BY_USER
     AREA_ID
@@ -1081,7 +1079,7 @@ EnumMemberDeviceHa                                 items/device/enum_member_devi
     DISABLED_BY
     INTEGRATION_ID
 
-EnumMemberDeviceDm                                 items/device/enum_member_device_dm.py
+EnumMemberDeviceDm                                 items/device/enum/enum_member_device_dm.py
     CATEGORY_ID
     MERGED_INTO_ID
     PERSON_ID
@@ -1089,7 +1087,7 @@ EnumMemberDeviceDm                                 items/device/enum_member_devi
     DELETED_AT
     DESCRIPTION
 
-EnumMemberDeviceInfo                               items/device/enum_member_device_info.py
+EnumMemberDeviceInfo                               items/device/enum/enum_member_device_info.py
     MANUFACTURER
     MODEL
     MODEL_ID
@@ -1170,21 +1168,7 @@ ConverterJsonInfo  : ConverterJson[Info]           items/info/converter_json_inf
 ### 4.4 Device
 
 ```
-ItemDevice  : ItemDeviceHa, ItemDeviceDm, Item     items/device/item_device.py
-    Member:    Member[Info]                        _manufacturer
-               Member[Info]                        _model
-               Member[Info]                        _model_id
-               Member[Info]                        _sw_version
-               Member[Info]                        _hw_version
-               Member[Info]                        _serial_number
-    Getter:    str | None                          effective_area
-               Info                                info(EnumMemberDeviceInfo name)
-               bool                                can_set_info(EnumMemberDeviceInfo name)
-    Methoden:  None                                set_info(EnumMemberDeviceInfo name, str | None value)
-               None                                reset_info(EnumMemberDeviceInfo name)
-               None                                accept_external_info(EnumMemberDeviceInfo name, str | None value)
-
-ItemDeviceHa  (Mixin)                              items/device/item_device_ha.py
+ItemDevice  : Item                                 items/device/item_device.py
     Member:    Member[str]                         _name
                Member[str | None]                  _name_by_user
                Member[str | None]                  _area_id
@@ -1193,7 +1177,20 @@ ItemDeviceHa  (Mixin)                              items/device/item_device_ha.p
                Member[frozenset[str]]              _label_ids
                Member[str | None]                  _disabled_by
                Member[str | None]                  _integration_id
-    Getter:    str                                 name
+               Member[str | None]                  _category_id
+               Member[str | None]                  _merged_into_id
+               Member[str | None]                  _person_id
+               Member[str | None]                  _sub_area_id
+               Member[datetime | None]             _deleted_at
+               Member[str | None]                  _description
+               Member[Info]                        _manufacturer
+               Member[Info]                        _model
+               Member[Info]                        _model_id
+               Member[Info]                        _sw_version
+               Member[Info]                        _hw_version
+               Member[Info]                        _serial_number
+    Getter:    str | None                          effective_area
+               str                                 name
                str | None                          name_by_user
                str | None                          area_id
                str | None                          via_device_id
@@ -1207,22 +1204,7 @@ ItemDeviceHa  (Mixin)                              items/device/item_device_ha.p
                bool                                is_own
                bool                                can_delete
                bool                                can_enable
-    Methoden:  None                                rename(str name)
-               None                                reset_name()
-               None                                set_area(str | None area_id)
-               None                                add_labels(frozenset[str] label_ids)
-               None                                remove_labels(frozenset[str] label_ids)
-               None                                enable()
-               None                                disable()
-
-ItemDeviceDm  (Mixin)                              items/device/item_device_dm.py
-    Member:    Member[str | None]                  _category_id
-               Member[str | None]                  _merged_into_id
-               Member[str | None]                  _person_id
-               Member[str | None]                  _sub_area_id
-               Member[datetime | None]             _deleted_at
-               Member[str | None]                  _description
-    Getter:    str | None                          category_id
+               str | None                          category_id
                str | None                          merged_into_id
                str | None                          person_id
                str | None                          sub_area_id
@@ -1230,7 +1212,16 @@ ItemDeviceDm  (Mixin)                              items/device/item_device_dm.p
                str | None                          description
                bool                                is_merged
                bool                                is_expired(datetime now)
-    Methoden:  None                                assign_category(str category_id)
+               Info                                info(EnumMemberDeviceInfo name)
+               bool                                can_set_info(EnumMemberDeviceInfo name)
+    Methoden:  None                                rename(str name)
+               None                                reset_name()
+               None                                set_area(str | None area_id)
+               None                                add_labels(frozenset[str] label_ids)
+               None                                remove_labels(frozenset[str] label_ids)
+               None                                enable()
+               None                                disable()
+               None                                assign_category(str category_id)
                None                                clear_category()
                None                                assign_person(str person_id)
                None                                clear_person()
@@ -1241,7 +1232,9 @@ ItemDeviceDm  (Mixin)                              items/device/item_device_dm.p
                None                                unmerge()
                None                                mark_deleted(datetime now)
                None                                restore()
-
+               None                                set_info(EnumMemberDeviceInfo name, str | None value)
+               None                                reset_info(EnumMemberDeviceInfo name)
+               None                                accept_external_info(EnumMemberDeviceInfo name, str | None value)
 SaveLoadAdapterDevice  : SaveLoadAdapter[ItemDevice]   items/device/save_load_adapter_device.py
     Member:    DeviceRegistry                      _device_registry
                Store                               _store
