@@ -562,8 +562,9 @@ Syncs in fester Reihenfolge: `SyncPerson` → `SyncArea` → `SyncLabel`.
 | `SyncLabel` | gepflegte Labels für Personen, Kategorien, Unterbereiche anlegen, benennen, an Geräte hängen | `sync_managed_labels` |
 
 **Durchläufe ohne Work:** HA-Events, die nur einen Abgleich verlangen (Person
-umbenannt, gepflegtes Label in HA gelöscht), rufen `ServiceSync.sync_all()`
-auf – ein Durchlauf, dessen Work leer ist. Die Verzögerung (heute 1 Sekunde,
+umbenannt, gepflegtes Label in HA gelöscht), starten einen Durchlauf, dessen
+Work leer ist – über `ServiceSync.sync_all()` oder über eine
+`handle_…`-Methode des passenden Item-Services (Entwurf, siehe 3.3). Die Verzögerung (heute 1 Sekunde,
 mehrere Events = ein Abgleich) bleibt am Eingang bei den Event-Handlern.
 
 **Getter laufen ohne Rahmen:** Wer nur liest, braucht weder Lock noch Syncs
@@ -976,8 +977,11 @@ Service  (abstrakt)                                framework/service/service.py
   „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter.
 
-**ServiceSync** (Festgelegt): Durchlauf ohne Work, nur die Syncs. Aufgerufen
-von HA-Events, die nur einen Abgleich verlangen.
+**ServiceSync** (Entwurf): Durchlauf ohne Work, nur die Syncs. Aufgerufen
+von HA-Events, die nur einen Abgleich verlangen. Alternative: Jedes Event
+geht an den Service seines Items (`ServicePerson.handle_renamed()`,
+`ServiceLabel.handle_removed()`), wie bei `ServiceDevice.handle_removed()`;
+dann entfällt `ServiceSync`. Entscheidung bei den Eingängen (siehe 5).
 
 ```
 ServiceSync  : Service                             framework/service/service_sync.py
@@ -1490,7 +1494,10 @@ Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 
 1. **Eingänge:** Wie Panel-Befehle (heute `api.py`) und HA-Events (heute
    die Handler in `ha_sync.py`, mit Verzögerung) zu den Services kommen. Hier
-   werden auch die Fehler gefangen (siehe 1.10).
+   werden auch die Fehler gefangen (siehe 1.10). Dazu die Frage, ob Events,
+   die nur einen Abgleich verlangen, an `ServiceSync` gehen oder an den
+   Service ihres Items (siehe 3.3), und wo der Abgleich beim Start ausgelöst
+   wird.
 2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Adapter,
    Syncs und Services und verbindet sie.
 3. **Store als gemeinsame Quelle:** Mehrere Adapter schreiben in dieselbe
