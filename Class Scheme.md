@@ -143,8 +143,8 @@ Panel ─► API-Befehl ─► ServiceDevice
                     Event „device_manager_updated“ ─► Panels laden neu
 ```
 
-**Änderungsverfolgung** (C#: Change Tracking): Das Item merkt sich
-beim Laden die Ausgangswerte. Beim Speichern schreibt der SaveLoadAdapter **nur die
+**Änderungsverfolgung** (C#: Change Tracking): Jeder Member eines Items ist
+ein `Member`-Objekt mit Startwert und aktuellem Wert (siehe 3.6). Beim Speichern schreibt der SaveLoadAdapter **nur die
 geänderten** Member, und zwar jeweils in ihre Quelle. So wird nie ein Wert
 überschrieben, den jemand anderes (z. B. du in HA) zwischenzeitlich geändert
 hat und der in diesem Durchlauf gar nicht angefasst wurde.
@@ -210,6 +210,17 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory` |
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
 | `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory` |
+| `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
+| `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
+| Enum (`StrEnum`) | `EnumMemberSource`, `EnumMemberDeviceHa`, `EnumMemberDeviceDm`, `EnumMemberDeviceInfo` |
+
+**Enums** beginnen mit `Enum`, gefolgt vom Zweck. Der Name des Enums steht
+in PascalCase (in Python ist ein Enum eine Klasse), die Werte in
+GROSS_MIT_UNTERSTRICH (Konstanten, wie in C#).
+
+Bei den Fehlerklassen ist das eine **bewusste Abweichung von PEP 8**, das
+Exception-Namen mit `Error` am **Ende** empfiehlt (`NotFoundError`). Unser
+Schema hält alle Fehlerklassen beieinander.
 
 Gilt, wo es sich sinnvoll umsetzen lässt – auch für die Items selbst
 (`ItemDevice`, nicht `Device`). Vorteile: Alle Klassen einer Familie
@@ -253,8 +264,8 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
   gespeichert und danach verworfen. Sie werden nie aufbewahrt.
 - **Services und SaveLoadAdapter** bewahren **keine Daten von Items** zwischen
   zwei Durchläufen auf – sie wären sonst veraltet. Sie halten nur Verweise auf
-  ihre Helfer. Erlaubt ist Zustand, der den **Ablauf** betrifft (z. B. eine
-  Sperre, damit nie zwei Änderungen gleichzeitig laufen).
+  ihre Helfer. Erlaubt ist Zustand, der den **Ablauf** betrifft (z. B. ein
+  Lock, damit nie zwei Änderungen gleichzeitig laufen).
 - Die dauerhaften Klassen legt beim Start die Hauptklasse `DeviceManager` an
   (C#: Composition Root) und übergibt ihnen ihre Helfer und Quellen
   (Injection).
@@ -275,13 +286,28 @@ custom_components/device_manager/
 │   ├── __init__.py
 │   ├── item/
 │   │   ├── __init__.py
-│   │   └── item.py                       class Item
+│   │   ├── item.py                       class Item
+│   │   ├── member.py                     class Member
+│   │   └── enum_member_source.py         class EnumMemberSource
+│   ├── converter/
+│   │   ├── __init__.py
+│   │   ├── converter_json.py             class ConverterJson     (abstrakt)
+│   │   ├── converter_json_str.py         class ConverterJsonStr
+│   │   ├── converter_json_datetime.py    class ConverterJsonDatetime
+│   │   └── converter_json_frozenset.py   class ConverterJsonFrozenset
 │   ├── save_load_adapter/
 │   │   ├── __init__.py
 │   │   └── save_load_adapter.py          class SaveLoadAdapter
-│   └── service/
+│   ├── service/
+│   │   ├── __init__.py
+│   │   └── service.py                    class Service
+│   └── error/
 │       ├── __init__.py
-│       └── service.py                    class Service  (falls eingeführt)
+│       ├── error.py                      class Error
+│       ├── error_not_found.py            class ErrorNotFound
+│       ├── error_rule.py                 class ErrorRule
+│       ├── error_relation.py             class ErrorRelation
+│       └── error_source.py               class ErrorSource
 │
 ├── items/                                ein Ordner je Item
 │   ├── __init__.py
@@ -290,6 +316,9 @@ custom_components/device_manager/
 │   │   ├── item_device.py                class ItemDevice     (allgemeingültig)
 │   │   ├── item_device_ha.py             class ItemDeviceHa   (Mixin: Home Assistant)
 │   │   ├── item_device_dm.py             class ItemDeviceDm   (Mixin: Device Manager)
+│   │   ├── enum_member_device_ha.py      class EnumMemberDeviceHa
+│   │   ├── enum_member_device_dm.py      class EnumMemberDeviceDm
+│   │   ├── enum_member_device_info.py    class EnumMemberDeviceInfo
 │   │   ├── service_device.py             class ServiceDevice
 │   │   └── save_load_adapter_device.py   class SaveLoadAdapterDevice
 │   ├── info/                             Baustein, von mehreren Items genutzt
@@ -297,7 +326,8 @@ custom_components/device_manager/
 │   │   ├── info.py                       class Info              (abstrakt)
 │   │   ├── info_own.py                   class InfoOwn
 │   │   ├── info_integration.py           class InfoIntegration
-│   │   └── info_overridden.py            class InfoOverridden
+│   │   ├── info_overridden.py            class InfoOverridden
+│   │   └── converter_json_info.py        class ConverterJsonInfo
 │   ├── entity/       (gleicher Aufbau, folgt)
 │   ├── category/     (gleicher Aufbau, folgt)
 │   ├── area/         (gleicher Aufbau, folgt)
@@ -343,6 +373,109 @@ custom_components/device_manager/
   Label-Abgleich, Aufbau der Panel-Daten, Umstieg von Device Tools,
   Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen Klassen kommen.
 
+<br>
+
+### 1.9 Speichern und Lock (Festgelegt)
+
+**Wie die Quellen schreiben:** HA-Registry und Store ändern ihre Daten im
+Arbeitsspeicher **sofort**; auf die Platte schreiben sie später bzw. mit
+`await store.async_save()`. Ablehnen kann praktisch nur HA (z. B. Bereich
+gibt es nicht).
+
+**1. Feste Reihenfolge in `save()`**
+
+```
+1. HA-Registry      kann ablehnen  → Fehler: bei uns wurde noch nichts geändert
+2. unser Store      kann nicht ablehnen
+3. Datei schreiben  scheitert höchstens bei Plattenfehlern; Arbeitsspeicher bleibt richtig
+```
+
+Alle HA-Änderungen eines Items gehen in **einem** Aufruf an HA – ganz oder
+gar nicht. So laufen die beiden Quellen bei einem Item nicht auseinander.
+
+**2. Erst prüfen, dann schreiben:** Ein Service lädt zuerst alle
+betroffenen Items und macht alle Prüfungen (Getter wie `can_enable`), erst
+danach speichert er. Bei Mehrfachauswahl scheitert so nicht Gerät 7, nachdem
+1 bis 6 schon gespeichert sind. Ein Fehler beim Speichern bleibt ein seltener
+Ausnahmefall und wird gemeldet (siehe 1.10).
+
+**3. Ein Lock für alle Services:** Ein Lock sorgt dafür, dass immer nur ein Durchlauf zur selben Zeit läuft; wer ihn holen will, während ein anderer ihn hält, wartet (Python: `asyncio.Lock`, C#: `SemaphoreSlim(1, 1)` mit `WaitAsync()`/`Release()`). HA läuft in einem Thread (asyncio);
+an jedem `await` kann ein anderer Durchlauf dazwischenkommen (z. B. ein
+HA-Event mitten in einem Panel-Befehl). Deshalb:
+
+- **ein** Lock für **alle** Services (nicht je Service – `ServicePerson`
+  ändert auch Geräte); `DeviceManager` legt sie an und übergibt sie
+  (Injection)
+- jeder Durchlauf läuft komplett unter dem Lock: laden, ändern, speichern
+- weil Services sich nicht gegenseitig aufrufen (1.5), fordert nie ein
+  Service den Lock ein zweites Mal an – keine Verklemmung (Deadlock)
+
+**Eigene Änderungen lösen HA-Events aus:** Was wir in die HA-Registry
+schreiben, meldet HA als Event; der folgende Durchlauf wartet auf den Lock
+und sieht dann unseren Stand. Die „Wache“ reagiert darauf nicht, weil
+`InfoOverridden.accept_external()` nur bei einem **vom Sollwert
+abweichenden** Wert etwas ändert.
+
+<br>
+
+### 1.10 Fehlerkonzept (Festgelegt)
+
+**1. Fehler sind Exceptions, keine Rückgabewerte.** Eine Methode, die ihre
+Aufgabe nicht erfüllen kann, wirft eine Exception (wie in C#). Fragen
+beantworten die Getter (z. B. `can_enable`).
+
+**2. Fehlerklassen** (in `framework/error/`, Namensschema nach 1.6)
+
+| Klasse | Wann | Code (Beispiele) | Wer wirft |
+|---|---|---|---|
+| `Error` (Basis) | jeder fachliche Fehler | – | – |
+| `ErrorNotFound` | Item gibt es nicht | `not_found` | Service, SaveLoadAdapter |
+| `ErrorRule` | Regel eines Items verletzt | `not_own`, `cannot_enable`, `merged` | Item |
+| `ErrorRelation` | Zusammenhang zwischen Items stimmt nicht | `invalid_parent`, `target_merged` | Service |
+| `ErrorSource` | eine Quelle lehnt ab (HA sagt nein, Datei nicht schreibbar) | `ha_rejected`, `save_failed` | SaveLoadAdapter |
+
+Jeder Fehler hat einen `code` (für das Panel auswertbar) und einen Text zur
+Anzeige:
+
+```
+Error  (abstrakt)                                  framework/error/error.py
+    Member:    str                                 code
+               str                                 message
+```
+
+Die abgeleiteten Klassen fügen keine Member hinzu; sie unterscheiden nur die
+Art des Fehlers.
+
+**3. Jede Ebene wirft ihre Art von Fehler** (passend zu den
+Validierungsebenen in 1.5)
+
+- **API-Befehl:** falsche Eingabeform lehnt HA schon über das Schema ab,
+  bevor unser Code läuft
+- **Service:** `ErrorNotFound`, `ErrorRelation`
+- **Item:** `ErrorRule` – das Item schützt sich selbst: Auch wenn der
+  Service vorher `can_enable` fragt, wirft `enable()` selbst, wenn es nicht
+  erlaubt ist (C#: `InvalidOperationException`). So kann niemand eine Regel
+  umgehen.
+- **SaveLoadAdapter:** übersetzt Fehler der Quellen (z. B. `ValueError` von
+  HA) in `ErrorSource` und hängt den Original-Fehler fürs Log an
+  (`raise … from err`). Oberhalb des Adapters kennt niemand HA-Fehler.
+
+**4. Gefangen wird nur an den Eingängen**
+
+| Eingang | fängt | Ergebnis |
+|---|---|---|
+| API-Befehl | `Error` | Code und Text ans Panel |
+| Durchlauf durch HA-Event | `Error` | Warnung ins Log |
+| – | alles andere (Programmfehler) | wird **nicht** gefangen: HA protokolliert den Stacktrace, das Panel zeigt „unbekannter Fehler“ |
+
+Services, Items und SaveLoadAdapter fangen **nicht**; der Fehler läuft nach
+oben durch. Der Lock wird dabei automatisch freigegeben (`async with`).
+
+**5. Mehrfachauswahl:** Scheitert trotz „erst prüfen, dann schreiben“ (1.9)
+das Speichern, bricht der Durchlauf ab. Bereits Gespeichertes bleibt
+gespeichert (HA kennt keine Transaktionen, also kein Zurückrollen); die
+Meldung nennt das Gerät, bei dem es scheiterte.
+
 ---
 
 <br>
@@ -377,6 +510,39 @@ festgelegt, ihre Zuordnung zu den Dateien ist noch **Entwurf**.
 class ItemDevice(ItemDeviceHa, ItemDeviceDm, Item): ...
 ```
 
+Jeder Member ist ein typisiertes Attribut `Member[T]` im zuständigen Mixin und
+wird im Konstruktor unter seiner Quelle (`EnumMemberSource`) angemeldet
+(siehe 3.4, 3.6). Die Namen kommen aus diesen Enums (je eine Datei in
+`items/device/`, alle `StrEnum`, Wert = Name in Kleinbuchstaben):
+
+```
+EnumMemberDeviceHa
+    NAME
+    NAME_BY_USER
+    AREA_ID
+    VIA_DEVICE_ID
+    CONFIGURATION_URL
+    LABEL_IDS
+    DISABLED_BY
+    INTEGRATION_ID
+
+EnumMemberDeviceDm
+    CATEGORY_ID
+    MERGED_INTO_ID
+    PERSON_ID
+    SUB_AREA_ID
+    DELETED_AT
+    DESCRIPTION
+
+EnumMemberDeviceInfo
+    MANUFACTURER
+    MODEL
+    MODEL_ID
+    SW_VERSION
+    HW_VERSION
+    SERIAL_NUMBER
+```
+
 <br>
 
 #### 2.1.1 item_device.py – `ItemDevice` (allgemeingültig)
@@ -394,23 +560,25 @@ Klasse.
 
 | Member | Typ | Bedeutung |
 |---|---|---|
-| `infos` | `dict[str, Info]` | Geräteinformationen `manufacturer`, `model`, `model_id`, `sw_version`, `hw_version`, `serial_number` – je Schlüssel ein `Info`-Objekt (siehe 3.5). Welche Klasse, entscheidet der `SaveLoadAdapterDevice` beim Laden (Factory): `InfoOwn` bei eigenen Geräten, `InfoIntegration` bzw. `InfoOverridden` bei fremden. |
+| Infos (angemeldet unter `EnumMemberSource.INFO`, Name aus `EnumMemberDeviceInfo`) | `Member[Info]` je Info, Converter `ConverterJsonInfo` | Geräteinformationen `manufacturer`, `model`, `model_id`, `sw_version`, `hw_version`, `serial_number` – je Name ein `Member`, dessen Wert ein `Info`-Objekt ist (siehe 3.5). Welche Info-Klasse, entscheidet der `SaveLoadAdapterDevice` beim Laden (Factory): `InfoOwn` bei eigenen Geräten, `InfoIntegration` bzw. `InfoOverridden` bei fremden. |
 
 **Getter**
 
 | Getter | Bedeutung |
 |---|---|
 | `effective_area` | Unterbereich (DM), falls vorhanden, sonst HA-Bereich (so zeigt es das Panel) |
-| `can_set_info(key)` | Darf diese Geräteinformation gesetzt werden? Nur erlaubte Schlüssel |
-| `changes` | *(aus `Item`)* Welche Member sich seit dem Laden geändert haben (für `save()`) |
+| `info(name)` | Das `Info`-Objekt zu einem Namen aus `EnumMemberDeviceInfo` (Wert, bei `InfoOverridden` auch Original) |
+| `can_set_info(name)` | Darf diese Geräteinformation gesetzt werden? Nur Namen aus `EnumMemberDeviceInfo` |
+| `changes(source)` | *(aus `Item`)* Welche Member einer Quelle sich seit dem Laden geändert haben (für `save()`) |
 
 **Methoden**
 
-- `set_info(key, value)` / `reset_info(key)` – ersetzen das `Info`-Objekt
-  durch das, das `info.set_value(value)` bzw. `info.reset()` liefert. Das
+- `set_info(name, value)` / `reset_info(name)` – setzen im `Member` das
+  `Info`-Objekt, das `info.set_value(value)` bzw. `info.reset()` liefert
+  (`member.set(member.value.set_value(value))`). Das
   Gerät braucht keine Fallunterscheidung; das Verhalten steckt in den
   Info-Klassen.
-- `accept_external_info(key, value)` – die Integration hat einen
+- `accept_external_info(name, value)` – die Integration hat einen
   überschriebenen Wert geändert („Wache“): ersetzt das Objekt durch
   `info.accept_external(value)`; der neue Wert wird zum Original, angezeigt
   bleibt der Sollwert.
@@ -428,7 +596,7 @@ Klasse.
 | `area_id` | `str \| None` | Bereich in HA |
 | `via_device_id` | `str \| None` | „Verbunden über“ ein anderes Gerät |
 | `configuration_url` | `str \| None` | Link zur Konfiguration |
-| `label_ids` | `set[str]` | Labels in HA |
+| `label_ids` | `frozenset[str]` | Labels in HA |
 | `disabled_by` | `str \| None` | Wer deaktiviert hat: `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
 | `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `primary_config_entry`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
 
@@ -479,7 +647,7 @@ user_labels = device.label_ids - managed
   Unterbereichs-Modus ist, entscheidet der Service (siehe unten)
 - `add_labels(label_ids)` / `remove_labels(label_ids)` – ändert `label_ids`
 - `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `user`);
-  `enable()` nur, wenn `can_enable`
+  `enable()` nur, wenn `can_enable`, sonst `ErrorRule` (siehe 1.10)
 
 <br>
 
@@ -511,7 +679,7 @@ user_labels = device.label_ids - managed
   uns
 - `set_description(text)`
 - `merge_into(target_id)` / `unmerge()` – setzt bzw. löscht `merged_into_id`;
-  nicht in sich selbst
+  nicht in sich selbst (sonst `ErrorRule`)
 - `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben)
 - `restore()` – setzt `deleted_at` zurück (Gerät ist mit derselben ID wieder da)
 
@@ -549,6 +717,9 @@ in zwei Ziele zusammengefasst sein.
   Daten bleiben erhalten
 - `handle_returned(id)` – Gerät ist mit derselben ID zurück:
   `device.restore()`, Kategorie, Besitzer usw. gelten wieder
+- `handle_info_changed(device_id, name, value)` – die Integration hat eine
+  Geräteinformation in HA geändert (HA-Event): `device.accept_external_info(name, value)`
+  und speichern; bei einem überschriebenen Wert bleibt der Sollwert stehen
 - `purge_expired()` – Daten aller Geräte mit abgelaufener Frist endgültig
   entfernen (z. B. beim Start und einmal täglich)
 
@@ -632,23 +803,32 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 
 **Quellen (per Injection):** HA-Geräte-Registry, Store.
 
+```
+SaveLoadAdapterDevice                              items/device/save_load_adapter_device.py
+    Member:    DeviceRegistry                      _device_registry
+               Store                               _store
+```
+
 **Laden**
 
 - `load(id)`, `load_many(ids)`, `load_all()` – HA-Eintrag aus der Registry
   plus unsere Member aus dem Store → `ItemDevice` mit allen Membern
 - `load_by_merged_into(target_id)` – alle Geräte, die in dieses Ziel
   zusammengefasst sind
-- Für `infos` ist der Adapter die **Factory** (siehe 3.5): eigenes Gerät →
+- Für die Infos (Quelle `INFO`) ist der Adapter die **Factory** (siehe 3.5): eigenes Gerät →
   `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
   sonst `InfoIntegration`
+- Werte aus unserer Datei wandelt beim Laden der `ConverterJson` des Members
+  zurück (`from_json`, siehe 3.7)
 
 **Speichern**
 
-- `save(device)` – nur die geänderten Member (`device.changes`):
-  - Member (Device Manager) → unsere Datei
-  - Member (Home Assistant) → HA-Registry (HA ersetzt dabei den Eintrag,
-    siehe 1.4)
-  - `infos`: `value` jeder geänderten Info → HA-Registry; bei
+- `save(device)` – nur die geänderten Member (`device.changes(source)` je
+  Quelle), in der Reihenfolge aus 1.9 (erst HA, dann unsere Datei), danach
+  `device._accept_changes()`:
+  - `HA` → HA-Registry (HA ersetzt dabei den Eintrag, siehe 1.4)
+  - `DM` → unsere Datei, als `json` des Members
+  - `INFO`: `value` jeder geänderten Info → HA-Registry; bei
     `InfoOverridden` zusätzlich Sollwert und Original → unsere Datei; wurde
     aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag in
     unserer Datei entfernt
@@ -668,9 +848,13 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 bearbeiten (Aufgaben siehe 2.1). Nutzt `SaveLoadAdapterDevice` und bei
 Bedarf weitere SaveLoadAdapter. Lebensdauer: dauerhaft.
 
-**Offen:** Gibt es eine gemeinsame Basisklasse `Service`? Sinnvoll, wenn alle
-Services etwas teilen – z. B. die Sperre gegen gleichzeitige Änderungen oder
-das Auslösen des Events „device_manager_updated“.
+**Basisklasse `Service`** (Festgelegt): gibt jedem Durchlauf denselben
+Rahmen, die abgeleiteten Services schreiben nur die eigentliche Arbeit.
+
+| Inhalt | Zweck |
+|---|---|
+| Lock (per Injection, einer für alle Services) | ein Durchlauf zur Zeit (siehe 1.9) |
+| Rahmen eines Durchlaufs | Lock holen → Arbeit → Event „device_manager_updated“ auslösen → Lock freigeben |
 
 <br>
 
@@ -680,12 +864,69 @@ das Auslösen des Events „device_manager_updated“.
 braucht, damit es nicht in jeder abgeleiteten Klasse neu geschrieben
 wird.
 
-| Inhalt | Zweck |
-|---|---|
-| `id` | Identität, bei jedem Item gleich |
-| Ausgangswerte merken | Beim Bauen durch den SaveLoadAdapter hält das Item die geladenen Werte fest – Grundlage der Änderungsverfolgung (siehe 1.5) |
-| `changes` | Welche Member sich seit dem Laden geändert haben |
-| Vergleich über `id` | Zwei Items mit derselben `id` gelten als dasselbe (C#: `Equals`/`GetHashCode` überschreiben) |
+**Enums**
+
+```
+EnumMemberSource                                   framework/item/enum_member_source.py
+    HA
+    DM
+    INFO
+```
+
+**Klassenschema**
+
+```
+Item  (abstrakt)                                   framework/item/item.py
+    Member:    str                                                    id
+               dict[EnumMemberSource, dict[StrEnum, Member[object]]]  _members
+    Getter:    dict[StrEnum, object]                                  changes(EnumMemberSource source)
+    Methoden:  None                                                   _register(EnumMemberSource source, StrEnum name, Member[object] member)
+               None                                                   _accept_changes()
+```
+
+- **Ein Dictionary nach Quelle:** Die Quelle eines Members ergibt sich
+  daraus, unter welchem `EnumMemberSource` er angemeldet ist – nicht aus
+  seinem Typ. Der innere Schlüssel ist ein Wert des Enums des Items (z. B.
+  `EnumMemberDeviceHa.AREA_ID`); weil es ein `StrEnum` ist, ist er zugleich
+  der Name `"area_id"`.
+
+  | Quelle | Speichern durch den SaveLoadAdapter |
+  |---|---|
+  | `HA` | `value` → HA-Registry (echte Typen, kein Converter) |
+  | `DM` | `json` des Members → unsere Datei |
+  | `INFO` | `value` ist eine `Info`; was wohin geht, bestimmt der Info-Typ (siehe 3.5) |
+
+  Items ohne HA-Daten oder ohne Infos haben dort keine Einträge. Eine weitere
+  Quelle wäre nur ein weiterer Enum-Wert.
+- **Typisierte Member im Item:** Jedes Mixin hält jeden Member als eigenes,
+  typisiertes Attribut (z. B. `Member[str | None] _area_id`) und meldet ihn
+  im Konstruktor mit `_register()` an:
+
+  ```python
+  self._area_id = Member[str | None](area_id)
+  self._register(EnumMemberSource.HA, EnumMemberDeviceHa.AREA_ID, self._area_id)
+  ```
+
+  Der Konstruktor wird vom SaveLoadAdapter aufgerufen; das Befüllen zählt
+  nicht als Änderung.
+- **Von außen nur lesbar:** Je Member ein Getter, z. B.
+  `str | None area_id → _area_id.value` (C#: `public string? AreaId =>
+  _areaId.Value;`). Geändert wird nur über Methoden des Items.
+- **`Member[object]` in der Sammlung:** Eine Sammlung mit gemischten Typen
+  kann für jeden Schlüssel keinen eigenen Werttyp festhalten – in C# genauso
+  (`Dictionary<string, IMember>`). `Member[object]` entspricht diesem
+  `IMember`. Gebraucht wird es nur von `Item` und vom SaveLoadAdapter, die den
+  Typ nicht kennen müssen. `object` statt `Any`: Wer einen Wert benutzt, muss
+  ihn prüfen oder umwandeln; `Any` würde die Typprüfung abschalten.
+- **`changes(source)`:** die geänderten Member **einer** Quelle,
+  `{EnumMemberDeviceHa.AREA_ID: "kueche", …}`. Wird ein Wert geändert und
+  wieder auf den Startwert gesetzt, gilt er nicht als geändert.
+- **`_accept_changes()`:** ruft `accept()` bei allen Membern auf; der
+  SaveLoadAdapter nutzt es nach erfolgreichem `save()` (C#/EF:
+  `AcceptChanges()`), damit ein zweites Speichern im selben Durchlauf nichts
+  erneut schreibt.
+- **Vergleich über `id`:** Zwei Items mit derselben `id` gelten als dasselbe
+  (C#: `Equals`/`GetHashCode` überschreiben).
 
 Abgeleitete Klassen: `ItemDevice`, später `ItemCategory`,
 `ItemPerson` usw.
@@ -695,7 +936,9 @@ Abgeleitete Klassen: `ItemDevice`, später `ItemCategory`,
 ### 3.5 Info (Entwurf)
 
 **Ziel:** Eine Information eines Items (z. B. Hersteller eines Geräts) mit
-Schlüssel und angezeigtem Wert. Je nachdem, wem der Wert gehört, verhält sie
+angezeigtem Wert. Den Namen trägt sie nicht selbst – sie liegt als Wert
+eines `Member[Info]`, der unter `EnumMemberSource.INFO` angemeldet ist; der
+Name ist dessen Schlüssel. Je nachdem, wem der Wert gehört, verhält sie
 sich anders – das bildet je eine abgeleitete Klasse ab (Polymorphie statt
 Fallunterscheidung). Kleiner Baustein: kein Service, kein SaveLoadAdapter.
 Liegt in `items/info/`, damit später auch andere Items (z. B. Entität,
@@ -708,7 +951,6 @@ Objekt, ggf. einer anderen Klasse. Das Item tauscht das Objekt nur aus.
 
 | | Bedeutung |
 |---|---|
-| `key` | Schlüssel, z. B. `manufacturer` |
 | `value` | Angezeigter Wert (steht auch in HA) |
 | `set_value(value) → Info` | Neues Objekt mit geändertem Wert |
 | `reset() → Info` | Neues Objekt ohne eigene Änderung |
@@ -723,11 +965,305 @@ Objekt, ggf. einer anderen Klasse. Das Item tauscht das Objekt nur aus.
 
 Nur `InfoOverridden` hat zusätzlich `accept_external(new) → Info`: Die
 Integration hat den Wert geändert; liefert `InfoOverridden(value, original=new)`.
+Ist `new` gleich dem Sollwert (z. B. unsere eigene Änderung, von HA als Event
+gemeldet), liefert es sich selbst – es ändert sich nichts.
 
-**Erzeugen:** Die passende Klasse wählt der SaveLoadAdapter beim Laden aus
-(Factory-Muster, keine Injection). **Speichern:** Der SaveLoadAdapter
+**Erzeugen:** Die passende Klasse wählt beim Laden `ConverterJsonInfo`
+(siehe 3.7) bzw. der SaveLoadAdapter aus (Factory-Muster, keine Injection).
+**Speichern:** Der SaveLoadAdapter
 schreibt je nach Klasse – `value` immer nach HA, Sollwert und Original nur
 bei `InfoOverridden` zusätzlich in unsere Datei.
+
+<br>
+
+### 3.6 Member (Festgelegt)
+
+**Ziel:** Hält **einen** Member eines Items mit Startwert und aktuellem
+Wert – die technische Grundlage der Änderungsverfolgung (siehe 1.5).
+**Generisch:** Der Member kennt seinen Typ `T` (Python 3.13: `class
+Member[T]`, C#: `Member<T>`). Eine Klasse für alle Quellen; die Quelle ergibt
+sich aus der Anmeldung im Item (siehe 3.4).
+
+```
+Member[T]                                          framework/item/member.py
+    Member:    T                                   start
+               T                                   value
+               ConverterJson[T] | None             _converter
+    Getter:    bool                                changed
+               JsonValueType                       json
+    Methoden:  None                                set(T value)
+               None                                accept()
+```
+
+- `start` – Wert beim Laden bzw. nach dem letzten Speichern
+- `value` – aktueller, zu speichernder Wert
+- `_converter` – wandelt den Wert für unsere Datei um (siehe 3.7); nur
+  Member der Quellen `DM` und `INFO` haben einen, `HA`-Member `None` (HA
+  nimmt die echten Typen)
+- `changed` – `value` weicht von `start` ab; nur dann wird geschrieben
+- `json` – `value` als JSON-Wert über den Converter; ohne Converter ein
+  Programmfehler
+- `set(value)` – setzt `value`, `start` bleibt
+- `accept()` – `start = value`, nach erfolgreichem Speichern
+
+**Werte sind unveränderlich:** Der Vergleich `value != start` funktioniert
+nur, wenn niemand einen Wert „von innen“ ändert. Deshalb Mengen als
+`frozenset`, Listen als `tuple` (C#: `IReadOnlySet`, `ImmutableArray`),
+`Info` ist ohnehin unveränderlich. `add_labels()` erzeugt eine **neue** Menge
+und übergibt sie mit `set()`.
+
+**`start` ist nicht `original`:** `start` gilt nur für den Durchlauf und wird
+nie gespeichert; `original` (bei `InfoOverridden`) ist der Wert der
+Integration und wird dauerhaft gespeichert.
+
+<br>
+
+### 3.7 ConverterJson (Festgelegt)
+
+**Ziel:** Wandelt einen Wert vom Typ `T` in einen JSON-Wert für unsere Datei
+um und beim Laden zurück – beide Richtungen an einer Stelle
+(Strategy-Muster, C#: `JsonConverter<T>` bei System.Text.Json). Jeder
+`Member` bekommt beim Anlegen den Converter seines Typs.
+
+```
+ConverterJson[T]  (abstrakt)                       framework/converter/converter_json.py
+│   Methoden:  JsonValueType                       to_json(T value)
+│              T                                   from_json(JsonValueType data)
+│
+├─ ConverterJsonStr                                framework/converter/converter_json_str.py
+├─ ConverterJsonDatetime                           framework/converter/converter_json_datetime.py
+├─ ConverterJsonFrozenset                          framework/converter/converter_json_frozenset.py
+└─ ConverterJsonInfo                               items/info/converter_json_info.py
+```
+
+| Klasse | Typ | JSON |
+|---|---|---|
+| `ConverterJsonStr` | `str \| None` | String oder `null` |
+| `ConverterJsonDatetime` | `datetime \| None` | ISO-String, z. B. `"2026-12-10T14:00:00"`, oder `null` |
+| `ConverterJsonFrozenset` | `frozenset[str]` | sortierte Liste |
+| `ConverterJsonInfo` | `Info` | z. B. `{"value": "Signify", "original": "Philips"}`; beim Laden wieder die passende Info-Klasse |
+
+- **JSON braucht keine Strings:** JSON kennt `null`, Wahrheitswerte, Zahlen,
+  Listen und Objekte. Nur einige Typen werden zu Strings (z. B. `datetime`).
+- **`JsonValueType`** bringt HA mit (`homeassistant.util.json`); damit ist
+  auch der JSON-Wert typisiert.
+- **Nur für unsere Datei:** Die HA-Registry bekommt die echten Typen, dafür
+  braucht es keinen Converter.
+- **Name:** `ConverterJson` sagt, wohin umgewandelt wird; ein späterer
+  Converter für ein anderes Format stünde als `ConverterXyz` daneben.
+
+---
+
+<br>
+
+## 4. Gesamtschema (Übersicht)
+
+Alle bisher festgelegten Klassen auf einen Blick; Erklärungen stehen in den
+Abschnitten 1 bis 3.
+
+<br>
+
+### 4.1 Enums
+
+```
+EnumMemberSource                                   framework/item/enum_member_source.py
+    HA
+    DM
+    INFO
+
+EnumMemberDeviceHa                                 items/device/enum_member_device_ha.py
+    NAME
+    NAME_BY_USER
+    AREA_ID
+    VIA_DEVICE_ID
+    CONFIGURATION_URL
+    LABEL_IDS
+    DISABLED_BY
+    INTEGRATION_ID
+
+EnumMemberDeviceDm                                 items/device/enum_member_device_dm.py
+    CATEGORY_ID
+    MERGED_INTO_ID
+    PERSON_ID
+    SUB_AREA_ID
+    DELETED_AT
+    DESCRIPTION
+
+EnumMemberDeviceInfo                               items/device/enum_member_device_info.py
+    MANUFACTURER
+    MODEL
+    MODEL_ID
+    SW_VERSION
+    HW_VERSION
+    SERIAL_NUMBER
+```
+
+<br>
+
+### 4.2 Framework
+
+```
+Item  (abstrakt)                                   framework/item/item.py
+    Member:    str                                                    id
+               dict[EnumMemberSource, dict[StrEnum, Member[object]]]  _members
+    Getter:    dict[StrEnum, object]                                  changes(EnumMemberSource source)
+    Methoden:  None                                                   _register(EnumMemberSource source, StrEnum name, Member[object] member)
+               None                                                   _accept_changes()
+
+Member[T]                                          framework/item/member.py
+    Member:    T                                   start
+               T                                   value
+               ConverterJson[T] | None             _converter
+    Getter:    bool                                changed
+               JsonValueType                       json
+    Methoden:  None                                set(T value)
+               None                                accept()
+
+ConverterJson[T]  (abstrakt)                       framework/converter/converter_json.py
+    Methoden:  JsonValueType                       to_json(T value)
+               T                                   from_json(JsonValueType data)
+
+ConverterJsonStr        : ConverterJson[str | None]         framework/converter/converter_json_str.py
+ConverterJsonDatetime   : ConverterJson[datetime | None]    framework/converter/converter_json_datetime.py
+ConverterJsonFrozenset  : ConverterJson[frozenset[str]]     framework/converter/converter_json_frozenset.py
+
+SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/save_load_adapter.py
+    Methoden:  T                                   load(str id)
+               list[T]                             load_many(list[str] ids)
+               list[T]                             load_all()
+               None                                save(T obj)
+
+Service  (abstrakt)                                framework/service/service.py
+    Member:    asyncio.Lock                        _lock
+
+Error  (abstrakt)                                  framework/error/error.py
+    Member:    str                                 code
+               str                                 message
+
+ErrorNotFound   : Error                            framework/error/error_not_found.py
+ErrorRule       : Error                            framework/error/error_rule.py
+ErrorRelation   : Error                            framework/error/error_relation.py
+ErrorSource     : Error                            framework/error/error_source.py
+```
+
+<br>
+
+### 4.3 Info
+
+```
+Info  (abstrakt)                                   items/info/info.py
+    Member:    str | None                          value
+    Methoden:  Info                                set_value(str | None value)
+               Info                                reset()
+
+InfoOwn          : Info                            items/info/info_own.py
+InfoIntegration  : Info                            items/info/info_integration.py
+InfoOverridden   : Info                            items/info/info_overridden.py
+    Member:    str | None                          original
+    Methoden:  Info                                accept_external(str | None new)
+
+ConverterJsonInfo  : ConverterJson[Info]           items/info/converter_json_info.py
+```
+
+<br>
+
+### 4.4 Device
+
+```
+ItemDevice  : ItemDeviceHa, ItemDeviceDm, Item     items/device/item_device.py
+    Member:    Member[Info]                        _manufacturer
+               Member[Info]                        _model
+               Member[Info]                        _model_id
+               Member[Info]                        _sw_version
+               Member[Info]                        _hw_version
+               Member[Info]                        _serial_number
+    Getter:    str | None                          effective_area
+               Info                                info(EnumMemberDeviceInfo name)
+               bool                                can_set_info(EnumMemberDeviceInfo name)
+    Methoden:  None                                set_info(EnumMemberDeviceInfo name, str | None value)
+               None                                reset_info(EnumMemberDeviceInfo name)
+               None                                accept_external_info(EnumMemberDeviceInfo name, str | None value)
+
+ItemDeviceHa  (Mixin)                              items/device/item_device_ha.py
+    Member:    Member[str]                         _name
+               Member[str | None]                  _name_by_user
+               Member[str | None]                  _area_id
+               Member[str | None]                  _via_device_id
+               Member[str | None]                  _configuration_url
+               Member[frozenset[str]]              _label_ids
+               Member[str | None]                  _disabled_by
+               Member[str | None]                  _integration_id
+    Getter:    str                                 name
+               str | None                          name_by_user
+               str | None                          area_id
+               str | None                          via_device_id
+               str | None                          configuration_url
+               frozenset[str]                      label_ids
+               str | None                          disabled_by
+               str | None                          integration_id
+               str                                 display_name
+               bool                                disabled
+               bool                                exists
+               bool                                is_own
+               bool                                can_delete
+               bool                                can_enable
+    Methoden:  None                                rename(str name)
+               None                                reset_name()
+               None                                set_area(str | None area_id)
+               None                                add_labels(frozenset[str] label_ids)
+               None                                remove_labels(frozenset[str] label_ids)
+               None                                enable()
+               None                                disable()
+
+ItemDeviceDm  (Mixin)                              items/device/item_device_dm.py
+    Member:    Member[str | None]                  _category_id
+               Member[str | None]                  _merged_into_id
+               Member[str | None]                  _person_id
+               Member[str | None]                  _sub_area_id
+               Member[datetime | None]             _deleted_at
+               Member[str | None]                  _description
+    Getter:    str | None                          category_id
+               str | None                          merged_into_id
+               str | None                          person_id
+               str | None                          sub_area_id
+               datetime | None                     deleted_at
+               str | None                          description
+               bool                                is_merged
+               bool                                is_expired(datetime now)
+    Methoden:  None                                assign_category(str category_id)
+               None                                clear_category()
+               None                                assign_person(str person_id)
+               None                                clear_person()
+               None                                assign_sub_area(str sub_area_id)
+               None                                clear_sub_area()
+               None                                set_description(str | None text)
+               None                                merge_into(str target_id)
+               None                                unmerge()
+               None                                mark_deleted(datetime now)
+               None                                restore()
+
+SaveLoadAdapterDevice  : SaveLoadAdapter[ItemDevice]   items/device/save_load_adapter_device.py
+    Member:    DeviceRegistry                      _device_registry
+               Store                               _store
+    Methoden:  list[ItemDevice]                    load_by_merged_into(str target_id)
+               ItemDevice                          create_own(str name, str | None manufacturer, str | None model)
+               None                                remove(ItemDevice device)
+               None                                purge(ItemDevice device)
+
+ServiceDevice  : Service                           items/device/service_device.py
+    Member:    SaveLoadAdapterDevice               _adapter_device
+    Methoden:  async None                          set_area(list[str] device_ids, str target)
+               async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
+               async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
+               async None                          merge(str target_id, list[str] source_ids)
+               async None                          unmerge(str source_id)
+               async ItemDevice                    create_own(str name, str | None manufacturer, str | None model)
+               async None                          delete(str device_id)
+               async None                          handle_removed(str device_id)
+               async None                          handle_returned(str device_id)
+               async None                          handle_info_changed(str device_id, EnumMemberDeviceInfo name, str | None value)
+               async None                          purge_expired()
+```
 
 ---
 
