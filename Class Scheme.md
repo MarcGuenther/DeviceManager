@@ -117,14 +117,15 @@ Danach folgen die Aufgaben im zugehörigen Service.
 
 ### 1.5 Item, Service und SaveLoadAdapter (Festgelegt)
 
-Drei Rollen, jede in eigenen Klassen. Im Konzept und im Gespräch werden nur
-diese drei Begriffe verwendet:
+Vier Rollen, jede in eigenen Klassen. Im Konzept und im Gespräch werden nur
+diese vier Begriffe verwendet:
 
 | Rolle | Aufgabe |
 |---|---|
 | **Item** (`ItemDevice`, `ItemCategory` …) | Enthält alle Member, kennt seine Regeln, ändert seine Member über seine Methoden und merkt sich, was sich geändert hat |
 | **SaveLoadAdapter** (`SaveLoadAdapterDevice` …) | Einziger Zugang zu den Quellen: baut beim Laden das Item aus HA-Registry und unserer Datei, schreibt beim Speichern die geänderten Member zurück in ihre Quelle. Entscheidet nichts. |
-| **Service** (`ServiceDevice` …) | Nimmt Aufträge an, lässt Items laden, ruft ihre Methoden auf, lässt speichern, stößt Folgearbeiten an |
+| **Service** (`ServiceDevice` …) | Eingang für Befehle und HA-Events: lässt Items laden, ruft ihre Methoden auf, lässt speichern; jede ändernde Methode läuft im Rahmen (siehe 1.11) |
+| **Sync** (`SyncLabel` …) | Gleicht HA an unsere Daten an (Soll gegen Ist); läuft im Rahmen nach jeder Work, nie als Eingang (siehe 1.11) |
 
 **Alles geht über das Item.** Der Service spricht mit dem
 SaveLoadAdapter nur über Items: `load()` liefert eines, `save(obj)`
@@ -142,7 +143,7 @@ Panel ─► API-Befehl ─► ServiceDevice
                           │ 3. SaveLoadAdapterDevice.save(device)
                           │       Member (Device Manager)  ─► unsere Datei
                           │       Member (Home Assistant)  ─► HA-Registry
-                          └ 4. Folgearbeiten (z. B. Label-Abgleich in HA)
+                          └ 4. Syncs (z. B. SyncLabel gleicht die Labels in HA an)
                                     ▼
                     Event „device_manager_updated“ ─► Panels laden neu
 ```
@@ -179,7 +180,8 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
 |---|---|
 | Panel | Nimmt die Aktion entgegen, schickt den Befehl |
 | API-Befehl | Eingang ins Backend: prüft die Parameter, ruft den Service auf |
-| Service | Lässt Items laden, prüft Zusammenhänge, ruft ihre Methoden auf, lässt speichern, stößt Folgearbeiten an |
+| Service | Lässt Items laden, prüft Zusammenhänge, ruft ihre Methoden auf, lässt speichern (Work) |
+| Sync | Gleicht danach HA an unsere Daten an |
 | Item | Ändert seine Member, prüft dabei seine Regeln, merkt sich die Änderungen |
 | SaveLoadAdapter | Baut Items aus den Quellen; schreibt geänderte Member in ihre Quelle zurück |
 
@@ -200,7 +202,10 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
   `OfferSettings` in der Kategorie), bekommen keinen eigenen Service; sie
   werden über den Service ihres Items geändert.
 - **Abläufe über mehrere Items** (z. B. Abgleich der gepflegten Labels)
-  bekommen eigene Klassen, die von den Services angestoßen werden.
+  sind Syncs; sie laufen im Rahmen jedes Durchlaufs (siehe 1.11).
+- **Eingänge, die zu keinem einzelnen Item gehören**, sind eigene Services:
+  `ServiceSync` (Durchlauf nur mit Syncs) und `ServicePanel` (Daten fürs
+  Panel, nur lesend).
 
 <br>
 
@@ -213,7 +218,8 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 |---|---|
 | `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory` |
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
-| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory` |
+| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServiceSync`, `ServicePanel` |
+| `Sync` | `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumMemberDeviceHa`, `EnumMemberDeviceDm`, `EnumMemberDeviceInfo` |
@@ -250,6 +256,7 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 |---|---|---|---|
 | Service | `ServiceDevice` | dauerhaft: einmal beim Start der Integration angelegt, bis sie entladen wird | Singleton |
 | SaveLoadAdapter | `SaveLoadAdapterDevice` | dauerhaft | Singleton |
+| Sync | `SyncLabel` | dauerhaft | Singleton |
 | Item | `ItemDevice` | **ein Durchlauf** | Transient |
 
 - **Ein Durchlauf** ist die Bearbeitung eines Befehls aus dem Panel oder eines
@@ -295,7 +302,11 @@ custom_components/device_manager/
 │   │   └── save_load_adapter.py          class SaveLoadAdapter
 │   ├── service/
 │   │   ├── __init__.py
-│   │   └── service.py                    class Service
+│   │   ├── service.py                    class Service
+│   │   └── service_sync.py               class ServiceSync
+│   ├── sync/
+│   │   ├── __init__.py
+│   │   └── sync.py                       class Sync
 │   └── error/
 │       ├── __init__.py
 │       ├── error.py                      class Error
@@ -325,9 +336,13 @@ custom_components/device_manager/
 │   │   └── converter_json_info.py        class ConverterJsonInfo
 │   ├── entity/       (gleicher Aufbau, folgt)
 │   ├── category/     (gleicher Aufbau, folgt)
-│   ├── area/         (gleicher Aufbau, folgt)
-│   ├── label/        (gleicher Aufbau, folgt)
-│   └── person/       (gleicher Aufbau, folgt)
+│   ├── area/         (gleicher Aufbau, folgt; dazu sync_area.py    class SyncArea)
+│   ├── label/        (gleicher Aufbau, folgt; dazu sync_label.py   class SyncLabel)
+│   └── person/       (gleicher Aufbau, folgt; dazu sync_person.py  class SyncPerson)
+│
+├── services/                             (Entwurf) Services ohne eigenes Item
+│   ├── __init__.py
+│   └── service_panel.py                  class ServicePanel
 │
 └── settings/                             (Entwurf, siehe unten)
     ├── __init__.py
@@ -350,6 +365,11 @@ custom_components/device_manager/
   SaveLoadAdapter direkt, die Enums der Member im Unterordner `enum/`. Das
   `__init__.py` des Item-Ordners bündelt die Klassen:
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
+- **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
+  `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
+- **`ServiceSync`** gehört zum Rahmen und liegt deshalb in
+  `framework/service/`. **`ServicePanel`** gehört zu keinem Item und liegt in
+  `services/` (Ordnername noch Entwurf).
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
   in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
   (kein Service, kein SaveLoadAdapter).
@@ -359,8 +379,8 @@ custom_components/device_manager/
   Ordner neben `items/`.
 - **Offen:** Der Vertrag `load(id)` passt nicht zu Settings (keine ID). Wie
   der SaveLoadAdapter dafür aussieht, klären wir bei den Settings.
-- **Offen:** Ordner für Klassen außerhalb von Items (WebSocket-Befehle,
-  Label-Abgleich, Aufbau der Panel-Daten, Umstieg von Device Tools,
+- **Offen:** Ordner für die übrigen Klassen außerhalb von Items
+  (WebSocket-Befehle, HA-Event-Handler, Umstieg von Device Tools,
   Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen Klassen kommen.
 
 <br>
@@ -396,9 +416,11 @@ HA-Event mitten in einem Panel-Befehl). Deshalb:
 - **ein** Lock für **alle** Services (nicht je Service – `ServicePerson`
   ändert auch Geräte); `DeviceManager` legt sie an und übergibt sie
   (Injection)
-- jeder Durchlauf läuft komplett unter dem Lock: laden, ändern, speichern
-- weil Services sich nicht gegenseitig aufrufen (1.5), fordert nie ein
-  Service den Lock ein zweites Mal an – keine Verklemmung (Deadlock)
+- jeder Durchlauf läuft komplett unter dem Lock: laden, ändern, speichern,
+  Syncs (der Rahmen, siehe 1.11)
+- weil Services sich nicht gegenseitig aufrufen (1.5) und Syncs keinen
+  Rahmen haben, fordert nie jemand den Lock ein zweites Mal an – keine
+  Verklemmung (Deadlock)
 
 **Eigene Änderungen lösen HA-Events aus:** Was wir in die HA-Registry
 schreiben, meldet HA als Event; der folgende Durchlauf wartet auf den Lock
@@ -465,6 +487,96 @@ oben durch. Der Lock wird dabei automatisch freigegeben (`async with`).
 das Speichern, bricht der Durchlauf ab. Bereits Gespeichertes bleibt
 gespeichert (HA kennt keine Transaktionen, also kein Zurückrollen); die
 Meldung nennt das Gerät, bei dem es scheiterte.
+
+<br>
+
+### 1.11 Rahmen, Work und Sync (Festgelegt)
+
+**Der Rahmen** ist eine feste Abfolge, die die Basisklasse `Service` um jede
+ändernde Methode legt. Die abgeleitete Klasse liefert nur die **Work**, den
+Schritt in der Mitte:
+
+```
+Lock holen
+    → Work                                  (die eigentliche Arbeit des Services)
+    → alle Syncs der Reihe nach
+    → Event „device_manager_updated“
+Lock freigeben                              (auch bei einem Fehler, async with)
+```
+
+```python
+class ServiceDevice(Service):
+    async def assign_person(self, device_id, person_id):
+        async def work():
+            device = self._adapter_device.load(device_id)
+            device.assign_person(person_id)
+            self._adapter_device.save(device)
+        await self._run(work)
+```
+
+Kein Service kann Lock, Syncs oder Event vergessen oder in falscher
+Reihenfolge aufrufen. Programmierkonzept: Entwurfsmuster **Template Method**
+(die Basisklasse legt das Gerüst fest, die abgeleitete füllt einen Schritt);
+weil die Work als Funktion übergeben wird, genauer **Execute-Around**.
+Verwandt: Middleware/Pipeline in ASP.NET Core, Unit of Work.
+
+**Work und Sync**
+
+| | Work | Sync |
+|---|---|---|
+| Auslöser | Befehl vom Panel oder HA-Event | der Rahmen, nach jeder Work |
+| Eingabe | Parameter (`device_id`, `person_id`) | keine |
+| ändert | das Soll (unsere Daten), bringt neue Information herein | das Ist (HA), passend zum Soll |
+| Fehler | `ErrorRule` usw. ans Panel | nur ins Log |
+| idempotent | nicht immer (`create_own()` legt jedes Mal ein Gerät an) | immer |
+
+**Ein Sync** bringt HA in den Zustand, der zu unseren Daten passt
+(**Reconciliation**, wie die Controller in Kubernetes):
+
+1. **Soll ermitteln** – aus unseren Daten berechnen, wie HA aussehen müsste
+2. **Ist lesen** – wie HA tatsächlich aussieht
+3. **Unterschiede schreiben** – nur, was abweicht; passt alles, tut er nichts
+
+Regeln für Syncs:
+
+- Arbeitet über SaveLoadAdapter und Items, wie ein Service.
+- **Kein Eingang:** Ihn startet nur der Rahmen, nie das Panel oder ein
+  HA-Event direkt.
+- **Kein eigener Rahmen:** kein Lock, keine Syncs, kein Event, kein Aufruf
+  von Services. Ein Sync mit Rahmen würde den Lock ein zweites Mal anfordern
+  und auf sich selbst warten (`asyncio.Lock` ist nicht wiedereintrittsfähig)
+  – deshalb ist Sync eine eigene Rolle und kein Service.
+- **Idempotent:** Ein zweiter Lauf direkt danach ändert nichts. Unsere
+  eigenen Änderungen in HA lösen Events und damit einen weiteren Durchlauf
+  aus; der findet nichts mehr zu tun, es entsteht keine Schleife.
+- **Vergleicht immer den Gesamtzustand**, weiß nicht, was sich geändert hat.
+  Deshalb muss kein Service die Folgen seiner Änderung kennen.
+
+**Reihenfolge:** `DeviceManager` übergibt allen Services dieselbe Liste von
+Syncs in fester Reihenfolge: `SyncPerson` → `SyncArea` → `SyncLabel`.
+
+| Sync | gleicht ab | heute in `ha_sync.py` |
+|---|---|---|
+| `SyncPerson` | Daten von Personen, die in HA gelöscht wurden, aufräumen | `_purge_removed_persons` |
+| `SyncArea` | Unterbereiche als eigene HA-Bereiche: Zugehörigkeit der Geräte und Namen | `_check_members`, `_sync_area_names` |
+| `SyncLabel` | gepflegte Labels für Personen, Kategorien, Unterbereiche anlegen, benennen, an Geräte hängen | `sync_managed_labels` |
+
+**Durchläufe ohne Work:** HA-Events, die nur einen Abgleich verlangen (Person
+umbenannt, gepflegtes Label in HA gelöscht), rufen `ServiceSync.sync_all()`
+auf – ein Durchlauf, dessen Work leer ist. Die Verzögerung (heute 1 Sekunde,
+mehrere Events = ein Abgleich) bleibt am Eingang bei den Event-Handlern.
+
+**Getter laufen ohne Rahmen:** Wer nur liest, braucht weder Lock noch Syncs
+noch Event (das Event würde das Panel zum Neuladen auffordern – eine
+Schleife). Deshalb gilt „Getter fragen, Methoden ändern“ (1.3) auch für
+Services: **Ändernde Methoden laufen immer über `_run()`, Getter nie.** So
+liefert `ServicePanel.data` die Panel-Daten ohne Rahmen. Wer liest, schreibt
+nicht: Das Aufräumen, das heute beim Aufbau der Panel-Daten passiert
+(`store.async_cleanup`), übernehmen Syncs bzw. `handle_removed`.
+
+**Kosten:** Nach jeder Work läuft der vollständige Abgleich (wie heute). Bei
+den Gerätezahlen eines Haushalts unkritisch; ein Überspringen einzelner
+Syncs wird erst eingebaut, wenn es nötig ist.
 
 ---
 
@@ -685,11 +797,12 @@ user_labels = device.label_ids - managed
 
 #### 2.1.5 Aufgaben im `ServiceDevice`
 
-Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern,
-Folgearbeiten (siehe 3.3)
+Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
+(Work); die Syncs danach erledigt der Rahmen (siehe 1.11)
 
 - Für jeden Panel-Befehl: Item(s) laden, Methode(n) aufrufen, speichern –
-  bei **Mehrfachauswahl** für alle Geräte, dann einmal Folgearbeiten
+  bei **Mehrfachauswahl** für alle Geräte in einer Work, die Syncs laufen
+  danach einmal
 - `set_area(target)` – entscheidet je nach Unterbereichs-Modus: eigener
   HA-Bereich → `device.set_area(...)`; Unterbereich nur bei uns →
   `device.set_area(hauptbereich)` plus `device.assign_sub_area(...)`
@@ -847,12 +960,45 @@ bearbeiten (Aufgaben siehe 2.1). Nutzt `SaveLoadAdapterDevice` und bei
 Bedarf weitere SaveLoadAdapter. Lebensdauer: dauerhaft.
 
 **Basisklasse `Service`** (Festgelegt): gibt jedem Durchlauf denselben
-Rahmen, die abgeleiteten Services schreiben nur die eigentliche Arbeit.
+Rahmen, die abgeleiteten Services schreiben nur die Work (siehe 1.11).
 
-| Inhalt | Zweck |
-|---|---|
-| Lock (per Injection, einer für alle Services) | ein Durchlauf zur Zeit (siehe 1.9) |
-| Rahmen eines Durchlaufs | Lock holen → Arbeit → Event „device_manager_updated“ auslösen → Lock freigeben |
+```
+Service  (abstrakt)                                framework/service/service.py
+    Member:    asyncio.Lock                        _lock
+               tuple[Sync, ...]                    _syncs
+    Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
+```
+
+- `_lock` – einer für alle Services, per Injection (siehe 1.9)
+- `_syncs` – dieselbe Liste für alle Services, in fester Reihenfolge, per
+  Injection
+- `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs → Event
+  „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
+  darüber, kein Getter.
+
+**ServiceSync** (Festgelegt): Durchlauf ohne Work, nur die Syncs. Aufgerufen
+von HA-Events, die nur einen Abgleich verlangen.
+
+```
+ServiceSync  : Service                             framework/service/service_sync.py
+    Methoden:  async None                          sync_all()
+```
+
+**ServicePanel** (Entwurf): liefert alle Daten fürs Panel (heute
+`async_build_panel_data()` in `panel_data.py`). Nur ein Getter, deshalb ohne
+Rahmen; ändert nichts (C#: ViewModel-Builder).
+
+```
+ServicePanel  : Service                            services/service_panel.py
+    Member:    SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterEntity               _adapter_entity
+               SaveLoadAdapterCategory             _adapter_category
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterLabel                _adapter_label
+               SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterSettings             _adapter_settings
+    Getter:    dict[str, JsonValueType]            data
+```
 
 <br>
 
@@ -1050,6 +1196,40 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 - **Name:** `ConverterJson` sagt, wohin umgewandelt wird; ein späterer
   Converter für ein anderes Format stünde als `ConverterXyz` daneben.
 
+<br>
+
+### 3.8 Sync (Festgelegt)
+
+**Ziel:** Abstrakte Basisklasse aller Syncs. Ein Sync gleicht HA an unsere
+Daten an (Regeln siehe 1.11). Er bekommt seine SaveLoadAdapter per
+Injection; welche, legt jede abgeleitete Klasse fest.
+
+```
+Sync  (abstrakt)                                   framework/sync/sync.py
+    Methoden:  async None                          run()
+
+SyncPerson  : Sync                                 items/person/sync_person.py
+    Member:    SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterDevice               _adapter_device
+
+SyncArea  : Sync                                   items/area/sync_area.py
+    Member:    SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterSettings             _adapter_settings
+
+SyncLabel  : Sync                                  items/label/sync_label.py
+    Member:    SaveLoadAdapterLabel                _adapter_label
+               SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterCategory             _adapter_category
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterSettings             _adapter_settings
+```
+
+**Offen:** Wie `SyncLabel` intern rechnet – wer das gewünschte Label einer
+Person, Kategorie oder eines Unterbereichs liefert –, klären wir beim Item
+Label, zusammen mit `ItemLabel.is_managed`.
+
 ---
 
 <br>
@@ -1133,6 +1313,14 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
+               tuple[Sync, ...]                    _syncs
+    Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
+
+ServiceSync  : Service                             framework/service/service_sync.py
+    Methoden:  async None                          sync_all()
+
+Sync  (abstrakt)                                   framework/sync/sync.py
+    Methoden:  async None                          run()
 
 Error  (abstrakt)                                  framework/error/error.py
     Member:    str                                 code
@@ -1257,6 +1445,71 @@ ServiceDevice  : Service                           items/device/service_device.p
                async None                          handle_info_changed(str device_id, EnumMemberDeviceInfo name, str | None value)
                async None                          purge_expired()
 ```
+
+<br>
+
+### 4.5 Syncs und Services ohne Item
+
+```
+SyncPerson  : Sync                                 items/person/sync_person.py
+    Member:    SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterDevice               _adapter_device
+
+SyncArea  : Sync                                   items/area/sync_area.py
+    Member:    SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterSettings             _adapter_settings
+
+SyncLabel  : Sync                                  items/label/sync_label.py
+    Member:    SaveLoadAdapterLabel                _adapter_label
+               SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterCategory             _adapter_category
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterSettings             _adapter_settings
+
+ServicePanel  : Service                            services/service_panel.py
+    Member:    SaveLoadAdapterDevice               _adapter_device
+               SaveLoadAdapterEntity               _adapter_entity
+               SaveLoadAdapterCategory             _adapter_category
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterLabel                _adapter_label
+               SaveLoadAdapterPerson               _adapter_person
+               SaveLoadAdapterSettings             _adapter_settings
+    Getter:    dict[str, JsonValueType]            data
+```
+
+---
+
+<br>
+
+## 5. Offene Punkte im Framework
+
+Das Grundgerüst (Item, SaveLoadAdapter, Service, Sync, Rahmen) steht. Diese
+Punkte gehören noch zum Framework, nicht zu einzelnen Items:
+
+1. **Eingänge:** Wie Panel-Befehle (heute `api.py`) und HA-Events (heute
+   die Handler in `ha_sync.py`, mit Verzögerung) zu den Services kommen. Hier
+   werden auch die Fehler gefangen (siehe 1.10).
+2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Adapter,
+   Syncs und Services und verbindet sie.
+3. **Store als gemeinsame Quelle:** Mehrere Adapter schreiben in dieselbe
+   Datei. Vorschlag: die Datei einmal am Ende des Durchlaufs im Rahmen
+   schreiben statt bei jedem `save()`.
+4. **Settings:** nur einmal vorhanden, ohne `id` – wie `load()` dafür
+   aussieht.
+5. **Ordner außerhalb von `items/`:** für die Eingänge und `DeviceManager`;
+   Name des Ordners `services/`.
+6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
+   an die Basisklasse weiter (`super().__init__(…)`).
+7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
+   einmaliger Umstellung des Speicherformats (`merge_from` →
+   `merged_into_id`, `attrs`/`originals` → Info).
+8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
+   Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs).
+
+Danach folgen die Items im Detail: Entity, Category, Area mit
+Unterbereichen, Label, Person.
 
 ---
 
