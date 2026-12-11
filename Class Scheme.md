@@ -291,6 +291,7 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 custom_components/device_manager/
 │
 ├── __init__.py, manifest.json, config_flow.py, const.py, …   (von HA vorgegeben)
+├── device_manager.py                     class DeviceManager   (Composition Root)
 │
 ├── framework/                            Basisklassen und ihre Helfer
 │   ├── __init__.py
@@ -313,7 +314,8 @@ custom_components/device_manager/
 │   │   └── service.py                    class Service
 │   ├── api/
 │   │   ├── __init__.py
-│   │   └── api.py                        class Api
+│   │   ├── api.py                        class Api
+│   │   └── api_command.py                Decorator command()
 │   ├── listener/
 │   │   ├── __init__.py
 │   │   ├── listener.py                   class Listener
@@ -402,9 +404,10 @@ custom_components/device_manager/
   Ordner neben `items/`.
 - **Offen:** Der Vertrag `load(id)` passt nicht zu Settings (keine ID). Wie
   der SaveLoadAdapter dafür aussieht, klären wir bei den Settings.
-- **Offen:** Ordner für die übrigen Klassen außerhalb von Items (Umstieg
-  von Device Tools, Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen
-  Klassen kommen.
+- **`device_manager.py`** liegt direkt neben `__init__.py`: `DeviceManager`
+  kennt alle konkreten Klassen und gehört deshalb nicht ins Framework.
+- **Offen:** Ordner für die Überschreib-Mechanik und den Umstieg von Device
+  Tools folgen bei Device, Entity und dem Migrationsweg.
 
 <br>
 
@@ -1451,9 +1454,23 @@ ApiPanel  : Api                                    services/api_panel.py
 Die Befehle von `ApiDevice` folgen den Methoden von `ServiceDevice`; die
 vollständige Liste entsteht bei der Umsetzung.
 
-**Offen:** Wie die Befehle bei HA angemeldet werden. HA verlangt die
-Anmeldung einmal beim Laden (`async_setup`), die Api-Objekte entstehen aber
-erst mit dem Einrichten (`async_setup_entry`). Gehört zur Composition Root.
+**Anmeldung der Befehle:** HA verlangt die Anmeldung einmal beim Laden
+(`async_setup`), die Api-Objekte entstehen aber erst beim Einrichten
+(`async_setup_entry`). Deshalb trägt jede Api-Methode den Decorator
+`command(name, schema)` (`framework/api/api_command.py`, wie heute
+`_command()`):
+
+```python
+class ApiDevice(Api):
+    @command("device/assign_person", {vol.Required("device_ids"): [str], …})
+    async def assign_person(self, connection, msg): …
+```
+
+`async_setup()` meldet alle so markierten Methoden aller Api-Klassen bei HA
+an. Kommt ein Befehl an, holt er das laufende Objekt über
+`manager.api(ApiDevice)` und ruft die Methode auf; gibt es noch keinen
+`DeviceManager`, antwortet er mit `not_ready`. C#: Route-Attribute an
+Controllern, das Objekt liefert zur Laufzeit der DI-Container.
 
 <br>
 
@@ -1484,6 +1501,70 @@ ListenerSystem  : Listener                         framework/listener/listener_s
   (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
 - Member und Methoden von `ListenerPerson`, `ListenerArea`, `ListenerLabel`
   und `ListenerSystem` folgen bei den jeweiligen Items.
+
+<br>
+
+### 3.12 DeviceManager (Festgelegt)
+
+**Ziel:** Composition Root – erzeugt beim Einrichten alle dauerhaften
+Objekte, verbindet sie per Injection und räumt beim Entladen auf.
+
+```
+DeviceManager                                      device_manager.py
+    Member:    HomeAssistant                       _hass
+               SourceFile                          _source_file
+               tuple[Api, ...]                     _apis
+               tuple[Listener, ...]                _listeners
+    Getter:    T                                   api[T: Api](type[T] kind)
+    Methoden:  async None                          start()
+               async None                          stop()
+```
+
+**`__init__.py` wird dünn:** Die drei Pflichtfunktionen von HA bleiben, rufen
+aber nur noch `DeviceManager` auf:
+
+```python
+async def async_setup(hass, config):
+    …Frontend-Dateien bereitstellen, alle @command-Methoden bei HA anmelden (3.10)…
+
+async def async_setup_entry(hass, entry):
+    manager = DeviceManager(hass)
+    await manager.start()
+    entry.runtime_data = manager          # statt hass.data, so empfiehlt es HA
+    …Panel anmelden…
+
+async def async_unload_entry(hass, entry):
+    await entry.runtime_data.stop()
+    …Panel löschen…
+```
+
+**`start()` baut in fester Reihenfolge;** jede Stufe bekommt die vorherige
+per Injection:
+
+```
+1. Quellen           SourceFile (await load()), HA-Registries
+2. Adapter           SaveLoadAdapterDevice(device_registry, source_file) …
+3. Syncs             SyncPerson, SyncArea, SyncLabel           (Reihenfolge zählt, 1.11)
+4. Services          ServiceDevice(lock, syncs, source_file, adapter_device, …) …
+5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
+6. Listener starten  listener.start() für alle
+```
+
+- Lock und Liste der Syncs legt `DeviceManager` einmal an; alle Services
+  bekommen dieselben (1.9, 1.11).
+- Behalten werden nur die Objekte, die später noch gebraucht werden: das
+  Dateiobjekt, die Apis (für die Befehle, `api()`) und die Listener (zum
+  Abmelden). Alles andere hängt an ihnen.
+- Dependency Injection von Hand, ohne Container (C#: Objekte in
+  `Program.cs` selbst mit `new` verbinden statt `services.AddSingleton()`).
+  Bei unserer Größe übersichtlicher als ein Container.
+
+**`stop()`:** alle Listener abmelden (`stop()`, verzögerte Aufrufe
+abbrechen), zur Sicherheit `source_file.flush()`.
+
+**Offen:** Die Überschreib-Mechanik (heute `OverrideEngine`) und der Import
+von Device Tools kommen im neuen Konzept noch nicht vor; sie werden bei
+Device, Entity und dem Migrationsweg geklärt und dann hier eingebaut.
 
 ---
 
@@ -1778,6 +1859,21 @@ ApiPanel  : Api                                    services/api_panel.py
     Methoden:  async None                          data(Connection connection, Msg msg)
 ```
 
+<br>
+
+### 4.6 Composition Root
+
+```
+DeviceManager                                      device_manager.py
+    Member:    HomeAssistant                       _hass
+               SourceFile                          _source_file
+               tuple[Api, ...]                     _apis
+               tuple[Listener, ...]                _listeners
+    Getter:    T                                   api[T: Api](type[T] kind)
+    Methoden:  async None                          start()
+               async None                          stop()
+```
+
 ---
 
 <br>
@@ -1790,15 +1886,16 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 1. ~~**Eingänge**~~ **Festgelegt:** Api für Panel-Befehle, Listener für
    HA-Events, je Item im Ordner des Items; `ServiceSync` entfällt (siehe
    1.12, 3.10, 3.11).
-2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Quellen,
-   Adapter, Syncs, Services, Apis und Listener und verbindet sie; dazu die
-   Anmeldung der WebSocket-Befehle (siehe 3.10).
+2. ~~**Composition Root `DeviceManager`**~~ **Festgelegt:** baut beim
+   Einrichten alles in fester Reihenfolge, `__init__.py` wird dünn, Befehle
+   per Decorator `command()` (siehe 3.10, 3.12).
 3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
    unsere Datei, ein Abschnitt je Adapter, geschrieben einmal am Ende des
    Durchlaufs im Rahmen (siehe 3.9).
 4. **Settings:** nur einmal vorhanden, ohne `id` – wie `load()` dafür
    aussieht.
-5. **Ordner außerhalb von `items/`:** für `DeviceManager`; Name des Ordners
+5. **Ordner außerhalb von `items/`:** `DeviceManager` liegt neben
+   `__init__.py` (Festgelegt); offen ist noch der Name des Ordners
    `services/`.
 6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
    an die Basisklasse weiter (`super().__init__(…)`).
