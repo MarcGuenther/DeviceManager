@@ -59,9 +59,9 @@ class ServiceDevice(Service):
         super().__init__(lock=lock,
                          syncs=syncs,
                          source_file=source_file)
-        self._save_load_adapter_device: Final = save_load_adapter_device
-        self._save_load_adapter_category: Final = save_load_adapter_category
-        self._save_load_adapter_person: Final = save_load_adapter_person
+        self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
+        self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
+        self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
 ```
 
 Kein automatischer Formatierer: `ruff format` und `black` können diese Form
@@ -722,9 +722,9 @@ class ServiceDevice(Service):
         super().__init__(lock=lock,
                          syncs=syncs,
                          source_file=source_file)
-        self._save_load_adapter_device: Final = save_load_adapter_device
-        self._save_load_adapter_category: Final = save_load_adapter_category
-        self._save_load_adapter_person: Final = save_load_adapter_person
+        self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
+        self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
+        self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
 ```
 
 1. **Alles über den Konstruktor:** Was eine Klasse braucht, bekommt sie im
@@ -765,6 +765,15 @@ class ServiceDevice(Service):
    Konstruktor angelegt, nie in einer anderen Methode oder von außen. Kein
    `__slots__`; abgesichert durch die Prüfwerkzeuge (Pylint
    `attribute-defined-outside-init`, mypy/pyright).
+8. **Jedes Feld mit ausdrücklichem Typ:** Bei der ersten Zuweisung im
+   Konstruktor steht immer der Typ, `Final[Typ]` oder `: Typ`, auch wenn er
+   sich aus dem Parameter ergäbe (C#: `private readonly
+   SaveLoadAdapterDevice _…`). Spätere Zuweisungen stehen ohne Typ:
+
+   ```python
+   self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
+   self._last_run: datetime | None = None
+   ```
 
 **Folge für das Klassenschema:** Die Konstruktorparameter sind genau die
 Felder der Zeile „Member“, ohne Unterstrich; bei Items die Startwerte der
@@ -2182,9 +2191,9 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
    liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
    neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
-6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** sieben Regeln, u. a.
+6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** acht Regeln, u. a.
    `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
-   Konstruktor (siehe 1.13).
+   Konstruktor, jedes Feld mit Typ (siehe 1.13).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
    einmaliger Umstellung des Speicherformats ins neue Dateiformat (3.9),
    u. a. `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
