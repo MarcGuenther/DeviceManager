@@ -253,10 +253,10 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 
 | Basisklasse | Abgeleitete Klassen |
 |---|---|
-| `Item` | `ItemDevice`, `ItemEntity`, `ItemCategory`, `ItemSettings`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson` |
-| `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterCategory`, `SaveLoadAdapterArea`, `SaveLoadAdapterSubArea`, `SaveLoadAdapterFloor`, `SaveLoadAdapterPerson` |
-| `Service` | `ServiceDevice`, `ServiceCategory`, `ServiceArea`, `ServiceFloor`, `ServicePerson`, `ServicePanel` |
-| `Api` | `ApiDevice`, `ApiCategory`, `ApiArea`, `ApiFloor`, `ApiPerson`, `ApiPanel` |
+| `Item` | `ItemDevice`, `ItemEntity`, `ItemCategory`, `ItemSettings`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson`, `ItemLabel` |
+| `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterCategory`, `SaveLoadAdapterArea`, `SaveLoadAdapterSubArea`, `SaveLoadAdapterFloor`, `SaveLoadAdapterPerson`, `SaveLoadAdapterLabel` |
+| `Service` | `ServiceDevice`, `ServiceCategory`, `ServiceArea`, `ServiceFloor`, `ServicePerson`, `ServiceLabel`, `ServicePanel` |
+| `Api` | `ApiDevice`, `ApiCategory`, `ApiArea`, `ApiFloor`, `ApiPerson`, `ApiLabel`, `ApiPanel` |
 | `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerFloor`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `MemberKey` | `MemberKeySettable` |
@@ -370,6 +370,9 @@ custom_components/device_manager/
 │   │   ├── __init__.py
 │   │   ├── source_file.py                          class SourceFile
 │   │   └── enum_source_file_section.py             class EnumSourceFileSection
+│   ├── notifier/
+│   │   ├── __init__.py
+│   │   └── notifier.py                             class Notifier
 │   └── error/
 │       ├── __init__.py
 │       ├── error.py                                class Error
@@ -399,7 +402,7 @@ custom_components/device_manager/
 │   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
 │   ├── area/         (ItemArea und ItemSubArea, siehe 2.5; dazu item_area__sync.py  class SyncArea)
 │   ├── floor/        (gleicher Aufbau wie device/, siehe 2.6)
-│   ├── label/        (gleicher Aufbau, folgt; dazu item_label__sync.py   class SyncLabel)
+│   ├── label/        (gleicher Aufbau wie device/, siehe 2.8; dazu item_label__sync.py  class SyncLabel)
 │   └── person/       (gleicher Aufbau wie device/, siehe 2.7; dazu item_person__sync.py  class SyncPerson)
 │
 ├── panel/                                          Daten fürs Panel (kein Item)
@@ -948,7 +951,7 @@ Aufbau der Panel-Daten (C#: ViewModel), nicht das Item.
 Labels des Geräts in HA – deine eigenen und die, die der Device Manager
 pflegt (Person, Kategorie, Unterbereich). Ob ein Label gepflegt ist, ist
 eine Eigenschaft des **Labels**, nicht des Geräts: Getter
-`ItemLabel.is_managed` (folgt beim Item Label). Wer nur die eigenen Labels
+`ItemLabel.is_managed` (siehe 2.8). Wer nur die eigenen Labels
 braucht (Panel, Schutz in `ServiceDevice`), filtert selbst:
 
 ```python
@@ -1859,6 +1862,194 @@ ID, die alte kommt nie zurück.
   (`set(DeviceMemberKey.PERSON_ID, …)`), weil es das Gerät ändert; ob es die
   Person gibt, prüft es über `SaveLoadAdapterPerson.exists`.
 
+<br>
+
+### 2.8 ItemLabel (Festgelegt)
+
+**Ziel:** Ein Label aus HA – aufgebaut nach 3.4.1. Ein Item für alle Labels:
+**normale** Labels legst du an, **gepflegte** Labels legt der Device Manager
+selbst für Personen, Kategorien und Unterbereiche an. Ob ein Label gepflegt
+ist, wissen nur wir; es steht in den DM-Membern. Heute steckt die Logik in
+`managed_labels.py` und den Label-Funktionen von `ha_sync.py`, die Daten in
+`store.managed_labels`.
+
+**Enums**
+
+```
+EnumManagedLabelKind                               items/label/item_label__enum_managed_label_kind.py
+    PERSON
+    CATEGORY
+    SUB_AREA
+```
+
+**Klassenschema**
+
+```
+LabelMemberKey                                     items/label/item_label__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       DESCRIPTION
+    DM:        MemberKey[EnumManagedLabelKind | None]  MANAGED_KIND
+               MemberKey[str | None]               MANAGED_TARGET_ID
+               MemberKey[bool]                     CREATED
+
+ItemLabel  : Item                                  items/label/item_label.py
+    Getter:    bool                                is_managed
+               bool                                has_own_description
+    Methoden:  None                                rename(str name)
+               None                                manage(EnumManagedLabelKind kind, str target_id, bool created)
+               None                                release()
+
+LabelWanted  (neu)                                 items/label/item_label__wanted.py
+    Member:    EnumManagedLabelKind                kind
+               str                                 target_id
+               str                                 base_name
+               str | None                          icon
+               str | None                          color
+               frozenset[str]                      device_ids
+
+SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__save_load_adapter.py
+    Member:    LabelRegistry                       _label_registry
+               SourceFile                          _source_file
+    Methoden:  list[ItemLabel]                     load_managed()
+               ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
+               None                                remove(ItemLabel label)
+               None                                purge(ItemLabel label)
+
+ServiceLabel  : Service                            items/label/item_label__service.py
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               Notifier                            _notifier
+    Methoden:  async ItemLabel                     create(str name, str | None icon, str | None color, str | None description)
+               async None                          update(str label_id, dict[str, JsonValueType] values)
+               async None                          delete(str label_id)
+               async None                          handle_removed(str label_id)
+
+SyncLabel  : Sync                                  items/label/item_label__sync.py
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterSettings             _save_load_adapter_settings
+    Methoden:  list[LabelWanted]                   _wanted()
+
+ApiLabel  : Api                                    items/label/item_label__api.py
+    Member:    ServiceLabel                        _service_label
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+
+ListenerLabel  : Listener                          items/label/item_label__listener.py
+    Member:    ServiceLabel                        _service_label
+    Methoden:  None                                _on_label_registry_updated(Event event)
+```
+
+<br>
+
+#### 2.8.1 Allgemein
+
+- **`id`:** die ID des Labels in HA.
+- **Ein Item für normale und gepflegte Labels:** In HA ist es dasselbe
+  Objekt. Gepflegt ist ein Label, wenn `MANAGED_KIND` gesetzt ist
+  (`is_managed`); `MANAGED_TARGET_ID` sagt, für wen (Person, Kategorie,
+  Unterbereich), `CREATED`, ob wir es angelegt haben. Fehlt unser Eintrag,
+  ist es ein normales Label.
+- **`manage(…)` und `release()`** statt `set`: Sie setzen die drei DM-Member
+  zusammen. `release()` macht aus einem gepflegten Label wieder ein normales
+  (übernommene Labels, die wir nicht angelegt haben, werden nicht gelöscht).
+- **Unser Dateiabschnitt** hat die Label-ID als Schlüssel:
+  `"managed_labels": { "<label_id>": { "managed_kind": "person",
+  "managed_target_id": "marc", "created": true } }` (heute Schlüssel
+  `"person:<id>"`, Wert die Label-ID).
+- **Beschreibung:** Gepflegte Labels tragen „Device Manager: Personenlabel“
+  usw. `has_own_description` erkennt den Anfang „Device Manager:“; nur
+  solche Beschreibungen überschreibt `SyncLabel`, nie deine eigenen.
+- **Schutz:** `ServiceLabel.update` und `delete` lehnen gepflegte Labels ab
+  (`ErrorRule`, heute `protected`). `ServiceDevice` und `ServiceEntity`
+  lehnen das Hinzufügen gepflegter Labels ab und lassen sie beim Entfernen
+  aus. Das Panel zeigt gepflegte Labels nicht in der Label-Ansicht
+  (`is_managed`).
+
+<br>
+
+#### 2.8.2 Gepflegte Labels (`SyncLabel`)
+
+`SyncLabel` berechnet selbst, welche gepflegten Labels es geben soll, und
+sammelt das Ergebnis in `LabelWanted`. `LabelWanted` ist kein Item, sondern
+ein unveränderliches Datenobjekt (`@dataclass(frozen=True)`, C#: `record`):
+„So soll das Label aussehen, und diese Geräte sollen es tragen.“ Der Name
+folgt dem Schema „Item zuerst“ wie `DeviceMemberKey`, weil die Klasse nicht
+von `Item` erbt.
+
+| Label für | gewünscht, wenn … | Name | Icon | Farbe |
+|---|---|---|---|---|
+| Person | `PERSON_LABELS` an und ein Gerät hat diese `PERSON_ID` | `NAME` der Person | `display_icon`, sonst `mdi:account` | `COLOR` der Person |
+| Kategorie | `CATEGORY_LABELS` an, `effective_ha_label(ancestors)` wahr und ein Gerät in ihr oder einer Unterkategorie (die ganze Kette hängt am Gerät) | `NAME` der Kategorie | `ICON` der Kategorie | `effective_color(ancestors, CATEGORY_COLOR)` |
+| Unterbereich | `SUBAREA_MODE` = `label` und ein Gerät hat dieses `SUB_AREA_ID` | `NAME` des Unterbereichs | `ICON`, sonst `mdi:texture-box` | `COLOR`, sonst `SUBAREA_COLOR` |
+
+Ablauf in `run()`: `_wanted()` baut die Liste der `LabelWanted` aus Settings,
+Geräten, Personen, Kategorien und Unterbereichen; die Items liefern nur ihre
+Getter. Dann vergleicht `SyncLabel` mit den vorhandenen gepflegten Labels
+(`load_managed()`) und gleicht an wie heute:
+
+1. Nicht mehr gewünschte Labels von den Geräten nehmen; selbst angelegte
+   löschen, übernommene freigeben (`release()`, eigene Beschreibung
+   entfernen).
+2. Namen vergeben, bei Gleichheit mit anderen Labels mit Zähler; nur selbst
+   angelegte werden umbenannt.
+3. Fehlende Labels anlegen (`create`, dann `manage(…, created=True)`).
+4. Farbe, Icon und Beschreibung angleichen.
+5. Jedes Gerät trägt genau seine gepflegten Labels; normale Labels bleiben
+   unberührt.
+
+<br>
+
+#### 2.8.3 Gepflegtes Label in HA gelöscht
+
+HA kennt kein Veto: Das Label ist sofort weg, auch von allen Geräten. Der
+Device Manager stellt den Sollzustand wieder her und sagt es dem Nutzer.
+
+1. `ListenerLabel` bemerkt das Löschen und ruft verzögert
+   `ServiceLabel.handle_removed(label_id)` auf.
+2. War das Label gepflegt: unseren Eintrag entfernen (`purge`) und über den
+   `Notifier` eine HA-Benachrichtigung zeigen, z. B.:
+   > **Device Manager: Label wiederhergestellt**
+   > Das Label „Marc“ wird vom Device Manager gepflegt (Personen-Label) und
+   > wurde deshalb neu angelegt. Wenn du es nicht mehr möchtest, schalte es im
+   > Device Manager ab: Einstellungen → Personen als Labels.
+
+   Der Hinweis nennt je nach Art die passende Stelle (Einstellung
+   `person_labels`, Häkchen „Als Label in HA“ an der Kategorie,
+   Unterbereichs-Modus). Feste ID je Label (`device_manager_label_<id>`):
+   eine neue Nachricht ersetzt die alte.
+3. Im Rahmen legt `SyncLabel` das Label neu an und hängt es wieder an die
+   Geräte. Es hat danach eine neue ID in HA.
+
+Für normale Labels gibt es keine Nachricht. Wer ein gepflegtes Label
+dauerhaft nicht will, schaltet es im Device Manager ab; eine Sperre aus HA
+heraus gibt es nicht.
+
+<br>
+
+#### 2.8.4 Aufgaben im `ServiceLabel`
+
+- `create(name, icon, color, description)` – normales Label in HA anlegen,
+  bei gleichem Namen mit Zähler.
+- `update(label_id, values)` – Name (`rename`, mit Zähler), Icon, Farbe,
+  Beschreibung; nur normale Labels.
+- `delete(label_id)` – nur normale Labels; HA entfernt es dabei von allen
+  Geräten und Entitäten.
+- `handle_removed(label_id)` – siehe 2.8.3.
+- **An Geräte und Entitäten hängen** bleibt bei `ServiceDevice` /
+  `ServiceEntity` (`add_labels`, `remove_labels`).
+
+| Regel | prüft |
+|---|---|
+| Name nicht leer, höchstens 50 Zeichen | Item (`rename`, sonst `ErrorRule`) |
+| Name unter allen Labels nur einmal, sonst Zähler | `ServiceLabel`, `SyncLabel` (gepflegte) |
+| Gepflegte Labels nicht ändern, löschen oder von Hand anhängen | `ServiceLabel`, `ServiceDevice`, `ServiceEntity` |
+
 ---
 
 <br>
@@ -2369,9 +2560,9 @@ SyncLabel  : Sync                                  items/label/item_label__sync.
                SaveLoadAdapterSettings             _save_load_adapter_settings
 ```
 
-**Offen:** Wie `SyncLabel` intern rechnet – wer das gewünschte Label einer
-Person, Kategorie oder eines Unterbereichs liefert –, klären wir beim Item
-Label, zusammen mit `ItemLabel.is_managed`.
+**Festgelegt:** `SyncLabel` berechnet die gewünschten gepflegten Labels
+selbst und sammelt sie in `LabelWanted`; die Items liefern nur ihre Getter
+(siehe 2.8.2).
 
 <br>
 
@@ -2453,7 +2644,7 @@ SourceFile                                         framework/source/source_file.
   "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "position": 2, "offer_areas": true } },
   "persons":        { "marc": { "color": "blue", "own_icon": "mdi:account" } },
   "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", "ha_area_id": "schlafzimmer_bett_links", "ha_name": "Schlafzimmer · Bett links", … } },
-  "managed_labels": { "person:marc": { "label_id": "marc", "created": true } },
+  "managed_labels": { "marc": { "managed_kind": "person", "managed_target_id": "marc", "created": true } },
   "settings":       { "main": { "subarea_mode": "prefixed", "person_labels": true, … } }
 }
 ```
@@ -2541,15 +2732,14 @@ ListenerDevice  : Listener                         items/device/item_device__lis
     Member:    ServiceDevice                       _service_device
     Methoden:  None                                _on_device_registry_updated(Event event)
 
-ListenerLabel   : Listener                         items/label/item_label__listener.py
 ListenerSystem  : Listener                         framework/listener/listener_system.py
 ```
 
 - `start()` meldet die Events an (beim Einrichten), `stop()` meldet sie ab
   (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
-- Member und Methoden von `ListenerLabel` und `ListenerSystem` folgen bei
-  den jeweiligen Items; `ListenerArea`, `ListenerFloor` und `ListenerPerson`
-  stehen in 2.5 bis 2.7.
+- Member und Methoden von `ListenerArea`, `ListenerFloor`, `ListenerPerson`
+  und `ListenerLabel` stehen in 2.5 bis 2.8; `ListenerSystem` folgt bei der
+  Umsetzung.
 
 <br>
 
@@ -2591,7 +2781,7 @@ async def async_unload_entry(hass, entry):
 per Injection:
 
 ```
-1. Quellen           SourceFile (await load()), HA-Registries
+1. Quellen           SourceFile (await load()), HA-Registries, Notifier
 2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
 3. Syncs             SyncEntity, SyncPerson, SyncArea, SyncLabel   (Reihenfolge zählt, 1.11)
 4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
@@ -2615,6 +2805,30 @@ abbrechen), zur Sicherheit `source_file.flush()`.
 **Offen:** Die Überschreib-Mechanik (heute `OverrideEngine`) und der Import
 von Device Tools kommen im neuen Konzept noch nicht vor; sie werden bei
 Device, Entity und dem Migrationsweg geklärt und dann hier eingebaut.
+
+<br>
+
+### 3.13 Notifier (Festgelegt)
+
+**Ziel:** Nachrichten an den Nutzer als HA-Benachrichtigung (Glocke in der
+Seitenleiste, `persistent_notification`). Sie bleibt, bis man sie
+wegklickt, auch wenn das Panel nicht offen ist.
+
+```
+Notifier                                           framework/notifier/notifier.py
+    Member:    HomeAssistant                       _hass
+    Methoden:  None                                notify(str notification_id, str title, str message)
+               None                                dismiss(str notification_id)
+```
+
+- **Warum eine eigene Klasse:** Services greifen nicht direkt auf HA zu
+  (1.5). Der `Notifier` kapselt die Benachrichtigungen, ähnlich wie
+  `SourceFile` die Datei. Er liest und speichert nichts und ist deshalb
+  weder Item noch SaveLoadAdapter.
+- **Injection:** `DeviceManager` legt ihn in Stufe 1 einmal an und gibt ihn
+  den Services, die ihn brauchen (vorerst `ServiceLabel`, siehe 2.8.3).
+- **Feste `notification_id`** je Anlass: Eine neue Nachricht zum selben Anlass
+  ersetzt die alte, statt sich zu stapeln.
 
 ---
 
@@ -2649,6 +2863,11 @@ EnumSubareaMode                                    items/settings/item_settings_
     OWN_NAME
     LABEL
     NONE
+
+EnumManagedLabelKind                               items/label/item_label__enum_managed_label_kind.py
+    PERSON
+    CATEGORY
+    SUB_AREA
 ```
 
 <br>
@@ -2735,6 +2954,11 @@ ErrorNotFound   : Error                            framework/error/error_not_fou
 ErrorRule       : Error                            framework/error/error_rule.py
 ErrorRelation   : Error                            framework/error/error_relation.py
 ErrorSource     : Error                            framework/error/error_source.py
+
+Notifier                                           framework/notifier/notifier.py
+    Member:    HomeAssistant                       _hass
+    Methoden:  None                                notify(str notification_id, str title, str message)
+               None                                dismiss(str notification_id)
 ```
 
 <br>
@@ -3104,7 +3328,72 @@ ListenerPerson  : Listener                         items/person/item_person__lis
 
 <br>
 
-### 4.10 Syncs und Services ohne Item
+### 4.10 Label
+
+```
+LabelMemberKey                                     items/label/item_label__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       DESCRIPTION
+    DM:        MemberKey[EnumManagedLabelKind | None]  MANAGED_KIND
+               MemberKey[str | None]               MANAGED_TARGET_ID
+               MemberKey[bool]                     CREATED
+
+ItemLabel  : Item                                  items/label/item_label.py
+    Getter:    bool                                is_managed
+               bool                                has_own_description
+    Methoden:  None                                rename(str name)
+               None                                manage(EnumManagedLabelKind kind, str target_id, bool created)
+               None                                release()
+
+LabelWanted  (neu)                                 items/label/item_label__wanted.py
+    Member:    EnumManagedLabelKind                kind
+               str                                 target_id
+               str                                 base_name
+               str | None                          icon
+               str | None                          color
+               frozenset[str]                      device_ids
+
+SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__save_load_adapter.py
+    Member:    LabelRegistry                       _label_registry
+               SourceFile                          _source_file
+    Methoden:  list[ItemLabel]                     load_managed()
+               ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
+               None                                remove(ItemLabel label)
+               None                                purge(ItemLabel label)
+
+ServiceLabel  : Service                            items/label/item_label__service.py
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               Notifier                            _notifier
+    Methoden:  async ItemLabel                     create(str name, str | None icon, str | None color, str | None description)
+               async None                          update(str label_id, dict[str, JsonValueType] values)
+               async None                          delete(str label_id)
+               async None                          handle_removed(str label_id)
+
+SyncLabel  : Sync                                  items/label/item_label__sync.py
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterSettings             _save_load_adapter_settings
+    Methoden:  list[LabelWanted]                   _wanted()
+
+ApiLabel  : Api                                    items/label/item_label__api.py
+    Member:    ServiceLabel                        _service_label
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+
+ListenerLabel  : Listener                          items/label/item_label__listener.py
+    Member:    ServiceLabel                        _service_label
+    Methoden:  None                                _on_label_registry_updated(Event event)
+```
+
+<br>
+
+### 4.11 Syncs und Services ohne Item
 
 ```
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
@@ -3148,7 +3437,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 <br>
 
-### 4.11 Settings
+### 4.12 Settings
 
 ```
 SettingsMemberKey                                  items/settings/item_settings__member_key.py
@@ -3181,7 +3470,7 @@ ApiSettings  : Api                                 items/settings/item_settings_
 
 <br>
 
-### 4.12 Composition Root
+### 4.13 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
@@ -3229,8 +3518,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
    die Ausrichtung der Parameter).
 
-Items im Detail: Device, Settings, Entity, Category, Area mit Unterbereichen,
-Floor und Person sind beschrieben (2.1–2.7); es folgt Label.
+Alle Items sind beschrieben: Device, Settings, Entity, Category, Area mit
+Unterbereichen, Floor, Person und Label (2.1–2.8).
 
 ---
 
