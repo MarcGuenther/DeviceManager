@@ -218,7 +218,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 
 | Basisklasse | Abgeleitete Klassen |
 |---|---|
-| `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory` |
+| `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory`, `ItemSettings` |
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
 | `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServicePanel` |
 | `Api` | `ApiDevice`, `ApiCategory`, `ApiPanel` |
@@ -366,12 +366,21 @@ custom_components/device_manager/
 │   ├── __init__.py
 │   ├── service_panel.py                  class ServicePanel
 │   └── api_panel.py                      class ApiPanel
-│
-└── settings/                             (Entwurf, siehe unten)
-    ├── __init__.py
-    ├── settings.py                       class Settings
-    ├── service_settings.py               class ServiceSettings
-    └── save_load_adapter_settings.py     class SaveLoadAdapterSettings
+```
+
+Die Settings sind ein Item (siehe 2.2) und liegen in `items/settings/`:
+
+```
+items/settings/
+├── __init__.py
+├── enum/
+│   ├── __init__.py
+│   ├── enum_member_settings_dm.py        class EnumMemberSettingsDm
+│   └── enum_subarea_mode.py              class EnumSubareaMode
+├── item_settings.py                      class ItemSettings
+├── service_settings.py                   class ServiceSettings
+├── save_load_adapter_settings.py         class SaveLoadAdapterSettings
+└── api_settings.py                       class ApiSettings
 ```
 
 - **Ordner und Dateien in snake_case** (in Python sind sie Module, PEP 8).
@@ -398,12 +407,9 @@ custom_components/device_manager/
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
   in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
   (kein Service, kein SaveLoadAdapter).
-- **Settings ist kein Item** (Entwurf): Es gibt sie nur einmal, ohne `id`,
-  sie stehen nicht als Ding im Panel und niemand verweist auf sie. Sie nutzen
-  aber dieselben Framework-Bausteine und liegen deshalb in einem eigenen
-  Ordner neben `items/`.
-- **Offen:** Der Vertrag `load(id)` passt nicht zu Settings (keine ID). Wie
-  der SaveLoadAdapter dafür aussieht, klären wir bei den Settings.
+- **Settings sind ein Item** mit fester ID `"main"` (siehe 2.2) und liegen
+  wie alle Items in `items/`. Ein Item braucht keinen Listener, wenn kein
+  HA-Event es betrifft.
 - **`device_manager.py`** liegt direkt neben `__init__.py`: `DeviceManager`
   kennt alle konkreten Klassen und gehört deshalb nicht ins Framework.
 - **Offen:** Ordner für die Überschreib-Mechanik und den Umstieg von Device
@@ -946,6 +952,124 @@ in zwei Ziele zusammengefasst sein.
    (`enable()` / `disable()` und Getter `can_enable` im Gerät, Member
    `disabled_by`). Alles Weitere ist unter „Für später“ gesammelt.
 
+<br>
+
+### 2.2 ItemSettings (Festgelegt)
+
+**Ziel:** Die Einstellungen des Device Managers als normales Item. Sie
+enthalten nur fachliche Einstellungen, also solche, die bestimmen, wie der
+Device Manager arbeitet. Zustände der Ansicht gehören nicht hierher (siehe
+2.2.3).
+
+```
+EnumMemberSettingsDm
+    SUBAREA_MODE
+    SUBAREA_COLOR
+    PERSON_LABELS
+    CATEGORY_LABELS
+    CATEGORY_COLOR
+    SHOW_COUNTS
+
+EnumSubareaMode
+    PREFIXED
+    OWN_NAME
+    LABEL
+    NONE
+```
+
+```
+ItemSettings  : Item                               items/settings/item_settings.py
+    Member:    Member[EnumSubareaMode]             _subarea_mode
+               Member[str | None]                  _subarea_color
+               Member[bool]                        _person_labels
+               Member[bool]                        _category_labels
+               Member[str | None]                  _category_color
+               Member[bool]                        _show_counts
+    Getter:    EnumSubareaMode                     subarea_mode
+               str | None                          subarea_color
+               bool                                person_labels
+               bool                                category_labels
+               str | None                          category_color
+               bool                                show_counts
+               bool                                subareas_are_areas
+    Methoden:  None                                set_subarea_mode(EnumSubareaMode mode)
+               None                                set_subarea_color(str | None color)
+               None                                set_person_labels(bool on)
+               None                                set_category_labels(bool on)
+               None                                set_category_color(str | None color)
+               None                                set_show_counts(bool on)
+
+SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
+    Member:    SourceFile                          _source_file
+    Methoden:  ItemSettings                        load_main()
+
+ServiceSettings  : Service                         items/settings/service_settings.py
+    Member:    SaveLoadAdapterSettings             _adapter_settings
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterLabel                _adapter_label
+    Getter:    list[str]                           preview(dict[str, JsonValueType] values)
+    Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
+
+ApiSettings  : Api                                 items/settings/api_settings.py
+    Member:    ServiceSettings                     _service_settings
+    Methoden:  async None                          preview(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+```
+
+<br>
+
+#### 2.2.1 Allgemein
+
+- **Feste ID statt keiner ID:** Es gibt genau einen Eintrag mit der ID
+  `"main"` (Abschnitt `settings` in 3.9). Der Vertrag `load(id)` bleibt
+  gültig; `load_main()` ist eine zusätzliche Lademethode nach 3.1, damit
+  niemand die ID kennen muss.
+- **Als Item** bekommen die Settings alles, was das Framework kann: Member,
+  Änderungsverfolgung, Converter, `save()`, Rahmen mit Syncs. Eine
+  Sonderlösung entfällt.
+- **Der Modus wird ein Enum:** `EnumSubareaMode` statt String mit vier
+  erlaubten Werten. `subareas_are_areas` ist wahr bei `PREFIXED` und
+  `OWN_NAME` (heute `_areas_mode()`).
+- **Prüfen der Eingaben** (heute `clean_settings()`) übernehmen Converter
+  und Setter.
+- **Kein Listener:** Kein HA-Event betrifft die Settings.
+
+<br>
+
+#### 2.2.2 Ablauf beim Ändern
+
+- `ServiceSettings.update(values)` setzt im Rahmen nur die Werte (Work).
+- Danach gleicht `SyncArea` die Unterbereiche an den Modus an: Verlangt er
+  eigene HA-Bereiche, legt er fehlende an und verschiebt die Geräte dorthin;
+  verlangt er keine, löscht er sie und verschiebt die Geräte in den
+  Hauptbereich. Heute erledigt das `async_apply_settings()` selbst.
+- `SyncLabel` legt Personen-, Kategorie- und Unterbereichs-Labels an oder
+  entfernt sie.
+- `preview(values)` berechnet die Hinweistexte für den Dialog („3
+  Unterbereiche werden in HA als Bereich gelöscht …“). Es ist ein Getter,
+  ändert nichts und läuft ohne Rahmen.
+
+<br>
+
+#### 2.2.3 Zustände der Ansicht
+
+**Regel:** Zustände der Ansicht speichert nur das Panel im Browser
+(`localStorage`), nicht unsere Datei. Unsere Datei enthält nur Fachdaten.
+
+Heute schon im Browser: gewählte Ansicht, zugeklappte Gruppen je Ansicht,
+aufgeklappte Unterebenen der Geräte, geöffnete Tabs, aktiver Tab, zuletzt
+angezeigtes Gerät, Breite der linken Spalte, zugeklappte Gruppen der
+⇄-Übersicht.
+
+Die bisherige Ausnahme entfällt:
+- Der Klappzustand der Kategorien kommt mit in `device_manager.collapsed`,
+  wie bei Bereichen, Labels und Personen; „Nicht zugeordnet“ ist dort eine
+  weitere ID.
+- In unserer Datei entfallen `collapsed` je Kategorie und
+  `unassigned_collapsed`.
+- Die Befehle `category/collapse` und `category/collapse_all` entfallen.
+- Folge: Jeder Browser hat seinen eigenen Klappzustand.
+
 ---
 
 <br>
@@ -1423,7 +1547,6 @@ und Services.
 **Offen:**
 - Reihenfolge der Kategorien: heute die Position in der Liste, künftig ein
   Member `position`?
-- `unassigned_collapsed` (Klappzustand „Nicht zugeordnet“): in `settings`?
 - Daten zum Umstieg von Device Tools (`imported`, `replaced`,
   `dt_removed_at`, `active`): eigener Abschnitt oder beim Umstellen entfallen
   (Migrationsweg)?
@@ -1619,6 +1742,20 @@ EnumMemberDeviceInfo                               items/device/enum/enum_member
     SW_VERSION
     HW_VERSION
     SERIAL_NUMBER
+
+EnumMemberSettingsDm                               items/settings/enum/enum_member_settings_dm.py
+    SUBAREA_MODE
+    SUBAREA_COLOR
+    PERSON_LABELS
+    CATEGORY_LABELS
+    CATEGORY_COLOR
+    SHOW_COUNTS
+
+EnumSubareaMode                                    items/settings/enum/enum_subarea_mode.py
+    PREFIXED
+    OWN_NAME
+    LABEL
+    NONE
 ```
 
 <br>
@@ -1861,7 +1998,50 @@ ApiPanel  : Api                                    services/api_panel.py
 
 <br>
 
-### 4.6 Composition Root
+### 4.6 Settings
+
+```
+ItemSettings  : Item                               items/settings/item_settings.py
+    Member:    Member[EnumSubareaMode]             _subarea_mode
+               Member[str | None]                  _subarea_color
+               Member[bool]                        _person_labels
+               Member[bool]                        _category_labels
+               Member[str | None]                  _category_color
+               Member[bool]                        _show_counts
+    Getter:    EnumSubareaMode                     subarea_mode
+               str | None                          subarea_color
+               bool                                person_labels
+               bool                                category_labels
+               str | None                          category_color
+               bool                                show_counts
+               bool                                subareas_are_areas
+    Methoden:  None                                set_subarea_mode(EnumSubareaMode mode)
+               None                                set_subarea_color(str | None color)
+               None                                set_person_labels(bool on)
+               None                                set_category_labels(bool on)
+               None                                set_category_color(str | None color)
+               None                                set_show_counts(bool on)
+
+SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
+    Member:    SourceFile                          _source_file
+    Methoden:  ItemSettings                        load_main()
+
+ServiceSettings  : Service                         items/settings/service_settings.py
+    Member:    SaveLoadAdapterSettings             _adapter_settings
+               SaveLoadAdapterArea                 _adapter_area
+               SaveLoadAdapterLabel                _adapter_label
+    Getter:    list[str]                           preview(dict[str, JsonValueType] values)
+    Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
+
+ApiSettings  : Api                                 items/settings/api_settings.py
+    Member:    ServiceSettings                     _service_settings
+    Methoden:  async None                          preview(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+```
+
+<br>
+
+### 4.7 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
@@ -1892,8 +2072,9 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
    unsere Datei, ein Abschnitt je Adapter, geschrieben einmal am Ende des
    Durchlaufs im Rahmen (siehe 3.9).
-4. **Settings:** nur einmal vorhanden, ohne `id` – wie `load()` dafür
-   aussieht.
+4. ~~**Settings**~~ **Festgelegt:** normales Item mit fester ID `"main"`,
+   Umwandeln der Unterbereiche durch `SyncArea`, Zustände der Ansicht nur im
+   Browser (siehe 2.2).
 5. **Ordner außerhalb von `items/`:** `DeviceManager` liegt neben
    `__init__.py` (Festgelegt); offen ist noch der Name des Ordners
    `services/`.
