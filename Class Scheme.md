@@ -241,7 +241,7 @@ Gilt, wo es sich sinnvoll umsetzen lässt – auch für die Items selbst
 stehen in Dateilisten und in der Autovervollständigung beieinander, und die
 drei Klassen eines Items enden gleich (`ItemDevice`,
 `ServiceDevice`, `SaveLoadAdapterDevice`). Variablen bleiben kurz:
-`device = adapter.load(id)`. (In
+`device = save_load_adapter.load(id)`. (In
 Python ist sonst die umgekehrte Reihenfolge üblich, z. B.
 `DeviceSaveLoadAdapter`; PEP 8 erlaubt beides.)
 
@@ -507,7 +507,7 @@ Validierungsebenen in 1.5)
   umgehen.
 - **SaveLoadAdapter:** übersetzt Fehler der Quellen (z. B. `ValueError` von
   HA) in `ErrorSource` und hängt den Original-Fehler fürs Log an
-  (`raise … from err`). Oberhalb des Adapters kennt niemand HA-Fehler.
+  (`raise … from err`). Oberhalb des SaveLoadAdapters kennt niemand HA-Fehler.
 
 **4. Gefangen wird nur an den Eingängen**
 
@@ -546,9 +546,9 @@ Lock freigeben                              (auch bei einem Fehler, async with)
 class ServiceDevice(Service):
     async def assign_person(self, device_id, person_id):
         async def work():
-            device = self._adapter_device.load(device_id)
+            device = self._save_load_adapter_device.load(device_id)
             device.assign_person(person_id)
-            self._adapter_device.save(device)
+            self._save_load_adapter_device.save(device)
         await self._run(work)
 ```
 
@@ -797,7 +797,7 @@ eine Eigenschaft des **Labels**, nicht des Geräts: Getter
 braucht (Panel, Schutz in `ServiceDevice`), filtert selbst:
 
 ```python
-managed = {label.id for label in adapter_label.load_all() if label.is_managed}
+managed = {label.id for label in save_load_adapter_label.load_all() if label.is_managed}
 user_labels = device.label_ids - managed
 ```
 
@@ -908,14 +908,14 @@ Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
   `source.merge_into(target_id)` bzw. `source.unmerge()`, die Entitäten
   wechseln das Gerät (über `ItemEntity`). Prüft Zusammenhänge, z. B. dass
   das Ziel nicht selbst zusammengefasst ist. Die Quellen eines Ziels
-  liefert `adapter.load_by_merged_into(target_id)`.
+  liefert `save_load_adapter.load_by_merged_into(target_id)`.
 
 **Zusammenfassen** (Festgelegt): Der Verweis steht bei der **Quelle**
 (`merged_into_id`), nicht als Liste beim Ziel – dieselbe Regel wie bei den
 Entitäten (Verweis auf der Seite der „vielen“). So kann ein Gerät gar nicht
 in zwei Ziele zusammengefasst sein.
-- `create_own(name, manufacturer, model)` – über `adapter.create_own()`
-- `delete(id)` – nur wenn `device.can_delete`, über `adapter.remove()`
+- `create_own(name, manufacturer, model)` – über `save_load_adapter.create_own()`
+- `delete(id)` – nur wenn `device.can_delete`, über `save_load_adapter.remove()`
 - `handle_removed(id)` – Gerät wurde in HA gelöscht: `device.mark_deleted()`,
   Daten bleiben erhalten
 - `handle_returned(id)` – Gerät ist mit derselben ID zurück:
@@ -1008,9 +1008,9 @@ SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_l
     Methoden:  ItemSettings                        load_main()
 
 ServiceSettings  : Service                         items/settings/service_settings.py
-    Member:    SaveLoadAdapterSettings             _adapter_settings
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterLabel                _adapter_label
+    Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 
@@ -1085,16 +1085,16 @@ Die bisherige Ausnahme entfällt:
 ### 3.1 SaveLoadAdapter (Entwurf)
 
 **Ziel:** Abstrakte Basisklasse aller SaveLoadAdapter. Legt den Vertrag fest,
-den jeder Adapter erfüllt, und dass er seine Quellen von außen bekommt.
+den jeder SaveLoadAdapter erfüllt, und dass er seine Quellen von außen bekommt.
 
 - Generisch für eine Art von Item: `SaveLoadAdapter[T: Item]`
   (C#: `SaveLoadAdapter<T> where T : Item`).
-- **Injection:** Kein Adapter holt sich seine Quellen selbst (z. B. aus
-  `hass.data`). `DeviceManager` erzeugt alle Adapter beim Start und übergibt
+- **Injection:** Kein SaveLoadAdapter holt sich seine Quellen selbst (z. B. aus
+  `hass.data`). `DeviceManager` erzeugt alle SaveLoadAdapter beim Start und übergibt
   ihnen ihre Quellen. Welche Quellen das sind, legt jede abgeleitete Klasse
   fest (Device: HA-Registry und `SourceFile`; Category: nur `SourceFile`).
   Für Tests werden Test-Quellen übergeben.
-- **Ein Abschnitt je Adapter:** Jeder Adapter besitzt in `SourceFile` genau
+- **Ein Abschnitt je SaveLoadAdapter:** Jeder SaveLoadAdapter besitzt in `SourceFile` genau
   einen Abschnitt (`EnumSourceFileSection`) und fasst keinen anderen an
   (siehe 3.9).
 - **Lebensdauer:** dauerhaft, hält keine Daten von Items (siehe 1.7).
@@ -1141,7 +1141,7 @@ SaveLoadAdapterDevice                              items/device/save_load_adapte
   der Eintrag, gelten die Standardwerte (`None`).
 - `load_by_merged_into(target_id)` – alle Geräte, die in dieses Ziel
   zusammengefasst sind
-- Für die Infos (Quelle `INFO`) ist der Adapter die **Factory** (siehe 3.5): eigenes Gerät →
+- Für die Infos (Quelle `INFO`) ist der SaveLoadAdapter die **Factory** (siehe 3.5): eigenes Gerät →
   `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
   sonst `InfoIntegration`
 - Werte aus unserer Datei wandelt beim Laden der `ConverterJson` des Members
@@ -1208,13 +1208,13 @@ Rahmen; ändert nichts (C#: ViewModel-Builder).
 
 ```
 ServicePanel  : Service                            panel/service_panel.py
-    Member:    SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterEntity               _adapter_entity
-               SaveLoadAdapterCategory             _adapter_category
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterLabel                _adapter_label
-               SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterSettings             _save_load_adapter_settings
     Getter:    dict[str, JsonValueType]            data
 ```
 
@@ -1427,21 +1427,21 @@ Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
 
 SyncPerson  : Sync                                 items/person/sync_person.py
-    Member:    SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterDevice               _adapter_device
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
 
 SyncArea  : Sync                                   items/area/sync_area.py
-    Member:    SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
 
 SyncLabel  : Sync                                  items/label/sync_label.py
-    Member:    SaveLoadAdapterLabel                _adapter_label
-               SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterCategory             _adapter_category
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSettings             _save_load_adapter_settings
 ```
 
 **Offen:** Wie `SyncLabel` intern rechnet – wer das gewünschte Label einer
@@ -1454,7 +1454,7 @@ Label, zusammen mit `ItemLabel.is_managed`.
 
 **Ziel:** Unsere Datei (`.storage/device_manager`) im Arbeitsspeicher – das
 Gegenstück zu den HA-Registries für unsere eigenen Daten. Gilt nur für unsere
-Datei; HA-Registries bekommen die Adapter direkt, HA speichert sie selbst.
+Datei; HA-Registries bekommen die SaveLoadAdapter direkt, HA speichert sie selbst.
 
 **Enums**
 
@@ -1484,20 +1484,20 @@ SourceFile                                         framework/source/source_file.
                async None                                                         flush()
 ```
 
-- **Warum es das Objekt gibt:** Mehrere Adapter teilen sich eine Datei, und
+- **Warum es das Objekt gibt:** Mehrere SaveLoadAdapter teilen sich eine Datei, und
   HAs `Store` kann eine Datei nur als Ganzes lesen und schreiben. Einer muss
   die ganze Datei halten – das ist `SourceFile`. So bleibt `load()` der
-  Adapter synchron (kein Plattenzugriff), und am Ende eines Durchlaufs wird
+  SaveLoadAdapter synchron (kein Plattenzugriff), und am Ende eines Durchlaufs wird
   einmal geschrieben.
 - **Nur JSON, keine Items:** `_data` ist der Dateiinhalt – Abschnitt →
   ID → Eintrag (ein JSON-Objekt). Die Typen kennt das Item; aus JSON werden
-  echte Typen im Adapter (`from_json`, siehe 3.7). `SourceFile` kennt keine
+  echte Typen im SaveLoadAdapter (`from_json`, siehe 3.7). `SourceFile` kennt keine
   Items und keine Fachlogik (C#: `Dictionary<Section, Dictionary<string,
   Dictionary<string, JsonNode?>>>`).
 - **Lebensdauer:** dauerhaft. `DeviceManager` ruft beim Start einmal
   `load()` auf. Unsere Datei ändert niemand außer uns, das Objekt veraltet
   nie.
-- **Ein Abschnitt je Adapter:** Jeder Adapter liest und schreibt nur seinen
+- **Ein Abschnitt je SaveLoadAdapter:** Jeder SaveLoadAdapter liest und schreibt nur seinen
   Abschnitt.
 - **Teilschreiben im Arbeitsspeicher:** `set_values()` ersetzt nur die
   übergebenen Schlüssel eines Eintrags (`dict.update()`), alle anderen
@@ -1511,7 +1511,7 @@ SourceFile                                         framework/source/source_file.
   Änderungsverfolgung steckt im `Member` (`changed`). `flush()` schreibt nur,
   wenn `_dirty` gesetzt ist, und setzt es danach zurück.
 - **Nur Abweichungen vom Standard:** Ein Item ohne eigene Werte hat keinen
-  Eintrag; fehlt er, lädt der Adapter Standardwerte.
+  Eintrag; fehlt er, lädt der SaveLoadAdapter Standardwerte.
 
 **Dateiformat** (Beispiel)
 
@@ -1670,9 +1670,9 @@ per Injection:
 
 ```
 1. Quellen           SourceFile (await load()), HA-Registries
-2. Adapter           SaveLoadAdapterDevice(device_registry, source_file) …
+2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
 3. Syncs             SyncPerson, SyncArea, SyncLabel           (Reihenfolge zählt, 1.11)
-4. Services          ServiceDevice(lock, syncs, source_file, adapter_device, …) …
+4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
 5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
 6. Listener starten  listener.start() für alle
 ```
@@ -1939,7 +1939,7 @@ SaveLoadAdapterDevice  : SaveLoadAdapter[ItemDevice]   items/device/save_load_ad
                None                                purge(ItemDevice device)
 
 ServiceDevice  : Service                           items/device/service_device.py
-    Member:    SaveLoadAdapterDevice               _adapter_device
+    Member:    SaveLoadAdapterDevice               _save_load_adapter_device
     Methoden:  async None                          set_area(list[str] device_ids, str target)
                async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
@@ -1969,30 +1969,30 @@ ListenerDevice  : Listener                         items/device/listener_device.
 
 ```
 SyncPerson  : Sync                                 items/person/sync_person.py
-    Member:    SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterDevice               _adapter_device
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
 
 SyncArea  : Sync                                   items/area/sync_area.py
-    Member:    SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
 
 SyncLabel  : Sync                                  items/label/sync_label.py
-    Member:    SaveLoadAdapterLabel                _adapter_label
-               SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterCategory             _adapter_category
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSettings             _save_load_adapter_settings
 
 ServicePanel  : Service                            panel/service_panel.py
-    Member:    SaveLoadAdapterDevice               _adapter_device
-               SaveLoadAdapterEntity               _adapter_entity
-               SaveLoadAdapterCategory             _adapter_category
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterLabel                _adapter_label
-               SaveLoadAdapterPerson               _adapter_person
-               SaveLoadAdapterSettings             _adapter_settings
+    Member:    SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterSettings             _save_load_adapter_settings
     Getter:    dict[str, JsonValueType]            data
 
 ApiPanel  : Api                                    panel/api_panel.py
@@ -2031,9 +2031,9 @@ SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_l
     Methoden:  ItemSettings                        load_main()
 
 ServiceSettings  : Service                         items/settings/service_settings.py
-    Member:    SaveLoadAdapterSettings             _adapter_settings
-               SaveLoadAdapterArea                 _adapter_area
-               SaveLoadAdapterLabel                _adapter_label
+    Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
+               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 
@@ -2074,7 +2074,7 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    Einrichten alles in fester Reihenfolge, `__init__.py` wird dünn, Befehle
    per Decorator `command()` (siehe 3.10, 3.12).
 3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
-   unsere Datei, ein Abschnitt je Adapter, geschrieben einmal am Ende des
+   unsere Datei, ein Abschnitt je SaveLoadAdapter, geschrieben einmal am Ende des
    Durchlaufs im Rahmen (siehe 3.9).
 4. ~~**Settings**~~ **Festgelegt:** normales Item mit fester ID `"main"`,
    Umwandeln der Unterbereiche durch `SyncArea`, Zustände der Ansicht nur im
