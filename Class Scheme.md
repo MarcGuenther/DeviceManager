@@ -702,6 +702,67 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 
 **Ablage:** Api und Listener liegen im Ordner ihres Items (1.8).
 
+<br>
+
+### 1.13 Konstruktoren (Festgelegt)
+
+**Ziel:** Python erzwingt weniger als C#: Es ruft den Basiskonstruktor nicht
+von selbst auf, Felder können überall entstehen, und `readonly` gibt es
+nicht. Diese Regeln legen fest, was der C#-Compiler sonst sicherstellt.
+
+```python
+class ServiceDevice(Service):
+    def __init__(self, *,
+                 lock: asyncio.Lock,
+                 syncs: tuple[Sync, ...],
+                 source_file: SourceFile,
+                 save_load_adapter_device: SaveLoadAdapterDevice,
+                 save_load_adapter_category: SaveLoadAdapterCategory,
+                 save_load_adapter_person: SaveLoadAdapterPerson) -> None:
+        super().__init__(lock=lock,
+                         syncs=syncs,
+                         source_file=source_file)
+        self._save_load_adapter_device: Final = save_load_adapter_device
+        self._save_load_adapter_category: Final = save_load_adapter_category
+        self._save_load_adapter_person: Final = save_load_adapter_person
+```
+
+1. **Alles über den Konstruktor:** Was eine Klasse braucht, bekommt sie im
+   Konstruktor. Keine Klasse holt sich selbst etwas aus `hass.data` oder von
+   anderswo (C#: Constructor Injection).
+2. **Feste Erzeuger:**
+
+   | Objekt | wird erzeugt von |
+   |---|---|
+   | SourceFile, SaveLoadAdapter, Sync, Service, Api, Listener | nur `DeviceManager` (3.12) |
+   | Item, Info | nur der SaveLoadAdapter (Factory) |
+   | Member | das Item in seinem Konstruktor |
+   | Error | dort, wo der Fehler auftritt (`raise`) |
+
+3. **Basisklasse zuerst:** Die Parameter der Basisklasse stehen vorn, die
+   eigenen dahinter. `super().__init__(…)` ist die erste Zeile im
+   Konstruktor (C#: `: base(…)`). Python ruft den Basiskonstruktor nicht von
+   selbst auf; fehlt die Zeile, fehlen die Felder der Basisklasse ohne
+   Meldung.
+4. **Nur Schlüsselwort-Parameter:** `*` hinter `self` erzwingt `name=wert`
+   beim Aufruf; nichts lässt sich vertauschen. Gilt auch für Items.
+5. **Der Konstruktor arbeitet nicht:** nur zuweisen, bei Items die Member
+   anmelden (`_register()`). Kein Lesen oder Schreiben von Dateien, kein
+   `await`, keine Anmeldung an Events, keine Prüfung von Fachregeln. Arbeit
+   gehört in eigene Methoden (`await source_file.load()`,
+   `listener.start()`).
+6. **Abhängigkeiten sind unveränderlich:** Was der Konstruktor setzt, wird
+   mit `Final` markiert und nie neu zugewiesen (C#: `readonly`). Nur die
+   `Member` der Items ändern sich, und nur über `Member.set()`.
+7. **Felder nur im Konstruktor:** Jedes Feld eines Objekts wird zwingend im
+   Konstruktor angelegt, nie in einer anderen Methode oder von außen. Kein
+   `__slots__`; abgesichert durch die Prüfwerkzeuge (Pylint
+   `attribute-defined-outside-init`, mypy/pyright).
+
+**Folge für das Klassenschema:** Die Konstruktorparameter sind genau die
+Felder der Zeile „Member“, ohne Unterstrich; bei Items die Startwerte der
+Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.
+
 ---
 
 <br>
@@ -2114,8 +2175,9 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
    liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
    neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
-6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
-   an die Basisklasse weiter (`super().__init__(…)`).
+6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** sieben Regeln, u. a.
+   `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
+   Konstruktor (siehe 1.13).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
    einmaliger Umstellung des Speicherformats ins neue Dateiformat (3.9),
    u. a. `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
