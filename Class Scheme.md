@@ -362,7 +362,7 @@ custom_components/device_manager/
 │   ├── label/        (gleicher Aufbau, folgt; dazu sync_label.py   class SyncLabel)
 │   └── person/       (gleicher Aufbau, folgt; dazu sync_person.py  class SyncPerson)
 │
-├── services/                             (Entwurf) Services ohne eigenes Item
+├── panel/                                Daten fürs Panel (kein Item)
 │   ├── __init__.py
 │   ├── service_panel.py                  class ServicePanel
 │   └── api_panel.py                      class ApiPanel
@@ -400,8 +400,12 @@ items/settings/
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
 - **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
   `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
-- **`ServicePanel` und `ApiPanel`** gehören zu keinem Item und liegen in
-  `services/` (Ordnername noch Entwurf). **`ListenerSystem`** (Start von HA,
+- **Bausteine, die zu keinem Item gehören**, bekommen einen eigenen Ordner
+  neben `items/`, benannt nach der Sache, die sie bedienen, nicht nach ihrer
+  Rolle (wie die Item-Ordner). `ServicePanel` und `ApiPanel` liefern dem
+  Panel alle Daten in einem Aufruf und liegen deshalb in `panel/`. Kein
+  Konflikt mit `frontend/panel/` (JavaScript, kein Python-Modul).
+- **`ListenerSystem`** (Start von HA,
   täglicher Zeitgeber) gehört zu keinem Item und liegt in
   `framework/listener/`.
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
@@ -1203,7 +1207,7 @@ Abgleiche (früher als `ServiceSync` entworfen) gibt es nicht.
 Rahmen; ändert nichts (C#: ViewModel-Builder).
 
 ```
-ServicePanel  : Service                            services/service_panel.py
+ServicePanel  : Service                            panel/service_panel.py
     Member:    SaveLoadAdapterDevice               _adapter_device
                SaveLoadAdapterEntity               _adapter_entity
                SaveLoadAdapterCategory             _adapter_category
@@ -1569,7 +1573,7 @@ ApiDevice  : Api                                   items/device/api_device.py
                async None                          set_area(Connection connection, Msg msg)
                async None                          merge(Connection connection, Msg msg)
 
-ApiPanel  : Api                                    services/api_panel.py
+ApiPanel  : Api                                    panel/api_panel.py
     Member:    ServicePanel                        _service_panel
     Methoden:  async None                          data(Connection connection, Msg msg)
 ```
@@ -1981,7 +1985,7 @@ SyncLabel  : Sync                                  items/label/sync_label.py
                SaveLoadAdapterArea                 _adapter_area
                SaveLoadAdapterSettings             _adapter_settings
 
-ServicePanel  : Service                            services/service_panel.py
+ServicePanel  : Service                            panel/service_panel.py
     Member:    SaveLoadAdapterDevice               _adapter_device
                SaveLoadAdapterEntity               _adapter_entity
                SaveLoadAdapterCategory             _adapter_category
@@ -1991,7 +1995,7 @@ ServicePanel  : Service                            services/service_panel.py
                SaveLoadAdapterSettings             _adapter_settings
     Getter:    dict[str, JsonValueType]            data
 
-ApiPanel  : Api                                    services/api_panel.py
+ApiPanel  : Api                                    panel/api_panel.py
     Member:    ServicePanel                        _service_panel
     Methoden:  async None                          data(Connection connection, Msg msg)
 ```
@@ -2075,9 +2079,9 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 4. ~~**Settings**~~ **Festgelegt:** normales Item mit fester ID `"main"`,
    Umwandeln der Unterbereiche durch `SyncArea`, Zustände der Ansicht nur im
    Browser (siehe 2.2).
-5. **Ordner außerhalb von `items/`:** `DeviceManager` liegt neben
-   `__init__.py` (Festgelegt); offen ist noch der Name des Ordners
-   `services/`.
+5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
+   liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
+   neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
 6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
    an die Basisklasse weiter (`super().__init__(…)`).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
