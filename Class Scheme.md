@@ -256,7 +256,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `Item` | `ItemDevice`, `ItemEntity`, `ItemCategory`, `ItemSettings`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson` |
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterCategory`, `SaveLoadAdapterArea`, `SaveLoadAdapterSubArea`, `SaveLoadAdapterFloor`, `SaveLoadAdapterPerson` |
 | `Service` | `ServiceDevice`, `ServiceCategory`, `ServiceArea`, `ServiceFloor`, `ServicePerson`, `ServicePanel` |
-| `Api` | `ApiDevice`, `ApiCategory`, `ApiArea`, `ApiFloor`, `ApiPanel` |
+| `Api` | `ApiDevice`, `ApiCategory`, `ApiArea`, `ApiFloor`, `ApiPerson`, `ApiPanel` |
 | `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerFloor`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `MemberKey` | `MemberKeySettable` |
@@ -400,7 +400,7 @@ custom_components/device_manager/
 │   ├── area/         (ItemArea und ItemSubArea, siehe 2.5; dazu item_area__sync.py  class SyncArea)
 │   ├── floor/        (gleicher Aufbau wie device/, siehe 2.6)
 │   ├── label/        (gleicher Aufbau, folgt; dazu item_label__sync.py   class SyncLabel)
-│   └── person/       (gleicher Aufbau, folgt; dazu item_person__sync.py  class SyncPerson)
+│   └── person/       (gleicher Aufbau wie device/, siehe 2.7; dazu item_person__sync.py  class SyncPerson)
 │
 ├── panel/                                          Daten fürs Panel (kein Item)
 │   ├── __init__.py
@@ -727,7 +727,7 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Bereich eines Geräts in HA geändert | `ListenerDevice` | `ServiceDevice.handle_area_changed(id)` |
 | Entität in HA gelöscht / mit alter ID zurück | `ListenerEntity` | `ServiceEntity.handle_removed(id)` / `handle_returned(id)` |
 | Gerät oder Kategorie der Entität von der Integration geändert | `ListenerEntity` | `ServiceEntity.handle_info_changed(…)` |
-| Person umbenannt oder gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` (verzögert) |
+| Person in HA umbenannt / gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` / `handle_removed(id)` (verzögert) |
 | Bereich in HA geändert / gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` / `handle_removed(id)` |
 | Etage in HA geändert oder gelöscht | `ListenerFloor` | `ServiceFloor.handle_changed(id)` |
 | gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
@@ -1755,6 +1755,126 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 - **Panel:** Die Befehle `floor/create`, `floor/update`, `floor/delete` sind
   neu; wie das Panel Etagen bearbeitet, wird bei der Umsetzung festgelegt.
 
+<br>
+
+### 2.7 ItemPerson (Festgelegt)
+
+**Ziel:** Eine Person aus HA – aufgebaut nach 3.4.1. Der Device Manager kann
+Personen anlegen, umbenennen und ihr Bild setzen; dazu speichert er Farbe und
+eigenes Icon für das Personen-Label. **Löschen bleibt HA vorbehalten.** Heute
+liest der Prototyp Personen nur (`util.get_persons`), Farbe und Icon stehen
+in `store.person_colors` / `store.person_icons`, angelegt wird direkt über
+den HA-Befehl `person/create` aus dem Panel.
+
+```
+PersonMemberKey                                    items/person/item_person__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       PICTURE
+               MemberKey[str | None]               ICON
+               MemberKey[bool]                     EDITABLE
+    DM:        MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       OWN_ICON
+
+ItemPerson  : Item                                 items/person/item_person.py
+    Getter:    str | None                          display_icon
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
+    Member:    HomeAssistant                       _hass
+               PersonStorageCollection             _person_collection
+               SourceFile                          _source_file
+    Getter:    bool                                ready
+    Methoden:  bool                                exists(str person_id)
+               ItemPerson                          create(str name, str | None picture)
+               None                                purge(ItemPerson person)
+
+ServicePerson  : Service                           items/person/item_person__service.py
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemPerson                    create(str name, str | None picture)
+               async None                          update(str person_id, dict[str, JsonValueType] values)
+               async None                          handle_changed(str person_id)
+               async None                          handle_removed(str person_id)
+
+SyncPerson  : Sync                                 items/person/item_person__sync.py
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
+
+ApiPerson  : Api                                   items/person/item_person__api.py
+    Member:    ServicePerson                       _service_person
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+
+ListenerPerson  : Listener                         items/person/item_person__listener.py
+    Member:    ServicePerson                       _service_person
+    Methoden:  None                                _on_state_changed(Event event)
+```
+
+<br>
+
+#### 2.7.1 Allgemein
+
+- **`id`:** die feste ID der Person in HA (Attribut `id`, bleibt beim
+  Umbenennen gleich).
+- **Quellen:** Gelesen wird über die Entitäten `person.*` (`hass.states`),
+  geschrieben über die Personenverwaltung von HA (`PersonStorageCollection`,
+  dieselbe, die HAs Befehle `person/create` und `person/update` nutzen). HA
+  hat für Personen keine Registry wie für Geräte oder Bereiche. Die
+  Personenverwaltung ist kein offizieller Teil der HA-Schnittstelle für
+  Integrationen; ändert HA sie, ist nur `SaveLoadAdapterPerson` betroffen.
+- **`EDITABLE`:** In der YAML-Konfiguration angelegte Personen kann HA nicht
+  ändern. Für sie lehnt `ServicePerson` Umbenennen und Bild ab
+  (`ErrorRule`); Farbe und eigenes Icon gehen immer, sie liegen bei uns.
+- **Zwei Icons:** `ICON` kommt aus HA und wird nur gelesen, `OWN_ICON` ist
+  unser eigenes. `display_icon` liefert das eigene, sonst das aus HA, sonst
+  `None` (das Personen-Label nimmt dann `mdi:account`).
+- **Bild:** `PICTURE` ist die Adresse des Bildes in HA. Das Panel lädt die
+  Datei über den Bild-Upload von HA hoch und schickt die Adresse mit
+  `person/update`.
+- **Eintrag in unserer Datei** nur, wenn Farbe oder eigenes Icon gesetzt
+  sind; `load(id)` liefert für jede Person aus HA ein Item, fehlende Werte
+  sind `None`.
+- **Löschen** gibt es im Device Manager nicht; das macht man in HA.
+
+<br>
+
+#### 2.7.2 Gelöschte Personen
+
+Ohne Aufbewahrungsfrist: Eine neu angelegte Person bekommt in HA eine neue
+ID, die alte kommt nie zurück.
+
+- `ServicePerson.handle_removed(id)` – `ListenerPerson` hat das Löschen
+  bemerkt: `PERSON_ID` an allen Geräten der Person leeren
+  (`SaveLoadAdapterDevice.load_by_person`), unseren Eintrag entfernen
+  (`purge`).
+- `SyncPerson` – räumt auf, was gelöscht wurde, während der Device Manager
+  nicht lief: Geräte mit unbekannter `PERSON_ID` und Einträge ohne Person.
+  Nur wenn `ready` (HA fertig gestartet) und mindestens eine Person sichtbar
+  ist, sonst würden beim Start alle Zuordnungen verschwinden (heute
+  `_purge_removed_persons`).
+
+<br>
+
+#### 2.7.3 Aufgaben im `ServicePerson`
+
+- `create(name, picture)` – Person in HA anlegen
+  (`SaveLoadAdapterPerson.create`); Name geprüft wie bei `rename`.
+- `update(person_id, values)` – Name (`rename`, nur wenn `EDITABLE`), Bild
+  (nur wenn `EDITABLE`), Farbe, eigenes Icon. Prüft nicht, ob die Person
+  schon als Entität sichtbar ist: Direkt nach dem Anlegen fehlt sie dort
+  eventuell noch.
+- `handle_changed(person_id)` – Person in HA umbenannt; die Work ist leer,
+  `SyncLabel` benennt das Personen-Label danach um.
+- `handle_removed(person_id)` – siehe 2.7.2.
+- **Zuordnen** zu Geräten bleibt bei `ServiceDevice`
+  (`set(DeviceMemberKey.PERSON_ID, …)`), weil es das Gerät ändert.
+
+| Regel | prüft |
+|---|---|
+| Name nicht leer, höchstens 50 Zeichen | Item (`rename`, sonst `ErrorRule`) |
+| Umbenennen und Bild nur bei `EDITABLE` | `ServicePerson` |
+| Person existiert beim Zuordnen zu einem Gerät | `ServiceDevice` (`SaveLoadAdapterPerson.exists`) |
+
 ---
 
 <br>
@@ -1826,6 +1946,8 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
   Löschen der Kategorie)
 - `load_by_sub_area(sub_area_id)` – alle Geräte eines Unterbereichs (z. B.
   beim Löschen des Unterbereichs, in `SyncArea`)
+- `load_by_person(person_id)` – alle Geräte einer Person (z. B. wenn die
+  Person in HA gelöscht wurde)
 - Für die Infos (Quelle `INFO`) ist der SaveLoadAdapter die **Factory** (siehe 3.5): eigenes Gerät →
   `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
   sonst `InfoIntegration`
@@ -2345,7 +2467,7 @@ SourceFile                                         framework/source/source_file.
   },
   "entities":       { "7f3e…": { "device_pinned": true, "info": { "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } } },
   "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "position": 2, "offer_areas": true } },
-  "persons":        { "marc": { "color": "blue", "icon": "mdi:account" } },
+  "persons":        { "marc": { "color": "blue", "own_icon": "mdi:account" } },
   "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", "ha_area_id": "schlafzimmer_bett_links", "ha_name": "Schlafzimmer · Bett links", … } },
   "managed_labels": { "person:marc": { "label_id": "marc", "created": true } },
   "settings":       { "main": { "subarea_mode": "prefixed", "person_labels": true, … } }
@@ -2435,16 +2557,15 @@ ListenerDevice  : Listener                         items/device/item_device__lis
     Member:    ServiceDevice                       _service_device
     Methoden:  None                                _on_device_registry_updated(Event event)
 
-ListenerPerson  : Listener                         items/person/item_person__listener.py
 ListenerLabel   : Listener                         items/label/item_label__listener.py
 ListenerSystem  : Listener                         framework/listener/listener_system.py
 ```
 
 - `start()` meldet die Events an (beim Einrichten), `stop()` meldet sie ab
   (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
-- Member und Methoden von `ListenerPerson`, `ListenerLabel` und
-  `ListenerSystem` folgen bei den jeweiligen Items; `ListenerArea` und
-  `ListenerFloor` stehen in 2.5 und 2.6.
+- Member und Methoden von `ListenerLabel` und `ListenerSystem` folgen bei
+  den jeweiligen Items; `ListenerArea`, `ListenerFloor` und `ListenerPerson`
+  stehen in 2.5 bis 2.7.
 
 <br>
 
@@ -2706,6 +2827,7 @@ ItemDevice  : Item                                 items/device/item_device.py
 ServiceDevice  : Service                           items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterPerson               _save_load_adapter_person
     Methoden:  async None                          set_area(list[str] device_ids, str target)
                async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
@@ -2956,7 +3078,55 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 
 <br>
 
-### 4.9 Syncs und Services ohne Item
+### 4.9 Person
+
+```
+PersonMemberKey                                    items/person/item_person__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       PICTURE
+               MemberKey[str | None]               ICON
+               MemberKey[bool]                     EDITABLE
+    DM:        MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       OWN_ICON
+
+ItemPerson  : Item                                 items/person/item_person.py
+    Getter:    str | None                          display_icon
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
+    Member:    HomeAssistant                       _hass
+               PersonStorageCollection             _person_collection
+               SourceFile                          _source_file
+    Getter:    bool                                ready
+    Methoden:  bool                                exists(str person_id)
+               ItemPerson                          create(str name, str | None picture)
+               None                                purge(ItemPerson person)
+
+ServicePerson  : Service                           items/person/item_person__service.py
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemPerson                    create(str name, str | None picture)
+               async None                          update(str person_id, dict[str, JsonValueType] values)
+               async None                          handle_changed(str person_id)
+               async None                          handle_removed(str person_id)
+
+SyncPerson  : Sync                                 items/person/item_person__sync.py
+    Member:    SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterDevice               _save_load_adapter_device
+
+ApiPerson  : Api                                   items/person/item_person__api.py
+    Member:    ServicePerson                       _service_person
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+
+ListenerPerson  : Listener                         items/person/item_person__listener.py
+    Member:    ServicePerson                       _service_person
+    Methoden:  None                                _on_state_changed(Event event)
+```
+
+<br>
+
+### 4.10 Syncs und Services ohne Item
 
 ```
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
@@ -3000,7 +3170,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 <br>
 
-### 4.10 Settings
+### 4.11 Settings
 
 ```
 SettingsMemberKey                                  items/settings/item_settings__member_key.py
@@ -3033,7 +3203,7 @@ ApiSettings  : Api                                 items/settings/item_settings_
 
 <br>
 
-### 4.11 Composition Root
+### 4.12 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
@@ -3081,8 +3251,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
    die Ausrichtung der Parameter).
 
-Items im Detail: Device, Settings, Entity, Category, Area mit Unterbereichen
-und Floor sind beschrieben (2.1–2.6); es folgen Label und Person.
+Items im Detail: Device, Settings, Entity, Category, Area mit Unterbereichen,
+Floor und Person sind beschrieben (2.1–2.7); es folgt Label.
 
 ---
 
