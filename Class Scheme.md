@@ -254,8 +254,8 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
 | `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServicePanel` |
 | `Api` | `ApiDevice`, `ApiCategory`, `ApiPanel` |
-| `Listener` | `ListenerDevice`, `ListenerPerson`, `ListenerArea`, `ListenerLabel`, `ListenerSystem` |
-| `Sync` | `SyncPerson`, `SyncArea`, `SyncLabel` |
+| `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerLabel`, `ListenerSystem` |
+| `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumMemberDeviceHa`, `EnumMemberDeviceDm`, `EnumMemberDeviceInfo`, `EnumSourceFileSection` |
@@ -388,7 +388,7 @@ custom_components/device_manager/
 │   │   ├── info_integration.py           class InfoIntegration
 │   │   ├── info_overridden.py            class InfoOverridden
 │   │   └── converter_json_info.py        class ConverterJsonInfo
-│   ├── entity/       (gleicher Aufbau, folgt)
+│   ├── entity/       (gleicher Aufbau wie device/; dazu sync_entity.py  class SyncEntity)
 │   ├── category/     (gleicher Aufbau, folgt)
 │   ├── area/         (gleicher Aufbau, folgt; dazu sync_area.py    class SyncArea)
 │   ├── label/        (gleicher Aufbau, folgt; dazu sync_label.py   class SyncLabel)
@@ -419,7 +419,7 @@ items/settings/
   Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`.
 - **Eine Klasse pro Datei**, der Dateiname entspricht dem Klassennamen.
 - **Ein Item ist eine Datei** `item_<name>.py`. Die Quelle eines Members
-  legt die Anmeldung mit `_register()` fest (siehe 3.4), nicht die Datei;
+  legt die Anmeldung mit `_add_member()` fest (siehe 3.4), nicht die Datei;
   eine Aufteilung nach Quellen ist deshalb nicht nötig. In der Datei stehen
   die Member nach Quellen geordnet (siehe 1.3). Wird eine Item-Klasse später
   zu groß, kann sie immer noch aufgeteilt werden.
@@ -623,10 +623,11 @@ Regeln für Syncs:
   Deshalb muss kein Service die Folgen seiner Änderung kennen.
 
 **Reihenfolge:** `DeviceManager` übergibt allen Services dieselbe Liste von
-Syncs in fester Reihenfolge: `SyncPerson` → `SyncArea` → `SyncLabel`.
+Syncs in fester Reihenfolge: `SyncEntity` → `SyncPerson` → `SyncArea` → `SyncLabel`.
 
 | Sync | gleicht ab | heute in `ha_sync.py` |
 |---|---|---|
+| `SyncEntity` | Entitäten zusammengefasster Geräte ans Ziel hängen, sonst zurück ans Original (nicht festgehaltene) | `overrides.py`: `desired_entity`, `async_reconcile_all` |
 | `SyncPerson` | Daten von Personen, die in HA gelöscht wurden, aufräumen | `_purge_removed_persons` |
 | `SyncArea` | Unterbereiche als eigene HA-Bereiche: Zugehörigkeit der Geräte und Namen | `_check_members`, `_sync_area_names` |
 | `SyncLabel` | gepflegte Labels für Personen, Kategorien, Unterbereiche anlegen, benennen, an Geräte hängen | `sync_managed_labels` |
@@ -695,6 +696,8 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Gerät in HA gelöscht | `ListenerDevice` | `ServiceDevice.handle_removed(id)` |
 | Gerät mit alter ID zurück | `ListenerDevice` | `ServiceDevice.handle_returned(id)` |
 | Geräteinformation geändert | `ListenerDevice` | `ServiceDevice.handle_info_changed(…)` |
+| Entität in HA gelöscht / mit alter ID zurück | `ListenerEntity` | `ServiceEntity.handle_removed(id)` / `handle_returned(id)` |
+| Gerät oder Kategorie der Entität von der Integration geändert | `ListenerEntity` | `ServiceEntity.handle_info_changed(…)` |
 | Person umbenannt oder gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` (verzögert) |
 | Bereich geändert oder gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` |
 | gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
@@ -736,7 +739,7 @@ class ServiceDevice(Service):
    |---|---|
    | SourceFile, SaveLoadAdapter, Sync, Service, Api, Listener | nur `DeviceManager` (3.12) |
    | Item, Info | nur der SaveLoadAdapter (Factory) |
-   | Member | das Item in seinem Konstruktor |
+   | Member | das Item in seinem Konstruktor, über die geerbte Methode `_add_member()` (erzeugen und eintragen) |
    | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME = ConverterJsonDatetime()`), keine Zustände (C#: `static readonly`) |
    | Error | dort, wo der Fehler auftritt (`raise`) |
 
@@ -748,7 +751,7 @@ class ServiceDevice(Service):
 4. **Nur Schlüsselwort-Parameter:** `*` hinter `self` erzwingt `name=wert`
    beim Aufruf; nichts lässt sich vertauschen. Gilt auch für Items.
 5. **Der Konstruktor arbeitet nicht:** nur zuweisen, bei Items die Member
-   anmelden (`_register()`). Kein Lesen oder Schreiben von Dateien, kein
+   anlegen (`_add_member()`). Kein Lesen oder Schreiben von Dateien, kein
    `await`, keine Anmeldung an Events, keine Prüfung von Fachregeln. Arbeit
    gehört in eigene Methoden (`await source_file.load()`,
    `listener.start()`).
@@ -1023,9 +1026,9 @@ Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
   heraus, bevor er `device.add_labels()` bzw. `device.remove_labels()`
   aufruft
 - `merge(target_id, source_ids)` / `unmerge(source_id)` – Zusammenfassen
-  betrifft mehrere Geräte und ihre Entitäten: je Quelle
-  `source.merge_into(target_id)` bzw. `source.unmerge()`, die Entitäten
-  wechseln das Gerät (über `ItemEntity`). Prüft Zusammenhänge, z. B. dass
+  betrifft mehrere Geräte: je Quelle `source.merge_into(target_id)` bzw.
+  `source.unmerge()`. Die Entitäten zieht danach `SyncEntity` im Rahmen um
+  (siehe 2.3.5), auch später neu angelegte. Prüft Zusammenhänge, z. B. dass
   das Ziel nicht selbst zusammengefasst ist. Die Quellen eines Ziels
   liefert `save_load_adapter.load_by_merged_into(target_id)`.
 
@@ -1192,6 +1195,182 @@ Die bisherige Ausnahme entfällt:
   `unassigned_collapsed`.
 - Die Befehle `category/collapse` und `category/collapse_all` entfallen.
 - Folge: Jeder Browser hat seinen eigenen Klappzustand.
+
+<br>
+
+### 2.3 ItemEntity (Festgelegt)
+
+**Ziel:** Eine Entität, wie der Device Manager sie sieht – aufgebaut nach
+3.4.1 wie `ItemDevice`. Heute liegen ihre Daten in `overrides.entities` und
+`overrides.originals.entities`.
+
+```
+EnumMemberEntityHa
+    ENTITY_ID
+    NAME
+    ORIGINAL_NAME
+    ICON
+    ORIGINAL_ICON
+    LABEL_IDS
+    DISABLED_BY
+    HIDDEN_BY
+
+EnumMemberEntityDm
+    DEVICE_PINNED
+    DELETED_AT
+
+EnumMemberEntityInfo
+    DEVICE_ID
+    ENTITY_CATEGORY
+```
+
+```
+ItemEntity  : Item                                 items/entity/item_entity.py
+    Member:    Member[str]                         _entity_id
+               Member[str | None]                  _name
+               Member[str | None]                  _original_name
+               Member[str | None]                  _icon
+               Member[str | None]                  _original_icon
+               Member[frozenset[str]]              _label_ids
+               Member[str | None]                  _disabled_by
+               Member[str | None]                  _hidden_by
+               Member[bool]                        _device_pinned
+               Member[datetime | None]             _deleted_at
+               Member[Info]                        _device_id
+               Member[Info]                        _entity_category
+    Getter:    str                                 entity_id
+               str | None                          name
+               str | None                          original_name
+               str | None                          icon
+               str | None                          original_icon
+               frozenset[str]                      label_ids
+               str | None                          disabled_by
+               str | None                          hidden_by
+               str | None                          display_name
+               str | None                          display_icon
+               bool                                disabled
+               bool                                hidden
+               bool                                exists
+               bool                                device_pinned
+               datetime | None                     deleted_at
+               bool                                is_expired(datetime now)
+               Info                                info(EnumMemberEntityInfo name)
+               bool                                can_set_info(EnumMemberEntityInfo name)
+    Methoden:  None                                add_labels(frozenset[str] label_ids)
+               None                                remove_labels(frozenset[str] label_ids)
+               None                                pin_device()
+               None                                unpin_device()
+               None                                mark_deleted(datetime now)
+               None                                restore()
+               None                                set_info(EnumMemberEntityInfo name, str | None value)
+               None                                reset_info(EnumMemberEntityInfo name)
+               None                                accept_external_info(EnumMemberEntityInfo name, str | None value)
+
+SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/save_load_adapter_entity.py
+    Member:    EntityRegistry                      _entity_registry
+               SourceFile                          _source_file
+    Methoden:  list[ItemEntity]                    load_by_device(str device_id)
+               None                                purge(ItemEntity entity)
+
+ServiceEntity  : Service                           items/entity/service_entity.py
+    Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterLabel                _save_load_adapter_label
+    Methoden:  async None                          move(list[str] entity_ids, str device_id)
+               async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
+               async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
+               async None                          handle_removed(str entity_id)
+               async None                          handle_returned(str entity_id)
+               async None                          handle_info_changed(str entity_id, EnumMemberEntityInfo name, str | None value)
+               async None                          purge_expired()
+
+SyncEntity  : Sync                                 items/entity/sync_entity.py
+    Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterDevice               _save_load_adapter_device
+
+ApiEntity  : Api                                   items/entity/api_entity.py
+    Member:    ServiceEntity                       _service_entity
+    Methoden:  async None                          move(Connection connection, Msg msg)
+               async None                          set_labels(Connection connection, Msg msg)
+
+ListenerEntity  : Listener                         items/entity/listener_entity.py
+    Member:    ServiceEntity                       _service_entity
+    Methoden:  None                                _on_entity_registry_updated(Event event)
+```
+
+<br>
+
+#### 2.3.1 Allgemein
+
+- **`id`** ist die stabile Registry-ID (`entry.id`), nicht die sichtbare
+  `entity_id` (z. B. `sensor.wohnzimmer_temp`). `entity_id` ist ein
+  HA-Member und kommt bei jedem Laden frisch aus HA; das heutige Nachziehen
+  beim Umbenennen entfällt.
+- **Keine Entitäten im Gerät:** Die Zuordnung steht nur hier, im Info
+  `device_id` (siehe 2.1.2).
+- **Gelöscht in HA:** HA vergibt beim erneuten Anlegen dieselbe Registry-ID;
+  deshalb gilt die Aufbewahrung wie beim Gerät (30 Tage, `deleted_at`,
+  `purge_expired()`).
+
+<br>
+
+#### 2.3.2 Home Assistant
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| `entity_id` | `str` | Sichtbare ID, z. B. `sensor.wohnzimmer_temp` |
+| `name` / `original_name` | `str \| None` | Vom Nutzer vergebener Name / Name der Integration |
+| `icon` / `original_icon` | `str \| None` | Vom Nutzer vergebenes Icon / Icon der Integration |
+| `label_ids` | `frozenset[str]` | Labels in HA (eigene und gepflegte, wie beim Gerät) |
+| `disabled_by` / `hidden_by` | `str \| None` | Wer deaktiviert bzw. ausgeblendet hat; `None` = aktiv bzw. sichtbar |
+
+`display_name` = `name`, sonst `original_name`; `display_icon` ebenso.
+Umbenennen, Aktivieren und Ausblenden kann das Panel heute nicht; die Member
+dienen nur der Anzeige (siehe 9).
+
+<br>
+
+#### 2.3.3 Device Manager
+
+| Member | Typ | Bedeutung |
+|---|---|---|
+| `device_pinned` | `bool` | Der Nutzer hat das Gerät von Hand festgelegt; `SyncEntity` lässt die Entität dann in Ruhe |
+| `deleted_at` | `datetime \| None` | Wie beim Gerät |
+
+<br>
+
+#### 2.3.4 Info
+
+| Member | Bedeutung |
+|---|---|
+| `device_id` | Gerät der Entität. Original = Gerät, das die Integration vergeben hat; Wert = Gerät, an dem sie hängen soll |
+| `entity_category` | `None` / `config` / `diagnostic`. Heute nur über den Import aus Device Tools gesetzt; `can_set_info` ist deshalb falsch (hängt am Migrationsweg, siehe 9) |
+
+Das Original im Info ersetzt die frühere Notiz „Zurück beim Auflösen“:
+Wohin eine Entität zurückkehrt, steht in `info(DEVICE_ID)`.
+
+<br>
+
+#### 2.3.5 An welchem Gerät hängt eine Entität?
+
+Zwei Gründe, warum sie nicht am Original hängt:
+
+- **Von Hand verschoben:** `ServiceEntity.move()` setzt
+  `set_info(DEVICE_ID, ziel)` und `pin_device()`. Landet sie dort, wo sie
+  nach der Regel ohnehin wäre, löst es stattdessen (`unpin_device()`, Gerät
+  setzt dann `SyncEntity`).
+- **Durch Zusammenfassen:** Das Original-Gerät ist in ein anderes
+  zusammengefasst (`merged_into_id`, siehe 2.1). Das gilt auch für
+  Entitäten, die die Integration erst später anlegt – deshalb ein Sync, keine
+  einmalige Aktion.
+
+**`SyncEntity`** (Soll gegen Ist, im Rahmen jedes Durchlaufs): Für jede
+nicht festgehaltene Entität gilt: Ist ihr Original-Gerät zusammengefasst →
+`set_info(DEVICE_ID, ziel)`, sonst `reset_info(DEVICE_ID)`. Danach schreibt
+der SaveLoadAdapter wie gewohnt nur Änderungen.
+
+**Folge für `ServiceDevice.merge()`:** setzt nur `merged_into_id` an den
+Quellen; die Entitäten zieht `SyncEntity` um (2.1.5).
 
 ---
 
@@ -1361,7 +1540,7 @@ Item  (abstrakt)                                   framework/item/item.py
     Member:    str                                                    id
                dict[EnumMemberSource, dict[StrEnum, Member[object]]]  _members
     Getter:    dict[StrEnum, object]                                  changes(EnumMemberSource source)
-    Methoden:  None                                                   _register(EnumMemberSource source, StrEnum name, Member[object] member)
+    Methoden:  Member[T]                                              _add_member[T](EnumMemberSource source, StrEnum name, T start, ConverterJson[T] | None converter)
                None                                                   _accept_changes()
 ```
 
@@ -1380,13 +1559,30 @@ Item  (abstrakt)                                   framework/item/item.py
   Items ohne HA-Daten oder ohne Infos haben dort keine Einträge. Eine weitere
   Quelle wäre nur ein weiterer Enum-Wert.
 - **Typisierte Member im Item:** Das Item hält jeden Member als eigenes,
-  typisiertes Attribut (z. B. `Member[str | None] _area_id`) und meldet ihn
-  im Konstruktor mit `_register()` an:
+  typisiertes Feld (z. B. `Member[str | None] _area_id`) und zusätzlich im
+  Dictionary `_members` – beides ist **dasselbe Objekt**. Beides erledigt
+  in einer Zeile die geerbte Methode `_add_member()`: Sie erzeugt den Member,
+  trägt ihn unter Quelle und Enum ein und gibt ihn zurück:
 
   ```python
-  self._area_id = Member[str | None](area_id)
-  self._register(EnumMemberSource.HA, EnumMemberDeviceHa.AREA_ID, self._area_id)
+  self._area_id: Final[Member[str | None]] = self._add_member(source=EnumMemberSource.HA,
+                                                              name=EnumMemberDeviceHa.AREA_ID,
+                                                              start=area_id)
   ```
+
+  „add“ wie in `parser.add_argument()`: anlegen und aufnehmen (C#:
+  `protected Member<T> AddMember<T>(…)`, ähnlich `DataTable.Columns.Add`).
+  `T` ergibt sich aus `start`, der Typ bleibt erhalten. `Member` selbst
+  kennt kein Item (kein Rückverweis). Aufruf erst nach
+  `super().__init__(id=id)`, weil es `_members` vorher nicht gibt (1.13,
+  Regel 3).
+
+  **Wofür was:** Das Feld nutzt das Item selbst (`self._area_id.set(…)`,
+  Getter) mit vollem Typ. Das Dictionary nutzen `changes()`,
+  `_accept_changes()` und der SaveLoadAdapter, die über alle Member einer
+  Quelle gehen. Zugriff im Dictionary immer über den Enum, nie über einen
+  String; zum String wird der Schlüssel erst beim Schreiben in die Quelle
+  (`StrEnum`).
 
   Der Konstruktor wird vom SaveLoadAdapter aufgerufen; das Befüllen zählt
   nicht als Änderung.
@@ -1409,8 +1605,37 @@ Item  (abstrakt)                                   framework/item/item.py
 - **Vergleich über `id`:** Zwei Items mit derselben `id` gelten als dasselbe
   (C#: `Equals`/`GetHashCode` überschreiben).
 
-Abgeleitete Klassen: `ItemDevice`, später `ItemCategory`,
-`ItemPerson` usw.
+Abgeleitete Klassen: `ItemDevice`, `ItemSettings`, `ItemEntity`, später
+`ItemCategory`, `ItemPerson` usw.
+
+<br>
+
+#### 3.4.1 Aufbau eines Items (Festgelegt)
+
+Jedes Item folgt derselben Grundlogik wie `ItemDevice`. Jedes neue Item wird
+an dieser Liste geprüft:
+
+- **Enums:** je vorhandener Quelle ein Enum `EnumMember<Item>Ha`,
+  `EnumMember<Item>Dm`, `EnumMember<Item>Info` (alle `StrEnum`, in
+  `items/<item>/enum/`).
+- **Member:** je Member ein typisiertes Feld `Final[Member[T]]`, angelegt mit
+  `self._add_member(…)`; im Konstruktor und im Schema geordnet nach Quelle:
+  HA, DM, Info.
+- **Getter:** je HA- und DM-Member ein Getter mit dem Namen des Members.
+  Info-Member nur über `info(name)` und `can_set_info(name)`, nie einzeln.
+  Abgeleitete Getter (`display_name`, `disabled`, `exists` …) danach.
+- **Methoden:** gleiche Namen für gleiche Dinge: `add_labels` /
+  `remove_labels`, `set_info` / `reset_info` / `accept_external_info`,
+  `mark_deleted` / `restore`, `enable` / `disable`.
+- **Gelöscht in HA:** Bleibt die HA-ID beim Wiederkommen gleich, gilt die
+  Aufbewahrung wie beim Gerät: `deleted_at`, `is_expired(now)`, im
+  SaveLoadAdapter `purge()`, im Service `handle_removed` /
+  `handle_returned` / `purge_expired()`.
+- **Klassen je Item** im Ordner `items/<item>/`: Item, SaveLoadAdapter,
+  Service, Api; dazu Listener, wenn HA-Events das Item betreffen, und Sync,
+  wenn HA an Daten des Items angeglichen werden muss.
+- **Methoden des Services** für Panel-Befehle nehmen Listen von IDs
+  (Mehrfachauswahl, eine Work), `handle_…` für HA-Events.
 
 <br>
 
@@ -1643,7 +1868,7 @@ SourceFile                                         framework/source/source_file.
       "info": { "manufacturer": { "value": "Signify", "original": "Philips" } }
     }
   },
-  "entities":       { "7f3e…": { "device_id": "a1b2c3", "entity_category": null } },
+  "entities":       { "7f3e…": { "device_pinned": true, "info": { "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } } },
   "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "parent_id": null, "position": 2, … } },
   "persons":        { "marc": { "color": "blue", "icon": "mdi:account" } },
   "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", … } },
@@ -1790,7 +2015,7 @@ per Injection:
 ```
 1. Quellen           SourceFile (await load()), HA-Registries
 2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
-3. Syncs             SyncPerson, SyncArea, SyncLabel           (Reihenfolge zählt, 1.11)
+3. Syncs             SyncEntity, SyncPerson, SyncArea, SyncLabel   (Reihenfolge zählt, 1.11)
 4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
 5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
 6. Listener starten  listener.start() für alle
@@ -1879,6 +2104,24 @@ EnumSubareaMode                                    items/settings/enum/enum_suba
     OWN_NAME
     LABEL
     NONE
+
+EnumMemberEntityHa                                 items/entity/enum/enum_member_entity_ha.py
+    ENTITY_ID
+    NAME
+    ORIGINAL_NAME
+    ICON
+    ORIGINAL_ICON
+    LABEL_IDS
+    DISABLED_BY
+    HIDDEN_BY
+
+EnumMemberEntityDm                                 items/entity/enum/enum_member_entity_dm.py
+    DEVICE_PINNED
+    DELETED_AT
+
+EnumMemberEntityInfo                               items/entity/enum/enum_member_entity_info.py
+    DEVICE_ID
+    ENTITY_CATEGORY
 ```
 
 <br>
@@ -1890,7 +2133,7 @@ Item  (abstrakt)                                   framework/item/item.py
     Member:    str                                                    id
                dict[EnumMemberSource, dict[StrEnum, Member[object]]]  _members
     Getter:    dict[StrEnum, object]                                  changes(EnumMemberSource source)
-    Methoden:  None                                                   _register(EnumMemberSource source, StrEnum name, Member[object] member)
+    Methoden:  Member[T]                                              _add_member[T](EnumMemberSource source, StrEnum name, T start, ConverterJson[T] | None converter)
                None                                                   _accept_changes()
 
 Member[T]                                          framework/item/member.py
@@ -2084,9 +2327,87 @@ ListenerDevice  : Listener                         items/device/listener_device.
 
 <br>
 
-### 4.5 Syncs und Services ohne Item
+### 4.5 Entity
 
 ```
+ItemEntity  : Item                                 items/entity/item_entity.py
+    Member:    Member[str]                         _entity_id
+               Member[str | None]                  _name
+               Member[str | None]                  _original_name
+               Member[str | None]                  _icon
+               Member[str | None]                  _original_icon
+               Member[frozenset[str]]              _label_ids
+               Member[str | None]                  _disabled_by
+               Member[str | None]                  _hidden_by
+               Member[bool]                        _device_pinned
+               Member[datetime | None]             _deleted_at
+               Member[Info]                        _device_id
+               Member[Info]                        _entity_category
+    Getter:    str                                 entity_id
+               str | None                          name
+               str | None                          original_name
+               str | None                          icon
+               str | None                          original_icon
+               frozenset[str]                      label_ids
+               str | None                          disabled_by
+               str | None                          hidden_by
+               str | None                          display_name
+               str | None                          display_icon
+               bool                                disabled
+               bool                                hidden
+               bool                                exists
+               bool                                device_pinned
+               datetime | None                     deleted_at
+               bool                                is_expired(datetime now)
+               Info                                info(EnumMemberEntityInfo name)
+               bool                                can_set_info(EnumMemberEntityInfo name)
+    Methoden:  None                                add_labels(frozenset[str] label_ids)
+               None                                remove_labels(frozenset[str] label_ids)
+               None                                pin_device()
+               None                                unpin_device()
+               None                                mark_deleted(datetime now)
+               None                                restore()
+               None                                set_info(EnumMemberEntityInfo name, str | None value)
+               None                                reset_info(EnumMemberEntityInfo name)
+               None                                accept_external_info(EnumMemberEntityInfo name, str | None value)
+
+SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/save_load_adapter_entity.py
+    Member:    EntityRegistry                      _entity_registry
+               SourceFile                          _source_file
+    Methoden:  list[ItemEntity]                    load_by_device(str device_id)
+               None                                purge(ItemEntity entity)
+
+ServiceEntity  : Service                           items/entity/service_entity.py
+    Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterLabel                _save_load_adapter_label
+    Methoden:  async None                          move(list[str] entity_ids, str device_id)
+               async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
+               async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
+               async None                          handle_removed(str entity_id)
+               async None                          handle_returned(str entity_id)
+               async None                          handle_info_changed(str entity_id, EnumMemberEntityInfo name, str | None value)
+               async None                          purge_expired()
+
+ApiEntity  : Api                                   items/entity/api_entity.py
+    Member:    ServiceEntity                       _service_entity
+    Methoden:  async None                          move(Connection connection, Msg msg)
+               async None                          set_labels(Connection connection, Msg msg)
+
+ListenerEntity  : Listener                         items/entity/listener_entity.py
+    Member:    ServiceEntity                       _service_entity
+    Methoden:  None                                _on_entity_registry_updated(Event event)
+```
+
+<br>
+
+### 4.6 Syncs und Services ohne Item
+
+```
+SyncEntity  : Sync                                 items/entity/sync_entity.py
+    Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
+               SaveLoadAdapterDevice               _save_load_adapter_device
+
 SyncPerson  : Sync                                 items/person/sync_person.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
@@ -2121,7 +2442,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 <br>
 
-### 4.6 Settings
+### 4.7 Settings
 
 ```
 ItemSettings  : Item                               items/settings/item_settings.py
@@ -2164,7 +2485,7 @@ ApiSettings  : Api                                 items/settings/api_settings.p
 
 <br>
 
-### 4.7 Composition Root
+### 4.8 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
@@ -2274,8 +2595,12 @@ bleibt, ist offen.
 
 ### Entity
 
-- **Zurück beim Auflösen:** Entitäten, die beim Zusammenfassen das Gerät
-  wechseln, müssen sich merken, zu welchem Gerät sie zurückkehren. Das ist
-  eine Eigenschaft der Entität (beim `ItemEntity` klären).
-- **`id` der Entität:** die stabile Registry-ID, nicht die sichtbare
-  `entity_id` (ändert sich beim Umbenennen).
+- ~~**Zurück beim Auflösen**~~ **Festgelegt:** steht als Original im Info
+  `device_id` (siehe 2.3.4).
+- ~~**`id` der Entität**~~ **Festgelegt:** stabile Registry-ID (siehe
+  2.3.1).
+- **Umbenennen, Aktivieren, Ausblenden** von Entitäten im Panel: Methoden
+  `rename` / `reset_name`, `enable` / `disable`, `hide` / `unhide` (Namen
+  nach 3.4.1). Heute nicht vorhanden.
+- **`entity_category` setzen** im Panel (`can_set_info` heute falsch);
+  hängt an der Entscheidung zum Import aus Device Tools.
