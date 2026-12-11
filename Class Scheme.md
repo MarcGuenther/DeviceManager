@@ -737,6 +737,7 @@ class ServiceDevice(Service):
    | SourceFile, SaveLoadAdapter, Sync, Service, Api, Listener | nur `DeviceManager` (3.12) |
    | Item, Info | nur der SaveLoadAdapter (Factory) |
    | Member | das Item in seinem Konstruktor |
+   | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME = ConverterJsonDatetime()`), keine Zustände (C#: `static readonly`) |
    | Error | dort, wo der Fehler auftritt (`raise`) |
 
 3. **Basisklasse zuerst:** Die Parameter der Basisklasse stehen vorn, die
@@ -774,6 +775,15 @@ class ServiceDevice(Service):
    self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
    self._last_run: datetime | None = None
    ```
+9. **Austausch über die Composition Root, keine Interfaces je Klasse:**
+   Konkrete Klassen nennen beim Erzeugen nur `DeviceManager` und die
+   SaveLoadAdapter; alle anderen bekommen ihre Objekte hineingereicht. Eine
+   Klasse austauschen heißt eine Zeile in `DeviceManager` ändern. Python
+   prüft strukturell (Duck Typing): Jedes Objekt mit denselben Methoden
+   passt. Ein `Protocol` (C#: Interface) entsteht erst, wenn es wirklich
+   eine zweite Umsetzung gibt (z. B. ein SaveLoadAdapter ohne HA für Tests).
+   Keine zentrale Factory-Klasse: Die Rolle übernehmen `DeviceManager`
+   (dauerhafte Objekte) und die SaveLoadAdapter (Items, Infos).
 
 **Folge für das Klassenschema:** Die Konstruktorparameter sind genau die
 Felder der Zeile „Member“, ohne Unterstrich; bei Items die Startwerte der
@@ -2191,7 +2201,7 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
    liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
    neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
-6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** acht Regeln, u. a.
+6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** neun Regeln, u. a.
    `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
    Konstruktor, jedes Feld mit Typ (siehe 1.13).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
