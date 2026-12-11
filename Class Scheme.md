@@ -656,7 +656,7 @@ Syncs in fester Reihenfolge: `SyncEntity` → `SyncPerson` → `SyncArea` → `S
 |---|---|---|
 | `SyncEntity` | Entitäten zusammengefasster Geräte ans Ziel hängen, sonst zurück ans Original (nicht festgehaltene) | `overrides.py`: `desired_entity`, `async_reconcile_all` |
 | `SyncPerson` | Daten von Personen, die in HA gelöscht wurden, aufräumen | `_purge_removed_persons` |
-| `SyncArea` | Unterbereiche als eigene HA-Bereiche: Zugehörigkeit der Geräte und Namen | `_check_members`, `_sync_area_names` |
+| `SyncArea` | Unterbereiche: je nach Modus HA-Bereiche anlegen oder löschen, Name, Icon und Etage setzen; Geräte in den HA-Bereich, der zu `SUB_AREA_ID` passt | `_check_members`, `_sync_area_names` |
 | `SyncLabel` | gepflegte Labels für Personen, Kategorien, Unterbereiche anlegen, benennen, an Geräte hängen | `sync_managed_labels` |
 
 **Durchläufe mit wenig oder keiner Work:** HA-Events, die vor allem einen
@@ -723,6 +723,7 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Gerät in HA gelöscht | `ListenerDevice` | `ServiceDevice.handle_removed(id)` |
 | Gerät mit alter ID zurück | `ListenerDevice` | `ServiceDevice.handle_returned(id)` |
 | Geräteinformation geändert | `ListenerDevice` | `ServiceDevice.handle_info_changed(…)` |
+| Bereich eines Geräts in HA geändert | `ListenerDevice` | `ServiceDevice.handle_area_changed(id)` |
 | Entität in HA gelöscht / mit alter ID zurück | `ListenerEntity` | `ServiceEntity.handle_removed(id)` / `handle_returned(id)` |
 | Gerät oder Kategorie der Entität von der Integration geändert | `ListenerEntity` | `ServiceEntity.handle_info_changed(…)` |
 | Person umbenannt oder gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` (verzögert) |
@@ -904,7 +905,7 @@ Alles, was mehrere Quellen verbindet.
 
 | Getter | Bedeutung |
 |---|---|
-| `effective_area` | Unterbereich (DM), falls vorhanden, sonst HA-Bereich (so zeigt es das Panel) |
+| `effective_area` | Unterbereich (`SUB_AREA_ID`), falls gesetzt, sonst HA-Bereich (so zeigt es das Panel) |
 | `get(key)` | *(aus `Item`)* Wert eines Members, z. B. `device.get(DeviceMemberKey.AREA_ID)` |
 | `changes(source)` | *(aus `Item`)* Welche Member einer Quelle sich seit dem Laden geändert haben (für `save()`) |
 
@@ -964,9 +965,9 @@ user_labels = device.get(DeviceMemberKey.LABEL_IDS) - managed
 | `can_delete` | Darf gelöscht werden? Nur eigene Geräte |
 | `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `config_entry`); dann muss erst die Integration in HA aktiviert werden |
 
-**Frei setzbar** mit `set(key, value)` (`MemberKeySettable`): `AREA_ID` –
-welcher Bereich es je nach Unterbereichs-Modus ist, entscheidet der Service
-(siehe unten).
+**Frei setzbar** mit `set(key, value)` (`MemberKeySettable`): `AREA_ID`. Steht
+das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
+2.1.5).
 
 **Methoden**
 
@@ -987,7 +988,7 @@ welcher Bereich es je nach Unterbereichs-Modus ist, entscheidet der Service
 | `category_id` | `str \| None` | Kategorie; `None` = „Nicht zugeordnet“ |
 | `merged_into_id` | `str \| None` | Gerät, in das dieses zusammengefasst ist (dann im Baum ausgeblendet); `None` = nicht zusammengefasst |
 | `person_id` | `str \| None` | Besitzer des Geräts (genau eine Person oder keine) |
-| `sub_area_id` | `str \| None` | Unterbereich, nur wenn er in HA kein eigener Bereich ist |
+| `sub_area_id` | `str \| None` | Unterbereich, in **allen** Modi (Festgelegt). Den passenden HA-Bereich (HA-Bereich des Unterbereichs oder Hauptbereich) setzt `SyncArea` |
 | `deleted_at` | `datetime \| None` | Zeitpunkt, zu dem wir bemerkt haben, dass das Gerät in HA fehlt; `None` = vorhanden |
 | `description` | `str \| None` | Freie Beschreibung |
 
@@ -999,8 +1000,7 @@ welcher Bereich es je nach Unterbereichs-Modus ist, entscheidet der Service
 | `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30`. `now` wird übergeben, damit sich die Frist testen lässt. |
 
 **Frei setzbar** mit `set(key, value)` (`MemberKeySettable`, `None` =
-leeren): `CATEGORY_ID`, `PERSON_ID`, `SUB_AREA_ID` (nur Mitgliedschaft bei
-uns), `DESCRIPTION`. Ob die verwiesene Kategorie, Person oder der
+leeren): `CATEGORY_ID`, `PERSON_ID`, `SUB_AREA_ID`, `DESCRIPTION`. Ob die verwiesene Kategorie, Person oder der
 Unterbereich existiert, prüft der Service.
 
 **Methoden**
@@ -1049,9 +1049,12 @@ Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
 - Für jeden Panel-Befehl: Item(s) laden, Methode(n) aufrufen, speichern –
   bei **Mehrfachauswahl** für alle Geräte in einer Work, die Syncs laufen
   danach einmal
-- `set_area(target)` – entscheidet je nach Unterbereichs-Modus: eigener
-  HA-Bereich → `device.set(DeviceMemberKey.AREA_ID, …)`; Unterbereich nur
-  bei uns → `AREA_ID` = Hauptbereich plus `device.set(DeviceMemberKey.SUB_AREA_ID, …)`
+- `set_area(target)` – unabhängig vom Unterbereichs-Modus: Hauptbereich →
+  `AREA_ID` = Hauptbereich, `SUB_AREA_ID` = `None`; Unterbereich →
+  `AREA_ID` = sein Hauptbereich, `SUB_AREA_ID` = Unterbereich. Im
+  Bereichs-Modus schiebt `SyncArea` das Gerät danach in den HA-Bereich des
+  Unterbereichs. Ein Wechsel des Modus ändert so keine Zugehörigkeit, nur den
+  HA-Bereich.
 - `add_labels(...)` / `remove_labels(...)` – vom Device Manager gepflegte
   Labels sind geschützt; der Service ermittelt sie über
   `SaveLoadAdapterLabel` (Getter `ItemLabel.is_managed`) und filtert sie
@@ -1077,6 +1080,12 @@ in zwei Ziele zusammengefasst sein.
 - `handle_info_changed(device_id, key, value)` – die Integration hat eine
   Geräteinformation in HA geändert (HA-Event): `device.accept_external_info(key, value)`
   und speichern; bei einem überschriebenen Wert bleibt der Sollwert stehen
+- `handle_area_changed(id)` – der Bereich des Geräts wurde in HA geändert
+  (HA-Event, auch nach unseren eigenen Änderungen): Passt der neue
+  HA-Bereich zu `SUB_AREA_ID` (HA-Bereich des Unterbereichs oder sein
+  Hauptbereich), bleibt alles. Ist er der HA-Bereich eines anderen
+  Unterbereichs, wird `SUB_AREA_ID` dieser Unterbereich. Sonst wird
+  `SUB_AREA_ID` = `None`. Ersetzt `_check_members`.
 - `purge_expired()` – Daten aller Geräte mit abgelaufener Frist endgültig
   entfernen (z. B. beim Start und einmal täglich)
 
@@ -2451,6 +2460,7 @@ ItemDevice  : Item                                 items/device/item_device.py
 
 ServiceDevice  : Service                           items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
     Methoden:  async None                          set_area(list[str] device_ids, str target)
                async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
@@ -2461,6 +2471,7 @@ ServiceDevice  : Service                           items/device/item_device__ser
                async None                          handle_removed(str device_id)
                async None                          handle_returned(str device_id)
                async None                          handle_info_changed(str device_id, MemberKey[Info] key, str | None value)
+               async None                          handle_area_changed(str device_id)
                async None                          purge_expired()
 
 ApiDevice  : Api                                   items/device/item_device__api.py
