@@ -1759,40 +1759,34 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 
 ### 2.7 ItemPerson (Festgelegt)
 
-**Ziel:** Eine Person aus HA – aufgebaut nach 3.4.1. Der Device Manager kann
-Personen anlegen, umbenennen und ihr Bild setzen; dazu speichert er Farbe und
-eigenes Icon für das Personen-Label. **Löschen bleibt HA vorbehalten.** Heute
-liest der Prototyp Personen nur (`util.get_persons`), Farbe und Icon stehen
-in `store.person_colors` / `store.person_icons`, angelegt wird direkt über
-den HA-Befehl `person/create` aus dem Panel.
+**Ziel:** Eine Person aus HA – aufgebaut nach 3.4.1. Der Device Manager
+bearbeitet **nur seine eigenen Daten** zur Person: Farbe und eigenes Icon für
+das Personen-Label. Anlegen, Umbenennen, Bild und Löschen bleiben HA
+vorbehalten; das Panel öffnet dafür später den Personen-Dialog von HA. Heute
+stehen Farbe und Icon in `store.person_colors` / `store.person_icons`.
 
 ```
 PersonMemberKey                                    items/person/item_person__member_key.py
     HA:        MemberKey[str]                      NAME
-               MemberKeySettable[str | None]       PICTURE
+               MemberKey[str | None]               PICTURE
                MemberKey[str | None]               ICON
-               MemberKey[bool]                     EDITABLE
     DM:        MemberKeySettable[str | None]       COLOR
                MemberKeySettable[str | None]       OWN_ICON
 
 ItemPerson  : Item                                 items/person/item_person.py
     Getter:    str | None                          display_icon
-    Methoden:  None                                rename(str name)
 
 SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
     Member:    HomeAssistant                       _hass
-               PersonStorageCollection             _person_collection
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
-               ItemPerson                          create(str name, str | None picture)
                None                                purge(ItemPerson person)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
-    Methoden:  async ItemPerson                    create(str name, str | None picture)
-               async None                          update(str person_id, dict[str, JsonValueType] values)
+    Methoden:  async None                          update(str person_id, dict[str, JsonValueType] values)
                async None                          handle_changed(str person_id)
                async None                          handle_removed(str person_id)
 
@@ -1802,8 +1796,7 @@ SyncPerson  : Sync                                 items/person/item_person__syn
 
 ApiPerson  : Api                                   items/person/item_person__api.py
     Member:    ServicePerson                       _service_person
-    Methoden:  async None                          create(Connection connection, Msg msg)
-               async None                          update(Connection connection, Msg msg)
+    Methoden:  async None                          update(Connection connection, Msg msg)
 
 ListenerPerson  : Listener                         items/person/item_person__listener.py
     Member:    ServicePerson                       _service_person
@@ -1816,25 +1809,23 @@ ListenerPerson  : Listener                         items/person/item_person__lis
 
 - **`id`:** die feste ID der Person in HA (Attribut `id`, bleibt beim
   Umbenennen gleich).
-- **Quellen:** Gelesen wird über die Entitäten `person.*` (`hass.states`),
-  geschrieben über die Personenverwaltung von HA (`PersonStorageCollection`,
-  dieselbe, die HAs Befehle `person/create` und `person/update` nutzen). HA
-  hat für Personen keine Registry wie für Geräte oder Bereiche. Die
-  Personenverwaltung ist kein offizieller Teil der HA-Schnittstelle für
-  Integrationen; ändert HA sie, ist nur `SaveLoadAdapterPerson` betroffen.
-- **`EDITABLE`:** In der YAML-Konfiguration angelegte Personen kann HA nicht
-  ändern. Für sie lehnt `ServicePerson` Umbenennen und Bild ab
-  (`ErrorRule`); Farbe und eigenes Icon gehen immer, sie liegen bei uns.
-- **Zwei Icons:** `ICON` kommt aus HA und wird nur gelesen, `OWN_ICON` ist
-  unser eigenes. `display_icon` liefert das eigene, sonst das aus HA, sonst
-  `None` (das Personen-Label nimmt dann `mdi:account`).
-- **Bild:** `PICTURE` ist die Adresse des Bildes in HA. Das Panel lädt die
-  Datei über den Bild-Upload von HA hoch und schickt die Adresse mit
-  `person/update`.
+- **Quelle in HA:** die Entitäten `person.*` (`hass.states`), nur lesend. HA
+  hat für Personen keine Registry wie für Geräte oder Bereiche; die
+  Personenverwaltung von HA (`PersonStorageCollection`) ist kein offizieller
+  Teil der Schnittstelle für Integrationen, deshalb schreibt der Device
+  Manager dort nichts. `ready` sagt, ob HA fertig gestartet ist und die
+  Personen geladen sind.
+- **HA-Member nur lesbar:** `NAME`, `PICTURE`, `ICON` – keine Methoden, keine
+  `MemberKeySettable`.
+- **Zwei Icons:** `ICON` kommt aus HA, `OWN_ICON` ist unser eigenes.
+  `display_icon` liefert das eigene, sonst das aus HA, sonst `None` (das
+  Personen-Label nimmt dann `mdi:account`).
 - **Eintrag in unserer Datei** nur, wenn Farbe oder eigenes Icon gesetzt
   sind; `load(id)` liefert für jede Person aus HA ein Item, fehlende Werte
   sind `None`.
-- **Löschen** gibt es im Device Manager nicht; das macht man in HA.
+- **Anlegen, Umbenennen, Bild, Löschen** gibt es im Device Manager nicht. Das
+  Panel öffnet dafür den Personen-Dialog von HA (Umsetzung später); die
+  Änderungen kommen über `ListenerPerson` zurück.
 
 <br>
 
@@ -1857,23 +1848,16 @@ ID, die alte kommt nie zurück.
 
 #### 2.7.3 Aufgaben im `ServicePerson`
 
-- `create(name, picture)` – Person in HA anlegen
-  (`SaveLoadAdapterPerson.create`); Name geprüft wie bei `rename`.
-- `update(person_id, values)` – Name (`rename`, nur wenn `EDITABLE`), Bild
-  (nur wenn `EDITABLE`), Farbe, eigenes Icon. Prüft nicht, ob die Person
-  schon als Entität sichtbar ist: Direkt nach dem Anlegen fehlt sie dort
-  eventuell noch.
-- `handle_changed(person_id)` – Person in HA umbenannt; die Work ist leer,
-  `SyncLabel` benennt das Personen-Label danach um.
+- `update(person_id, values)` – Farbe und eigenes Icon setzen. Prüft nicht,
+  ob die Person schon als Entität sichtbar ist: Direkt nach dem Anlegen in HA
+  fehlt sie dort eventuell noch.
+- `handle_changed(person_id)` – Person in HA geändert (Name, Bild); die Work
+  ist leer, `SyncLabel` benennt das Personen-Label danach um, der Rahmen
+  meldet dem Panel die Änderung.
 - `handle_removed(person_id)` – siehe 2.7.2.
 - **Zuordnen** zu Geräten bleibt bei `ServiceDevice`
-  (`set(DeviceMemberKey.PERSON_ID, …)`), weil es das Gerät ändert.
-
-| Regel | prüft |
-|---|---|
-| Name nicht leer, höchstens 50 Zeichen | Item (`rename`, sonst `ErrorRule`) |
-| Umbenennen und Bild nur bei `EDITABLE` | `ServicePerson` |
-| Person existiert beim Zuordnen zu einem Gerät | `ServiceDevice` (`SaveLoadAdapterPerson.exists`) |
+  (`set(DeviceMemberKey.PERSON_ID, …)`), weil es das Gerät ändert; ob es die
+  Person gibt, prüft es über `SaveLoadAdapterPerson.exists`.
 
 ---
 
@@ -3083,30 +3067,25 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 ```
 PersonMemberKey                                    items/person/item_person__member_key.py
     HA:        MemberKey[str]                      NAME
-               MemberKeySettable[str | None]       PICTURE
+               MemberKey[str | None]               PICTURE
                MemberKey[str | None]               ICON
-               MemberKey[bool]                     EDITABLE
     DM:        MemberKeySettable[str | None]       COLOR
                MemberKeySettable[str | None]       OWN_ICON
 
 ItemPerson  : Item                                 items/person/item_person.py
     Getter:    str | None                          display_icon
-    Methoden:  None                                rename(str name)
 
 SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
     Member:    HomeAssistant                       _hass
-               PersonStorageCollection             _person_collection
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
-               ItemPerson                          create(str name, str | None picture)
                None                                purge(ItemPerson person)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
-    Methoden:  async ItemPerson                    create(str name, str | None picture)
-               async None                          update(str person_id, dict[str, JsonValueType] values)
+    Methoden:  async None                          update(str person_id, dict[str, JsonValueType] values)
                async None                          handle_changed(str person_id)
                async None                          handle_removed(str person_id)
 
@@ -3116,8 +3095,7 @@ SyncPerson  : Sync                                 items/person/item_person__syn
 
 ApiPerson  : Api                                   items/person/item_person__api.py
     Member:    ServicePerson                       _service_person
-    Methoden:  async None                          create(Connection connection, Msg msg)
-               async None                          update(Connection connection, Msg msg)
+    Methoden:  async None                          update(Connection connection, Msg msg)
 
 ListenerPerson  : Listener                         items/person/item_person__listener.py
     Member:    ServicePerson                       _service_person
