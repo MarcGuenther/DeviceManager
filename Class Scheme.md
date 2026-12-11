@@ -117,15 +117,17 @@ Danach folgen die Aufgaben im zugehörigen Service.
 
 ### 1.5 Item, Service und SaveLoadAdapter (Festgelegt)
 
-Vier Rollen, jede in eigenen Klassen. Im Konzept und im Gespräch werden nur
-diese vier Begriffe verwendet:
+Sechs Rollen, jede in eigenen Klassen. Im Konzept und im Gespräch werden nur
+diese Begriffe verwendet:
 
 | Rolle | Aufgabe |
 |---|---|
 | **Item** (`ItemDevice`, `ItemCategory` …) | Enthält alle Member, kennt seine Regeln, ändert seine Member über seine Methoden und merkt sich, was sich geändert hat |
 | **SaveLoadAdapter** (`SaveLoadAdapterDevice` …) | Einziger Zugang zu den Quellen: baut beim Laden das Item aus HA-Registry und unserer Datei, schreibt beim Speichern die geänderten Member zurück in ihre Quelle. Entscheidet nichts. |
-| **Service** (`ServiceDevice` …) | Eingang für Befehle und HA-Events: lässt Items laden, ruft ihre Methoden auf, lässt speichern; jede ändernde Methode läuft im Rahmen (siehe 1.11) |
+| **Service** (`ServiceDevice` …) | Führt Befehle und HA-Events aus: lässt Items laden, ruft ihre Methoden auf, lässt speichern; jede ändernde Methode läuft im Rahmen (siehe 1.11) |
 | **Sync** (`SyncLabel` …) | Gleicht HA an unsere Daten an (Soll gegen Ist); läuft im Rahmen nach jeder Work, nie als Eingang (siehe 1.11) |
+| **Api** (`ApiDevice` …) | Eingang für Panel-Befehle: übersetzt einen WebSocket-Befehl in einen Service-Aufruf und schickt Ergebnis oder Fehler zurück (siehe 1.12) |
+| **Listener** (`ListenerDevice` …) | Eingang für HA-Events: übersetzt ein Event in einen Service-Aufruf (siehe 1.12) |
 
 **Alles geht über das Item.** Der Service spricht mit dem
 SaveLoadAdapter nur über Items: `load()` liefert eines, `save(obj)`
@@ -136,7 +138,7 @@ schreibt es zurück. In C# entspricht das Entity Framework: Entity ändern, dann
 „Lampen“):
 
 ```
-Panel ─► API-Befehl ─► ServiceDevice
+Panel ─► ApiDevice ──► ServiceDevice
                           │ 1. SaveLoadAdapterDevice.load(id)    ─► ItemDevice
                           │ 2. device.set_area("kueche")
                           │    device.assign_category("lampen")
@@ -180,7 +182,7 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
 | Wer | Aufgabe |
 |---|---|
 | Panel | Nimmt die Aktion entgegen, schickt den Befehl |
-| API-Befehl | Eingang ins Backend: prüft die Parameter, ruft den Service auf |
+| Api | Eingang ins Backend: prüft die Parameter, ruft den Service auf |
 | Service | Lässt Items laden, prüft Zusammenhänge, ruft ihre Methoden auf, lässt speichern (Work) |
 | Sync | Gleicht danach HA an unsere Daten an |
 | Item | Ändert seine Member, prüft dabei seine Regeln, merkt sich die Änderungen |
@@ -190,7 +192,7 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
 
 | Ebene | Prüft | Beispiel |
 |---|---|---|
-| API-Befehl | Form der Eingabe | Name 1–50 Zeichen, Farbformat |
+| Api | Form der Eingabe | Name 1–50 Zeichen, Farbformat |
 | Service | Zusammenhänge zwischen Items | Gibt es die Kategorie? Gibt es die Person in HA? |
 | Item | Eigene Regeln | Nur eigene Geräte löschen; Kategorie nicht in eigene Unterkategorie verschieben |
 
@@ -204,9 +206,8 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
   werden über den Service ihres Items geändert.
 - **Abläufe über mehrere Items** (z. B. Abgleich der gepflegten Labels)
   sind Syncs; sie laufen im Rahmen jedes Durchlaufs (siehe 1.11).
-- **Eingänge, die zu keinem einzelnen Item gehören**, sind eigene Services:
-  `ServiceSync` (Durchlauf nur mit Syncs) und `ServicePanel` (Daten fürs
-  Panel, nur lesend).
+- **Aufgaben, die zu keinem einzelnen Item gehören**, sind eigene Services:
+  `ServicePanel` (Daten fürs Panel, nur lesend).
 
 <br>
 
@@ -219,7 +220,9 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 |---|---|
 | `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory` |
 | `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
-| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServiceSync`, `ServicePanel` |
+| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServicePanel` |
+| `Api` | `ApiDevice`, `ApiCategory`, `ApiPanel` |
+| `Listener` | `ListenerDevice`, `ListenerPerson`, `ListenerArea`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
@@ -258,6 +261,7 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 | Service | `ServiceDevice` | dauerhaft: einmal beim Start der Integration angelegt, bis sie entladen wird | Singleton |
 | SaveLoadAdapter | `SaveLoadAdapterDevice` | dauerhaft | Singleton |
 | Sync | `SyncLabel` | dauerhaft | Singleton |
+| Api, Listener | `ApiDevice`, `ListenerDevice` | dauerhaft | Singleton |
 | Quelle | `SourceFile`, HA-Registries | dauerhaft | Singleton |
 | Item | `ItemDevice` | **ein Durchlauf** | Transient |
 
@@ -306,8 +310,14 @@ custom_components/device_manager/
 │   │   └── save_load_adapter.py          class SaveLoadAdapter
 │   ├── service/
 │   │   ├── __init__.py
-│   │   ├── service.py                    class Service
-│   │   └── service_sync.py               class ServiceSync
+│   │   └── service.py                    class Service
+│   ├── api/
+│   │   ├── __init__.py
+│   │   └── api.py                        class Api
+│   ├── listener/
+│   │   ├── __init__.py
+│   │   ├── listener.py                   class Listener
+│   │   └── listener_system.py            class ListenerSystem
 │   ├── sync/
 │   │   ├── __init__.py
 │   │   └── sync.py                       class Sync
@@ -334,7 +344,9 @@ custom_components/device_manager/
 │   │   │   └── enum_member_device_info.py    class EnumMemberDeviceInfo
 │   │   ├── item_device.py                class ItemDevice
 │   │   ├── service_device.py             class ServiceDevice
-│   │   └── save_load_adapter_device.py   class SaveLoadAdapterDevice
+│   │   ├── save_load_adapter_device.py   class SaveLoadAdapterDevice
+│   │   ├── api_device.py                 class ApiDevice
+│   │   └── listener_device.py            class ListenerDevice
 │   ├── info/                             Baustein, von mehreren Items genutzt
 │   │   ├── __init__.py
 │   │   ├── info.py                       class Info              (abstrakt)
@@ -350,7 +362,8 @@ custom_components/device_manager/
 │
 ├── services/                             (Entwurf) Services ohne eigenes Item
 │   ├── __init__.py
-│   └── service_panel.py                  class ServicePanel
+│   ├── service_panel.py                  class ServicePanel
+│   └── api_panel.py                      class ApiPanel
 │
 └── settings/                             (Entwurf, siehe unten)
     ├── __init__.py
@@ -369,15 +382,17 @@ custom_components/device_manager/
   zu groß, kann sie immer noch aufgeteilt werden.
 - **`framework/`** enthält je Basisklasse einen Ordner. Weitere Klassen, die
   zu einer Basisklasse gehören, kommen mit in deren Ordner.
-- **`items/`** enthält je Item einen Ordner. Darin liegen Item, Service und
-  SaveLoadAdapter direkt, die Enums der Member im Unterordner `enum/`. Das
-  `__init__.py` des Item-Ordners bündelt die Klassen:
+- **`items/`** enthält je Item einen Ordner. Darin liegen Item, Service,
+  SaveLoadAdapter, Api und Listener des Items direkt, die Enums der Member im
+  Unterordner `enum/`. Das `__init__.py` des Item-Ordners bündelt die
+  Klassen:
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
 - **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
   `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
-- **`ServiceSync`** gehört zum Rahmen und liegt deshalb in
-  `framework/service/`. **`ServicePanel`** gehört zu keinem Item und liegt in
-  `services/` (Ordnername noch Entwurf).
+- **`ServicePanel` und `ApiPanel`** gehören zu keinem Item und liegen in
+  `services/` (Ordnername noch Entwurf). **`ListenerSystem`** (Start von HA,
+  täglicher Zeitgeber) gehört zu keinem Item und liegt in
+  `framework/listener/`.
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
   in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
   (kein Service, kein SaveLoadAdapter).
@@ -387,9 +402,9 @@ custom_components/device_manager/
   Ordner neben `items/`.
 - **Offen:** Der Vertrag `load(id)` passt nicht zu Settings (keine ID). Wie
   der SaveLoadAdapter dafür aussieht, klären wir bei den Settings.
-- **Offen:** Ordner für die übrigen Klassen außerhalb von Items
-  (WebSocket-Befehle, HA-Event-Handler, Umstieg von Device Tools,
-  Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen Klassen kommen.
+- **Offen:** Ordner für die übrigen Klassen außerhalb von Items (Umstieg
+  von Device Tools, Hauptklasse `DeviceManager`) folgen, wenn wir zu diesen
+  Klassen kommen.
 
 <br>
 
@@ -470,7 +485,7 @@ Art des Fehlers.
 **3. Jede Ebene wirft ihre Art von Fehler** (passend zu den
 Validierungsebenen in 1.5)
 
-- **API-Befehl:** falsche Eingabeform lehnt HA schon über das Schema ab,
+- **Api:** falsche Eingabeform lehnt HA schon über das Schema ab,
   bevor unser Code läuft
 - **Service:** `ErrorNotFound`, `ErrorRelation`
 - **Item:** `ErrorRule` – das Item schützt sich selbst: Auch wenn der
@@ -485,8 +500,8 @@ Validierungsebenen in 1.5)
 
 | Eingang | fängt | Ergebnis |
 |---|---|---|
-| API-Befehl | `Error` | Code und Text ans Panel |
-| Durchlauf durch HA-Event | `Error` | Warnung ins Log |
+| Api (`_answer()`) | `Error` | Code und Text ans Panel |
+| Listener (`_call()`) | `Error` | Warnung ins Log |
 | – | alles andere (Programmfehler) | wird **nicht** gefangen: HA protokolliert den Stacktrace, das Panel zeigt „unbekannter Fehler“ |
 
 Services, Items und SaveLoadAdapter fangen **nicht**; der Fehler läuft nach
@@ -571,11 +586,14 @@ Syncs in fester Reihenfolge: `SyncPerson` → `SyncArea` → `SyncLabel`.
 | `SyncArea` | Unterbereiche als eigene HA-Bereiche: Zugehörigkeit der Geräte und Namen | `_check_members`, `_sync_area_names` |
 | `SyncLabel` | gepflegte Labels für Personen, Kategorien, Unterbereiche anlegen, benennen, an Geräte hängen | `sync_managed_labels` |
 
-**Durchläufe ohne Work:** HA-Events, die nur einen Abgleich verlangen (Person
-umbenannt, gepflegtes Label in HA gelöscht), starten einen Durchlauf, dessen
-Work leer ist – über `ServiceSync.sync_all()` oder über eine
-`handle_…`-Methode des passenden Item-Services (Entwurf, siehe 3.3). Die Verzögerung (heute 1 Sekunde,
-mehrere Events = ein Abgleich) bleibt am Eingang bei den Event-Handlern.
+**Durchläufe mit wenig oder keiner Work:** HA-Events, die vor allem einen
+Abgleich verlangen (Person umbenannt, gepflegtes Label in HA gelöscht), gehen
+an eine `handle_…`-Methode des Services ihres Items (z. B.
+`ServicePerson.handle_changed()`); deren Work ist klein oder leer, den Rest
+erledigen die Syncs. Der Abgleich beim Start läuft über
+`ServiceDevice.purge_expired()` (siehe 1.12). Einen eigenen Service nur für
+Abgleiche gibt es nicht. Die Verzögerung (heute 1 Sekunde, mehrere Events =
+ein Abgleich) liegt im Listener.
 
 **Getter laufen ohne Rahmen:** Wer nur liest, braucht weder Lock noch Syncs
 noch Event (das Event würde das Panel zum Neuladen auffordern – eine
@@ -588,6 +606,56 @@ nicht: Das Aufräumen, das heute beim Aufbau der Panel-Daten passiert
 **Kosten:** Nach jeder Work läuft der vollständige Abgleich (wie heute). Bei
 den Gerätezahlen eines Haushalts unkritisch; ein Überspringen einzelner
 Syncs wird erst eingebaut, wenn es nötig ist.
+
+<br>
+
+### 1.12 Eingänge: Api und Listener (Festgelegt)
+
+Ein Eingang übersetzt eine Nachricht von HA in einen Service-Aufruf. Er
+entscheidet nichts und ändert nichts selbst.
+
+```
+Panel ─► WebSocket ─► ApiDevice.assign_person ─► ServiceDevice.assign_person ─► Rahmen …
+HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.handle_removed ─► Rahmen …
+```
+
+**Api – Panel-Befehle** (C#: ASP.NET-Controller)
+
+- Je Item eine Klasse (`ApiDevice`, `ApiCategory` …), eine Methode je
+  WebSocket-Befehl. Heute stehen rund 40 Befehle in `api.py`.
+- Schema-Prüfung und Admin-Recht stehen wie heute am Befehl – die erste
+  Validierungsebene (1.5).
+- Die Basisklasse liefert `_answer()`, wieder ein Rahmen (Execute-Around):
+  Service aufrufen → bei Erfolg `send_result`, bei `Error` `send_error` mit
+  Code und Text (1.10). Programmfehler werden nicht gefangen.
+- Ist die Integration noch nicht eingerichtet, antwortet der Befehl mit
+  `not_ready` (wie heute).
+
+**Listener – HA-Events** (C#: Event-Handler, z. B. in einem
+`IHostedService`)
+
+- Je Item eine Klasse, die auf dessen Events hört (`ListenerDevice` auf die
+  Geräte-Registry, `ListenerPerson` auf Personen …). `ListenerSystem` für
+  alles ohne Item: Start von HA, täglicher Zeitgeber.
+- Die Basisklasse liefert `start()`/`stop()` (Events an- und abmelden),
+  `_call()` (Service aufrufen, bei `Error` Warnung ins Log) und
+  `_call_delayed(key, …)` (mehrere Aufrufe mit demselben Schlüssel innerhalb
+  einer Sekunde ergeben einen).
+- Verzögert wird nur, wo es vor allem um Abgleich geht. Unsere eigenen
+  Änderungen in HA lösen Events aus; die Verzögerung fasst solche Folgen
+  zusammen, die Idempotenz der Syncs verhindert Schleifen (1.11).
+
+| Event | Listener | ruft auf |
+|---|---|---|
+| Gerät in HA gelöscht | `ListenerDevice` | `ServiceDevice.handle_removed(id)` |
+| Gerät mit alter ID zurück | `ListenerDevice` | `ServiceDevice.handle_returned(id)` |
+| Geräteinformation geändert | `ListenerDevice` | `ServiceDevice.handle_info_changed(…)` |
+| Person umbenannt oder gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` (verzögert) |
+| Bereich geändert oder gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` |
+| gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
+| HA gestartet, täglich | `ListenerSystem` | `ServiceDevice.purge_expired()` |
+
+**Ablage:** Api und Listener liegen im Ordner ihres Items (1.8).
 
 ---
 
@@ -998,16 +1066,10 @@ Service  (abstrakt)                                framework/service/service.py
   `_source_file.flush()` → Event „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter.
 
-**ServiceSync** (Entwurf): Durchlauf ohne Work, nur die Syncs. Aufgerufen
-von HA-Events, die nur einen Abgleich verlangen. Alternative: Jedes Event
-geht an den Service seines Items (`ServicePerson.handle_renamed()`,
-`ServiceLabel.handle_removed()`), wie bei `ServiceDevice.handle_removed()`;
-dann entfällt `ServiceSync`. Entscheidung bei den Eingängen (siehe 5).
-
-```
-ServiceSync  : Service                             framework/service/service_sync.py
-    Methoden:  async None                          sync_all()
-```
+**HA-Events** gehen an `handle_…`-Methoden des Services ihres Items
+(`ServiceDevice.handle_removed()`, `ServicePerson.handle_changed()` …),
+aufgerufen von den Listenern (siehe 1.12). Einen eigenen Service nur für
+Abgleiche (früher als `ServiceSync` entworfen) gibt es nicht.
 
 **ServicePanel** (Entwurf): liefert alle Daten fürs Panel (heute
 `async_build_panel_data()` in `panel_data.py`). Nur ein Getter, deshalb ohne
@@ -1363,6 +1425,66 @@ und Services.
   `dt_removed_at`, `active`): eigener Abschnitt oder beim Umstellen entfallen
   (Migrationsweg)?
 
+<br>
+
+### 3.10 Api (Festgelegt)
+
+**Ziel:** Basisklasse der Eingänge für Panel-Befehle (Regeln siehe 1.12).
+Jede abgeleitete Klasse bekommt ihren Service per Injection und hat eine
+Methode je WebSocket-Befehl.
+
+```
+Api  (abstrakt)                                    framework/api/api.py
+    Methoden:  async None                          _answer(Connection connection, Msg msg, Callable[[], Awaitable[JsonValueType]] call)
+
+ApiDevice  : Api                                   items/device/api_device.py
+    Member:    ServiceDevice                       _service_device
+    Methoden:  async None                          assign_person(Connection connection, Msg msg)
+               async None                          set_area(Connection connection, Msg msg)
+               async None                          merge(Connection connection, Msg msg)
+
+ApiPanel  : Api                                    services/api_panel.py
+    Member:    ServicePanel                        _service_panel
+    Methoden:  async None                          data(Connection connection, Msg msg)
+```
+
+Die Befehle von `ApiDevice` folgen den Methoden von `ServiceDevice`; die
+vollständige Liste entsteht bei der Umsetzung.
+
+**Offen:** Wie die Befehle bei HA angemeldet werden. HA verlangt die
+Anmeldung einmal beim Laden (`async_setup`), die Api-Objekte entstehen aber
+erst mit dem Einrichten (`async_setup_entry`). Gehört zur Composition Root.
+
+<br>
+
+### 3.11 Listener (Festgelegt)
+
+**Ziel:** Basisklasse der Eingänge für HA-Events (Regeln und Zuordnung der
+Events siehe 1.12).
+
+```
+Listener  (abstrakt)                               framework/listener/listener.py
+    Member:    list[Callable[[], None]]            _unsubscribes
+    Methoden:  None                                start()
+               None                                stop()
+               None                                _call(Callable[[], Awaitable[None]] call)
+               None                                _call_delayed(str key, Callable[[], Awaitable[None]] call)
+
+ListenerDevice  : Listener                         items/device/listener_device.py
+    Member:    ServiceDevice                       _service_device
+    Methoden:  None                                _on_device_registry_updated(Event event)
+
+ListenerPerson  : Listener                         items/person/listener_person.py
+ListenerArea    : Listener                         items/area/listener_area.py
+ListenerLabel   : Listener                         items/label/listener_label.py
+ListenerSystem  : Listener                         framework/listener/listener_system.py
+```
+
+- `start()` meldet die Events an (beim Einrichten), `stop()` meldet sie ab
+  (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
+- Member und Methoden von `ListenerPerson`, `ListenerArea`, `ListenerLabel`
+  und `ListenerSystem` folgen bei den jeweiligen Items.
+
 ---
 
 <br>
@@ -1459,11 +1581,20 @@ Service  (abstrakt)                                framework/service/service.py
                SourceFile                          _source_file
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 
-ServiceSync  : Service                             framework/service/service_sync.py
-    Methoden:  async None                          sync_all()
-
 Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
+
+Api  (abstrakt)                                    framework/api/api.py
+    Methoden:  async None                          _answer(Connection connection, Msg msg, Callable[[], Awaitable[JsonValueType]] call)
+
+Listener  (abstrakt)                               framework/listener/listener.py
+    Member:    list[Callable[[], None]]            _unsubscribes
+    Methoden:  None                                start()
+               None                                stop()
+               None                                _call(Callable[[], Awaitable[None]] call)
+               None                                _call_delayed(str key, Callable[[], Awaitable[None]] call)
+
+ListenerSystem  : Listener                         framework/listener/listener_system.py
 
 SourceFile                                         framework/source/source_file.py
     Member:    Store[dict[str, JsonValueType]]                                    _store
@@ -1598,6 +1729,16 @@ ServiceDevice  : Service                           items/device/service_device.p
                async None                          handle_returned(str device_id)
                async None                          handle_info_changed(str device_id, EnumMemberDeviceInfo name, str | None value)
                async None                          purge_expired()
+
+ApiDevice  : Api                                   items/device/api_device.py
+    Member:    ServiceDevice                       _service_device
+    Methoden:  async None                          assign_person(Connection connection, Msg msg)
+               async None                          set_area(Connection connection, Msg msg)
+               async None                          merge(Connection connection, Msg msg)
+
+ListenerDevice  : Listener                         items/device/listener_device.py
+    Member:    ServiceDevice                       _service_device
+    Methoden:  None                                _on_device_registry_updated(Event event)
 ```
 
 <br>
@@ -1631,6 +1772,10 @@ ServicePanel  : Service                            services/service_panel.py
                SaveLoadAdapterPerson               _adapter_person
                SaveLoadAdapterSettings             _adapter_settings
     Getter:    dict[str, JsonValueType]            data
+
+ApiPanel  : Api                                    services/api_panel.py
+    Member:    ServicePanel                        _service_panel
+    Methoden:  async None                          data(Connection connection, Msg msg)
 ```
 
 ---
@@ -1639,24 +1784,22 @@ ServicePanel  : Service                            services/service_panel.py
 
 ## 5. Offene Punkte im Framework
 
-Das Grundgerüst (Item, SaveLoadAdapter, Service, Sync, Rahmen) steht. Diese
-Punkte gehören noch zum Framework, nicht zu einzelnen Items:
+Das Grundgerüst (Item, SaveLoadAdapter, Service, Sync, Api, Listener, Rahmen)
+steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 
-1. **Eingänge:** Wie Panel-Befehle (heute `api.py`) und HA-Events (heute
-   die Handler in `ha_sync.py`, mit Verzögerung) zu den Services kommen. Hier
-   werden auch die Fehler gefangen (siehe 1.10). Dazu die Frage, ob Events,
-   die nur einen Abgleich verlangen, an `ServiceSync` gehen oder an den
-   Service ihres Items (siehe 3.3), und wo der Abgleich beim Start ausgelöst
-   wird.
-2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Adapter,
-   Syncs und Services und verbindet sie.
+1. ~~**Eingänge**~~ **Festgelegt:** Api für Panel-Befehle, Listener für
+   HA-Events, je Item im Ordner des Items; `ServiceSync` entfällt (siehe
+   1.12, 3.10, 3.11).
+2. **Composition Root `DeviceManager`:** erzeugt beim Start alle Quellen,
+   Adapter, Syncs, Services, Apis und Listener und verbindet sie; dazu die
+   Anmeldung der WebSocket-Befehle (siehe 3.10).
 3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
    unsere Datei, ein Abschnitt je Adapter, geschrieben einmal am Ende des
    Durchlaufs im Rahmen (siehe 3.9).
 4. **Settings:** nur einmal vorhanden, ohne `id` – wie `load()` dafür
    aussieht.
-5. **Ordner außerhalb von `items/`:** für die Eingänge und `DeviceManager`;
-   Name des Ordners `services/`.
+5. **Ordner außerhalb von `items/`:** für `DeviceManager`; Name des Ordners
+   `services/`.
 6. **Regel für Konstruktoren:** Abgeleitete Klassen reichen ihre Parameter
    an die Basisklasse weiter (`super().__init__(…)`).
 7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
