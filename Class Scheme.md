@@ -397,7 +397,7 @@ custom_components/device_manager/
 │   │   └── converter_json_info.py                  class ConverterJsonInfo
 │   ├── entity/       (gleicher Aufbau wie device/; dazu item_entity__sync.py  class SyncEntity)
 │   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
-│   ├── area/         (gleicher Aufbau, folgt; dazu item_area__sync.py    class SyncArea)
+│   ├── area/         (ItemArea und ItemSubArea, folgt; dazu item_area__sync.py  class SyncArea)
 │   ├── label/        (gleicher Aufbau, folgt; dazu item_label__sync.py   class SyncLabel)
 │   └── person/       (gleicher Aufbau, folgt; dazu item_person__sync.py  class SyncPerson)
 │
@@ -448,6 +448,14 @@ items/settings/
   Werte (z. B. `item_settings__enum_subarea_mode.py`) direkt, ohne
   Unterordner. Das `__init__.py` des Item-Ordners bündelt die Klassen:
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
+- **Zwei Items in einem Ordner:** Hängen zwei Items so eng zusammen, dass
+  Befehle beide in einer Work ändern, liegen sie gemeinsam im Ordner des
+  führenden Items und teilen sich Service, Api, Listener und Sync. Jedes
+  behält seine eigenen Dateien für Item, `<Item>MemberKey` und
+  SaveLoadAdapter. Beispiel: `ItemSubArea` liegt mit `ItemArea` in
+  `items/area/` (`item_sub_area.py`, `item_sub_area__member_key.py`,
+  `item_sub_area__save_load_adapter.py`), denn `area/move` macht aus einem
+  Hauptbereich einen Unterbereich und umgekehrt.
 - **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
   `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
 - **Bausteine, die zu keinem Item gehören**, bekommen einen eigenen Ordner
