@@ -751,9 +751,16 @@ class ServiceDevice(Service):
    `await`, keine Anmeldung an Events, keine Prüfung von Fachregeln. Arbeit
    gehört in eigene Methoden (`await source_file.load()`,
    `listener.start()`).
-6. **Abhängigkeiten sind unveränderlich:** Was der Konstruktor setzt, wird
-   mit `Final` markiert und nie neu zugewiesen (C#: `readonly`). Nur die
-   `Member` der Items ändern sich, und nur über `Member.set()`.
+6. **`Final` für alles, was nicht neu zugewiesen wird:** Jedes Feld, das
+   nach dem Konstruktor im Ablauf nicht mehr neu zugewiesen wird, wird mit
+   `Final` markiert (C#: `readonly`). Das gilt für Abhängigkeiten
+   (SaveLoadAdapter, Lock, SourceFile …), für die `id` eines Items und für
+   die `Member`-Objekte der Items selbst: Das Feld `_area_id` zeigt immer auf
+   dasselbe `Member`; nur dessen Wert ändert sich, und nur über
+   `Member.set()`.
+   `Final` ist nur ein Typhinweis: Python ignoriert ihn zur Laufzeit, erst
+   `mypy`/`pyright` melden eine neue Zuweisung als Fehler. Wie verbindlich
+   diese Prüfung läuft, legt die Teststrategie fest.
 7. **Felder nur im Konstruktor:** Jedes Feld eines Objekts wird zwingend im
    Konstruktor angelegt, nie in einer anderen Methode oder von außen. Kein
    `__slots__`; abgesichert durch die Prüfwerkzeuge (Pylint
@@ -2182,7 +2189,10 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    einmaliger Umstellung des Speicherformats ins neue Dateiformat (3.9),
    u. a. `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
 8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
-   Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs).
+   Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs) und
+   welche Prüfwerkzeuge verpflichtend laufen (`mypy`/`pyright` für Typen und
+   `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
+   die Ausrichtung der Parameter).
 
 Danach folgen die Items im Detail: Entity, Category, Area mit
 Unterbereichen, Label, Person.
