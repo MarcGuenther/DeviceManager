@@ -253,11 +253,11 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 
 | Basisklasse | Abgeleitete Klassen |
 |---|---|
-| `Item` | `ItemDevice`, `ItemPerson`, `ItemCategory`, `ItemSettings` |
-| `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterPerson`, `SaveLoadAdapterCategory` |
-| `Service` | `ServiceDevice`, `ServicePerson`, `ServiceCategory`, `ServicePanel` |
-| `Api` | `ApiDevice`, `ApiCategory`, `ApiPanel` |
-| `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerLabel`, `ListenerSystem` |
+| `Item` | `ItemDevice`, `ItemEntity`, `ItemCategory`, `ItemSettings`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson` |
+| `SaveLoadAdapter` | `SaveLoadAdapterDevice`, `SaveLoadAdapterCategory`, `SaveLoadAdapterArea`, `SaveLoadAdapterSubArea`, `SaveLoadAdapterFloor`, `SaveLoadAdapterPerson` |
+| `Service` | `ServiceDevice`, `ServiceCategory`, `ServiceArea`, `ServiceFloor`, `ServicePerson`, `ServicePanel` |
+| `Api` | `ApiDevice`, `ApiCategory`, `ApiArea`, `ApiFloor`, `ApiPanel` |
+| `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerFloor`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `MemberKey` | `MemberKeySettable` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
@@ -397,7 +397,8 @@ custom_components/device_manager/
 │   │   └── converter_json_info.py                  class ConverterJsonInfo
 │   ├── entity/       (gleicher Aufbau wie device/; dazu item_entity__sync.py  class SyncEntity)
 │   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
-│   ├── area/         (ItemArea und ItemSubArea, folgt; dazu item_area__sync.py  class SyncArea)
+│   ├── area/         (ItemArea und ItemSubArea, siehe 2.5; dazu item_area__sync.py  class SyncArea)
+│   ├── floor/        (gleicher Aufbau wie device/, siehe 2.6)
 │   ├── label/        (gleicher Aufbau, folgt; dazu item_label__sync.py   class SyncLabel)
 │   └── person/       (gleicher Aufbau, folgt; dazu item_person__sync.py  class SyncPerson)
 │
@@ -727,7 +728,8 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Entität in HA gelöscht / mit alter ID zurück | `ListenerEntity` | `ServiceEntity.handle_removed(id)` / `handle_returned(id)` |
 | Gerät oder Kategorie der Entität von der Integration geändert | `ListenerEntity` | `ServiceEntity.handle_info_changed(…)` |
 | Person umbenannt oder gelöscht | `ListenerPerson` | `ServicePerson.handle_changed(id)` (verzögert) |
-| Bereich geändert oder gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` |
+| Bereich in HA geändert / gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` / `handle_removed(id)` |
+| Etage in HA geändert oder gelöscht | `ListenerFloor` | `ServiceFloor.handle_changed(id)` |
 | gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
 | HA gestartet, täglich | `ListenerSystem` | `ServiceDevice.purge_expired()` |
 
@@ -1154,7 +1156,7 @@ SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/item_s
 
 ServiceSettings  : Service                         items/settings/item_settings__service.py
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
-               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
@@ -1515,6 +1517,244 @@ Konstruktor, ein Eintrag in `OFFERS`.
 | nicht in sich selbst oder eine eigene Unterkategorie verschieben | `ServiceCategory` (über `load_ancestors`) |
 | Löschen: Unterkategorien rücken eine Ebene hoch, doppelte Namen bekommen „(2)“; Geräte fallen nach „Nicht zugeordnet“ (`SaveLoadAdapterDevice.load_by_category`) | `ServiceCategory` |
 
+<br>
+
+### 2.5 ItemArea und ItemSubArea (Festgelegt)
+
+**Ziel:** Bereiche und Unterbereiche – aufgebaut nach 3.4.1.
+
+- Ein **Bereich** ist ein HA-Bereich: `ItemArea`, nur HA-Member.
+- Einen **Unterbereich** gibt es nur im Device Manager: `ItemSubArea`, nur
+  DM-Member. Je nach Einstellung `subarea_mode` (2.2) hat er in HA
+  zusätzlich einen eigenen Bereich.
+
+Beide liegen in `items/area/` und teilen sich Service, Api, Listener und Sync
+(1.8). Heute steckt die Logik in `ha_sync.py`, die Daten in
+`store.sub_areas` und `store.sub_area_members`.
+
+```
+AreaMemberKey                                      items/area/item_area__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       FLOOR_ID
+
+ItemArea  : Item                                   items/area/item_area.py
+    Methoden:  None                                rename(str name)
+
+SubAreaMemberKey                                   items/area/item_sub_area__member_key.py
+    DM:        MemberKeySettable[str]              PARENT_ID
+               MemberKeySettable[str | None]       HA_AREA_ID
+               MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       HA_NAME
+
+ItemSubArea  : Item                                items/area/item_sub_area.py
+    Getter:    bool                                is_area
+               str                                 ha_base_name(str parent_name, EnumSubareaMode mode)
+               bool                                is_renamed_in_ha(str current_name)
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterArea  : SaveLoadAdapter[ItemArea]   items/area/item_area__save_load_adapter.py
+    Member:    AreaRegistry                        _area_registry
+    Methoden:  ItemArea                            create(str name, str | None icon, str | None floor_id)
+               None                                remove(ItemArea area)
+
+SaveLoadAdapterSubArea  : SaveLoadAdapter[ItemSubArea]   items/area/item_sub_area__save_load_adapter.py
+    Member:    SourceFile                          _source_file
+    Methoden:  list[ItemSubArea]                   load_children(str parent_id)
+               list[ItemSubArea]                   load_by_ha_area(str ha_area_id)
+               ItemSubArea                         create(str parent_id, str name, str | None icon, str | None color)
+               None                                remove(ItemSubArea sub_area)
+
+ServiceArea  : Service                             items/area/item_area__service.py
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterFloor                _save_load_adapter_floor
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemArea                      create(str name, str | None icon, str | None floor_id)
+               async None                          update(str area_id, dict[str, JsonValueType] values)
+               async None                          delete(str area_id, bool delete_subs)
+               async None                          move(str id, str | None parent_id, str | None floor_id)
+               async ItemSubArea                   create_sub(str parent_id, str name, str | None icon, str | None color)
+               async None                          update_sub(str sub_area_id, dict[str, JsonValueType] values)
+               async None                          delete_sub(str sub_area_id)
+               async None                          handle_changed(str ha_area_id)
+               async None                          handle_removed(str ha_area_id)
+
+SyncArea  : Sync                                   items/area/item_area__sync.py
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
+
+ApiArea  : Api                                     items/area/item_area__api.py
+    Member:    ServiceArea                         _service_area
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+               async None                          move(Connection connection, Msg msg)
+               async None                          create_sub(Connection connection, Msg msg)
+               async None                          update_sub(Connection connection, Msg msg)
+               async None                          delete_sub(Connection connection, Msg msg)
+
+ListenerArea  : Listener                           items/area/item_area__listener.py
+    Member:    ServiceArea                         _service_area
+    Methoden:  None                                _on_area_registry_updated(Event event)
+```
+
+<br>
+
+#### 2.5.1 Allgemein
+
+- **Hauptbereich** ist jedes `ItemArea`, auf das kein Unterbereich über
+  `HA_AREA_ID` zeigt. Auch der HA-Bereich eines Unterbereichs ist ein
+  `ItemArea`; das Panel zeigt ihn als Unterbereich.
+- **`id`:** `ItemArea` hat die ID des HA-Bereichs. `ItemSubArea` hat in
+  allen Modi eine eigene ID (`uuid4().hex`), auch wenn er in HA einen Bereich
+  hat. Das Panel spricht einen Unterbereich nur über diese ID an;
+  `find_sub_area(any_id)` entfällt. HA-Events kommen mit der ID des
+  HA-Bereichs und werden über `load_by_ha_area()` zugeordnet (höchstens ein
+  Treffer). Ältere Einträge, deren ID die des HA-Bereichs ist, bleiben
+  gültig.
+- **Etage:** `FLOOR_ID` setzt man am Hauptbereich. Die HA-Bereiche seiner
+  Unterbereiche liegen immer auf derselben Etage; das setzt `SyncArea`
+  (ersetzt `_set_children_floor`).
+- **Zugehörigkeit der Geräte** steht in allen Modi in
+  `DeviceMemberKey.SUB_AREA_ID` (siehe 2.1.3, 2.1.5).
+- **Frei setzbar:** `ICON`, `FLOOR_ID` (Bereich); `PARENT_ID`, `HA_AREA_ID`,
+  `ICON`, `COLOR`, `HA_NAME` (Unterbereich). Die Folgen in HA (Geräte, Namen,
+  Etage) zieht `SyncArea` nach.
+
+<br>
+
+#### 2.5.2 Unterbereiche in HA (`SyncArea`)
+
+`SyncArea` vergleicht den Sollzustand aus `ItemSubArea` und den Settings mit
+dem Istzustand in HA und gleicht in dieser Reihenfolge an:
+
+1. **HA-Bereich da oder nicht:** Verlangt der Modus eigene HA-Bereiche
+   (`prefixed`, `own_name`), legt er für jeden Unterbereich ohne
+   `HA_AREA_ID` einen an (`SaveLoadAdapterArea.create`); sonst löscht er
+   vorhandene (`remove`) und setzt `HA_AREA_ID` = `None`.
+2. **Name, Icon, Etage** der HA-Bereiche: Name aus `ha_base_name(parent_name,
+   mode)` – `prefixed` → „Schlafzimmer · Bett links“, `own_name` → „Bett
+   links“ –, bei Gleichheit mit anderen Bereichen mit Zähler; Icon des
+   Unterbereichs; Etage des Hauptbereichs. Den geschriebenen Namen merkt er
+   sich in `HA_NAME`.
+3. **Geräte:** Jedes Gerät mit `SUB_AREA_ID` kommt in den HA-Bereich des
+   Unterbereichs, sonst (Label-Modus, ohne eigenen Bereich) in den
+   Hauptbereich.
+
+Ein Wechsel des Modus ändert nur den Sollzustand; den Rest erledigt derselbe
+Ablauf. Heute steckt das in `async_apply_settings`, `_label_sub_to_area`,
+`_area_sub_to_label`, `_sync_area_names` und `_check_members`.
+
+<br>
+
+#### 2.5.3 Umbenennen in HA erkennen
+
+`HA_NAME` ist der Name, den `SyncArea` zuletzt in HA geschrieben hat. Heute
+steht er nur im Arbeitsspeicher (`_expected_area_names`) und geht bei einem
+Neustart verloren.
+
+`ServiceArea.handle_changed(ha_area_id)` lädt den Unterbereich über
+`load_by_ha_area()`. Ist `is_renamed_in_ha(name)` wahr, hat jemand den
+Bereich in HA umbenannt:
+
+- `prefixed`: Beginnt der neue Name mit „Hauptbereich · “, wird der Rest der
+  neue Kurzname (`rename`). Sonst wird der Unterbereich zu einem normalen
+  Bereich (Unterbereich löschen, HA-Bereich bleibt).
+- `own_name`: Der neue Name wird der Kurzname.
+
+<br>
+
+#### 2.5.4 Aufgaben im `ServiceArea`
+
+- `create(name, icon, floor_id)` – Hauptbereich in HA anlegen; prüft die
+  Etage (`SaveLoadAdapterFloor.exists`) und vergibt bei gleichem Namen einen
+  Zähler.
+- `update(area_id, values)` – Name, Icon, Etage eines Hauptbereichs.
+- `delete(area_id, delete_subs)` – Hauptbereich löschen; seine Unterbereiche
+  werden gelöscht oder zu Hauptbereichen.
+- `move(id, parent_id, floor_id)` – vier Fälle wie heute: Hauptbereich wird
+  Unterbereich, Unterbereich bekommt einen anderen Hauptbereich, Unterbereich
+  wird Hauptbereich, Hauptbereich wechselt nur die Etage.
+- `create_sub(…)`, `update_sub(sub_area_id, values)` – Unterbereich anlegen
+  bzw. ändern; den HA-Bereich dazu legt `SyncArea` an.
+- `delete_sub(sub_area_id)` – Geräte mit diesem `SUB_AREA_ID` kommen in den
+  Hauptbereich (`SaveLoadAdapterDevice.load_by_sub_area`), ein vorhandener
+  HA-Bereich wird gelöscht, dann der Unterbereich.
+- `handle_changed(ha_area_id)` – siehe 2.5.3.
+- `handle_removed(ha_area_id)` – in HA gelöscht: War es der HA-Bereich eines
+  Unterbereichs, wird der Unterbereich gelöscht. War es ein Hauptbereich,
+  werden seine Unterbereiche mit eigenem HA-Bereich zu normalen Bereichen,
+  die übrigen werden gelöscht. Die Geräte verlieren dabei ihr
+  `SUB_AREA_ID`.
+
+<br>
+
+#### 2.5.5 Wer prüft was
+
+| Regel | prüft |
+|---|---|
+| Name nicht leer, höchstens 50 Zeichen | Item (`rename`, sonst `ErrorRule`) |
+| Name unter allen HA-Bereichen nur einmal, sonst Zähler „(2)“ | `ServiceArea` (Hauptbereiche), `SyncArea` (HA-Bereiche der Unterbereiche) |
+| Unterbereich nur unter einem Hauptbereich; ein Bereich mit Unterbereichen wird kein Unterbereich; nicht in sich selbst | `ServiceArea` |
+| Etage existiert | `ServiceArea` (`SaveLoadAdapterFloor.exists`) |
+
+<br>
+
+### 2.6 ItemFloor (Festgelegt)
+
+**Ziel:** Eine Etage aus HA – ein vollständiges Item nach 3.4.1, nur
+HA-Member. Heute liest der Prototyp Etagen nur für die Auswahl beim Bereich;
+künftig soll der Device Manager Etagen auch anlegen, ändern und löschen.
+
+```
+FloorMemberKey                                     items/floor/item_floor__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[int | None]       LEVEL
+
+ItemFloor  : Item                                  items/floor/item_floor.py
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
+    Member:    FloorRegistry                       _floor_registry
+    Methoden:  bool                                exists(str floor_id)
+               ItemFloor                           create(str name, str | None icon, int | None level)
+               None                                remove(ItemFloor floor)
+
+ServiceFloor  : Service                            items/floor/item_floor__service.py
+    Member:    SaveLoadAdapterFloor                _save_load_adapter_floor
+    Methoden:  async ItemFloor                     create(str name, str | None icon, int | None level)
+               async None                          update(str floor_id, dict[str, JsonValueType] values)
+               async None                          delete(str floor_id)
+               async None                          handle_changed(str floor_id)
+
+ApiFloor  : Api                                    items/floor/item_floor__api.py
+    Member:    ServiceFloor                        _service_floor
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+
+ListenerFloor  : Listener                          items/floor/item_floor__listener.py
+    Member:    ServiceFloor                        _service_floor
+    Methoden:  None                                _on_floor_registry_updated(Event event)
+```
+
+- **`id`:** die ID der Etage in HA.
+- **Name** nicht leer, höchstens 50 Zeichen (Item, `rename`); unter allen
+  Etagen nur einmal, sonst Zähler (`ServiceFloor`).
+- **Löschen:** HA setzt `floor_id` seiner Bereiche selbst auf `None`; die
+  HA-Bereiche der Unterbereiche folgen ihrem Hauptbereich über `SyncArea`.
+- **`handle_changed(floor_id)`:** Etage in HA geändert oder gelöscht. Die
+  Work ist leer; der Rahmen lässt die Syncs laufen und meldet dem Panel die
+  Änderung.
+- **Panel:** Die Befehle `floor/create`, `floor/update`, `floor/delete` sind
+  neu; wie das Panel Etagen bearbeitet, wird bei der Umsetzung festgelegt.
+
 ---
 
 <br>
@@ -1584,6 +1824,8 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
   zusammengefasst sind
 - `load_by_category(category_id)` – alle Geräte einer Kategorie (z. B. beim
   Löschen der Kategorie)
+- `load_by_sub_area(sub_area_id)` – alle Geräte eines Unterbereichs (z. B.
+  beim Löschen des Unterbereichs, in `SyncArea`)
 - Für die Infos (Quelle `INFO`) ist der SaveLoadAdapter die **Factory** (siehe 3.5): eigenes Gerät →
   `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
   sonst `InfoIntegration`
@@ -1655,6 +1897,8 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterFloor                _save_load_adapter_floor
                SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
@@ -2006,6 +2250,7 @@ SyncPerson  : Sync                                 items/person/item_person__syn
 
 SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSettings             _save_load_adapter_settings
 
@@ -2014,7 +2259,7 @@ SyncLabel  : Sync                                  items/label/item_label__sync.
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterCategory             _save_load_adapter_category
-               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterSettings             _save_load_adapter_settings
 ```
 
@@ -2101,7 +2346,7 @@ SourceFile                                         framework/source/source_file.
   "entities":       { "7f3e…": { "device_pinned": true, "info": { "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } } },
   "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "position": 2, "offer_areas": true } },
   "persons":        { "marc": { "color": "blue", "icon": "mdi:account" } },
-  "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", … } },
+  "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", "ha_area_id": "schlafzimmer_bett_links", "ha_name": "Schlafzimmer · Bett links", … } },
   "managed_labels": { "person:marc": { "label_id": "marc", "created": true } },
   "settings":       { "main": { "subarea_mode": "prefixed", "person_labels": true, … } }
 }
@@ -2113,7 +2358,7 @@ SourceFile                                         framework/source/source_file.
 | `entities` | `SaveLoadAdapterEntity` | `overrides.entities`, `overrides.originals.entities` |
 | `categories` | `SaveLoadAdapterCategory` | `categories` (Liste) |
 | `persons` | `SaveLoadAdapterPerson` | `person_colors`, `person_icons` |
-| `sub_areas` | `SaveLoadAdapterArea` | `sub_areas` |
+| `sub_areas` | `SaveLoadAdapterSubArea` | `sub_areas` |
 | `managed_labels` | `SaveLoadAdapterLabel` | `managed_labels` |
 | `settings` | `SaveLoadAdapterSettings` | `settings` |
 
@@ -2191,15 +2436,15 @@ ListenerDevice  : Listener                         items/device/item_device__lis
     Methoden:  None                                _on_device_registry_updated(Event event)
 
 ListenerPerson  : Listener                         items/person/item_person__listener.py
-ListenerArea    : Listener                         items/area/item_area__listener.py
 ListenerLabel   : Listener                         items/label/item_label__listener.py
 ListenerSystem  : Listener                         framework/listener/listener_system.py
 ```
 
 - `start()` meldet die Events an (beim Einrichten), `stop()` meldet sie ab
   (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
-- Member und Methoden von `ListenerPerson`, `ListenerArea`, `ListenerLabel`
-  und `ListenerSystem` folgen bei den jeweiligen Items.
+- Member und Methoden von `ListenerPerson`, `ListenerLabel` und
+  `ListenerSystem` folgen bei den jeweiligen Items; `ListenerArea` und
+  `ListenerFloor` stehen in 2.5 und 2.6.
 
 <br>
 
@@ -2599,7 +2844,119 @@ ApiCategory  : Api                                 items/category/item_category_
 
 <br>
 
-### 4.7 Syncs und Services ohne Item
+### 4.7 Area
+
+```
+AreaMemberKey                                      items/area/item_area__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       FLOOR_ID
+
+ItemArea  : Item                                   items/area/item_area.py
+    Methoden:  None                                rename(str name)
+
+SubAreaMemberKey                                   items/area/item_sub_area__member_key.py
+    DM:        MemberKeySettable[str]              PARENT_ID
+               MemberKeySettable[str | None]       HA_AREA_ID
+               MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[str | None]       HA_NAME
+
+ItemSubArea  : Item                                items/area/item_sub_area.py
+    Getter:    bool                                is_area
+               str                                 ha_base_name(str parent_name, EnumSubareaMode mode)
+               bool                                is_renamed_in_ha(str current_name)
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterArea  : SaveLoadAdapter[ItemArea]   items/area/item_area__save_load_adapter.py
+    Member:    AreaRegistry                        _area_registry
+    Methoden:  ItemArea                            create(str name, str | None icon, str | None floor_id)
+               None                                remove(ItemArea area)
+
+SaveLoadAdapterSubArea  : SaveLoadAdapter[ItemSubArea]   items/area/item_sub_area__save_load_adapter.py
+    Member:    SourceFile                          _source_file
+    Methoden:  list[ItemSubArea]                   load_children(str parent_id)
+               list[ItemSubArea]                   load_by_ha_area(str ha_area_id)
+               ItemSubArea                         create(str parent_id, str name, str | None icon, str | None color)
+               None                                remove(ItemSubArea sub_area)
+
+ServiceArea  : Service                             items/area/item_area__service.py
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterFloor                _save_load_adapter_floor
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemArea                      create(str name, str | None icon, str | None floor_id)
+               async None                          update(str area_id, dict[str, JsonValueType] values)
+               async None                          delete(str area_id, bool delete_subs)
+               async None                          move(str id, str | None parent_id, str | None floor_id)
+               async ItemSubArea                   create_sub(str parent_id, str name, str | None icon, str | None color)
+               async None                          update_sub(str sub_area_id, dict[str, JsonValueType] values)
+               async None                          delete_sub(str sub_area_id)
+               async None                          handle_changed(str ha_area_id)
+               async None                          handle_removed(str ha_area_id)
+
+SyncArea  : Sync                                   items/area/item_area__sync.py
+    Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
+
+ApiArea  : Api                                     items/area/item_area__api.py
+    Member:    ServiceArea                         _service_area
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+               async None                          move(Connection connection, Msg msg)
+               async None                          create_sub(Connection connection, Msg msg)
+               async None                          update_sub(Connection connection, Msg msg)
+               async None                          delete_sub(Connection connection, Msg msg)
+
+ListenerArea  : Listener                           items/area/item_area__listener.py
+    Member:    ServiceArea                         _service_area
+    Methoden:  None                                _on_area_registry_updated(Event event)
+```
+
+<br>
+
+### 4.8 Floor
+
+```
+FloorMemberKey                                     items/floor/item_floor__member_key.py
+    HA:        MemberKey[str]                      NAME
+               MemberKeySettable[str | None]       ICON
+               MemberKeySettable[int | None]       LEVEL
+
+ItemFloor  : Item                                  items/floor/item_floor.py
+    Methoden:  None                                rename(str name)
+
+SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
+    Member:    FloorRegistry                       _floor_registry
+    Methoden:  bool                                exists(str floor_id)
+               ItemFloor                           create(str name, str | None icon, int | None level)
+               None                                remove(ItemFloor floor)
+
+ServiceFloor  : Service                            items/floor/item_floor__service.py
+    Member:    SaveLoadAdapterFloor                _save_load_adapter_floor
+    Methoden:  async ItemFloor                     create(str name, str | None icon, int | None level)
+               async None                          update(str floor_id, dict[str, JsonValueType] values)
+               async None                          delete(str floor_id)
+               async None                          handle_changed(str floor_id)
+
+ApiFloor  : Api                                    items/floor/item_floor__api.py
+    Member:    ServiceFloor                        _service_floor
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+
+ListenerFloor  : Listener                          items/floor/item_floor__listener.py
+    Member:    ServiceFloor                        _service_floor
+    Methoden:  None                                _on_floor_registry_updated(Event event)
+```
+
+<br>
+
+### 4.9 Syncs und Services ohne Item
 
 ```
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
@@ -2612,6 +2969,7 @@ SyncPerson  : Sync                                 items/person/item_person__syn
 
 SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSettings             _save_load_adapter_settings
 
@@ -2620,7 +2978,7 @@ SyncLabel  : Sync                                  items/label/item_label__sync.
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterCategory             _save_load_adapter_category
-               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterSettings             _save_load_adapter_settings
 
 ServicePanel  : Service                            panel/service_panel.py
@@ -2628,6 +2986,8 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterFloor                _save_load_adapter_floor
                SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
@@ -2640,7 +3000,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 <br>
 
-### 4.8 Settings
+### 4.10 Settings
 
 ```
 SettingsMemberKey                                  items/settings/item_settings__member_key.py
@@ -2660,7 +3020,7 @@ SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/item_s
 
 ServiceSettings  : Service                         items/settings/item_settings__service.py
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
-               SaveLoadAdapterArea                 _save_load_adapter_area
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
@@ -2673,7 +3033,7 @@ ApiSettings  : Api                                 items/settings/item_settings_
 
 <br>
 
-### 4.9 Composition Root
+### 4.11 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
@@ -2721,8 +3081,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
    die Ausrichtung der Parameter).
 
-Danach folgen die Items im Detail: Entity, Category, Area mit
-Unterbereichen, Label, Person.
+Items im Detail: Device, Settings, Entity, Category, Area mit Unterbereichen
+und Floor sind beschrieben (2.1–2.6); es folgen Label und Person.
 
 ---
 
