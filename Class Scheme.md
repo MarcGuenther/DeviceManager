@@ -36,6 +36,38 @@ zu eins abbilden.
 Klassennamen sind englisch (wie in Home Assistant und Python),
 Kommentare und Docstrings dürfen deutsch sein.
 
+**Parameter umbrechen** (bei Definitionen und Aufrufen):
+
+- Der erste Parameter steht direkt hinter `(`; bei Methoden ist das `self`,
+  mit `*` dahinter, wenn nur Schlüsselwort-Parameter folgen.
+- Jeder weitere Parameter steht in einer eigenen Zeile, exakt in der Spalte
+  des ersten (PEP 8: „aligned with opening delimiter“).
+- Die schließende Klammer steht hinter dem letzten Parameter, ohne Komma
+  davor.
+- Mit nur einem Parameter bleibt alles in einer Zeile
+  (`def start(self) -> None:`).
+
+```python
+class ServiceDevice(Service):
+    def __init__(self, *,
+                 lock: asyncio.Lock,
+                 syncs: tuple[Sync, ...],
+                 source_file: SourceFile,
+                 save_load_adapter_device: SaveLoadAdapterDevice,
+                 save_load_adapter_category: SaveLoadAdapterCategory,
+                 save_load_adapter_person: SaveLoadAdapterPerson) -> None:
+        super().__init__(lock=lock,
+                         syncs=syncs,
+                         source_file=source_file)
+        self._save_load_adapter_device: Final = save_load_adapter_device
+        self._save_load_adapter_category: Final = save_load_adapter_category
+        self._save_load_adapter_person: Final = save_load_adapter_person
+```
+
+Kein automatischer Formatierer: `ruff format` und `black` können diese Form
+nicht und würden sie umbauen. Der Stil wird beim Schreiben eingehalten,
+`ruff check` prüft die Ausrichtung.
+
 <br>
 
 ### 1.2 Verweise auf andere Items (Festgelegt)
