@@ -332,79 +332,79 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 custom_components/device_manager/
 │
 ├── __init__.py, manifest.json, config_flow.py, const.py, …   (von HA vorgegeben)
-├── device_manager.py                     class DeviceManager   (Composition Root)
+├── device_manager.py                               class DeviceManager   (Composition Root)
 │
-├── framework/                            Basisklassen und ihre Helfer
+├── framework/                                      Basisklassen und ihre Helfer
 │   ├── __init__.py
 │   ├── item/
 │   │   ├── __init__.py
-│   │   ├── item.py                       class Item
-│   │   ├── member.py                     class Member
-│   │   ├── member_key.py                 class MemberKey
-│   │   ├── member_key_settable.py        class MemberKeySettable
-│   │   └── enum_member_source.py         class EnumMemberSource
+│   │   ├── item.py                                 class Item
+│   │   ├── member.py                               class Member
+│   │   ├── member_key.py                           class MemberKey
+│   │   ├── member_key_settable.py                  class MemberKeySettable
+│   │   └── enum_member_source.py                   class EnumMemberSource
 │   ├── converter/
 │   │   ├── __init__.py
-│   │   ├── converter_json.py             class ConverterJson     (abstrakt)
-│   │   ├── converter_json_str.py         class ConverterJsonStr
-│   │   ├── converter_json_datetime.py    class ConverterJsonDatetime
-│   │   └── converter_json_frozenset.py   class ConverterJsonFrozenset
+│   │   ├── converter_json.py                       class ConverterJson     (abstrakt)
+│   │   ├── converter_json_str.py                   class ConverterJsonStr
+│   │   ├── converter_json_datetime.py              class ConverterJsonDatetime
+│   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
 │   ├── save_load_adapter/
 │   │   ├── __init__.py
-│   │   └── save_load_adapter.py          class SaveLoadAdapter
+│   │   └── save_load_adapter.py                    class SaveLoadAdapter
 │   ├── service/
 │   │   ├── __init__.py
-│   │   └── service.py                    class Service
+│   │   └── service.py                              class Service
 │   ├── api/
 │   │   ├── __init__.py
-│   │   ├── api.py                        class Api
-│   │   └── api_command.py                Decorator command()
+│   │   ├── api.py                                  class Api
+│   │   └── api_command.py                          Decorator command()
 │   ├── listener/
 │   │   ├── __init__.py
-│   │   ├── listener.py                   class Listener
-│   │   └── listener_system.py            class ListenerSystem
+│   │   ├── listener.py                             class Listener
+│   │   └── listener_system.py                      class ListenerSystem
 │   ├── sync/
 │   │   ├── __init__.py
-│   │   └── sync.py                       class Sync
+│   │   └── sync.py                                 class Sync
 │   ├── source/
 │   │   ├── __init__.py
-│   │   ├── source_file.py                class SourceFile
-│   │   └── enum_source_file_section.py   class EnumSourceFileSection
+│   │   ├── source_file.py                          class SourceFile
+│   │   └── enum_source_file_section.py             class EnumSourceFileSection
 │   └── error/
 │       ├── __init__.py
-│       ├── error.py                      class Error
-│       ├── error_not_found.py            class ErrorNotFound
-│       ├── error_rule.py                 class ErrorRule
-│       ├── error_relation.py             class ErrorRelation
-│       └── error_source.py               class ErrorSource
+│       ├── error.py                                class Error
+│       ├── error_not_found.py                      class ErrorNotFound
+│       ├── error_rule.py                           class ErrorRule
+│       ├── error_relation.py                       class ErrorRelation
+│       └── error_source.py                         class ErrorSource
 │
-├── items/                                ein Ordner je Item
+├── items/                                          ein Ordner je Item
 │   ├── __init__.py
 │   ├── device/
 │   │   ├── __init__.py
-│   │   ├── device_member_key.py          class DeviceMemberKey
-│   │   ├── item_device.py                class ItemDevice
-│   │   ├── service_device.py             class ServiceDevice
-│   │   ├── save_load_adapter_device.py   class SaveLoadAdapterDevice
-│   │   ├── api_device.py                 class ApiDevice
-│   │   └── listener_device.py            class ListenerDevice
-│   ├── info/                             Baustein, von mehreren Items genutzt
+│   │   ├── item_device.py                          class ItemDevice
+│   │   ├── item_device__api.py                     class ApiDevice
+│   │   ├── item_device__listener.py                class ListenerDevice
+│   │   ├── item_device__member_key.py              class DeviceMemberKey
+│   │   ├── item_device__save_load_adapter.py       class SaveLoadAdapterDevice
+│   │   └── item_device__service.py                 class ServiceDevice
+│   ├── info/                                       Baustein, von mehreren Items genutzt
 │   │   ├── __init__.py
-│   │   ├── info.py                       class Info              (abstrakt)
-│   │   ├── info_own.py                   class InfoOwn
-│   │   ├── info_integration.py           class InfoIntegration
-│   │   ├── info_overridden.py            class InfoOverridden
-│   │   └── converter_json_info.py        class ConverterJsonInfo
-│   ├── entity/       (gleicher Aufbau wie device/; dazu sync_entity.py  class SyncEntity)
+│   │   ├── info.py                                 class Info              (abstrakt)
+│   │   ├── info_own.py                             class InfoOwn
+│   │   ├── info_integration.py                     class InfoIntegration
+│   │   ├── info_overridden.py                      class InfoOverridden
+│   │   └── converter_json_info.py                  class ConverterJsonInfo
+│   ├── entity/       (gleicher Aufbau wie device/; dazu item_entity__sync.py  class SyncEntity)
 │   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
-│   ├── area/         (gleicher Aufbau, folgt; dazu sync_area.py    class SyncArea)
-│   ├── label/        (gleicher Aufbau, folgt; dazu sync_label.py   class SyncLabel)
-│   └── person/       (gleicher Aufbau, folgt; dazu sync_person.py  class SyncPerson)
+│   ├── area/         (gleicher Aufbau, folgt; dazu item_area__sync.py    class SyncArea)
+│   ├── label/        (gleicher Aufbau, folgt; dazu item_label__sync.py   class SyncLabel)
+│   └── person/       (gleicher Aufbau, folgt; dazu item_person__sync.py  class SyncPerson)
 │
-├── panel/                                Daten fürs Panel (kein Item)
+├── panel/                                          Daten fürs Panel (kein Item)
 │   ├── __init__.py
-│   ├── service_panel.py                  class ServicePanel
-│   └── api_panel.py                      class ApiPanel
+│   ├── service_panel.py                            class ServicePanel
+│   └── api_panel.py                                class ApiPanel
 ```
 
 Die Settings sind ein Item (siehe 2.2) und liegen in `items/settings/`:
@@ -412,21 +412,31 @@ Die Settings sind ein Item (siehe 2.2) und liegen in `items/settings/`:
 ```
 items/settings/
 ├── __init__.py
-├── enum/
-│   ├── __init__.py
-│   └── enum_subarea_mode.py              class EnumSubareaMode
-├── settings_member_key.py                class SettingsMemberKey
-├── item_settings.py                      class ItemSettings
-├── service_settings.py                   class ServiceSettings
-├── save_load_adapter_settings.py         class SaveLoadAdapterSettings
-└── api_settings.py                       class ApiSettings
+├── item_settings.py                        class ItemSettings
+├── item_settings__api.py                   class ApiSettings
+├── item_settings__enum_subarea_mode.py     class EnumSubareaMode
+├── item_settings__member_key.py            class SettingsMemberKey
+├── item_settings__save_load_adapter.py     class SaveLoadAdapterSettings
+└── item_settings__service.py               class ServiceSettings
 ```
 
 - **Ordner und Dateien in snake_case** (in Python sind sie Module, PEP 8).
-  Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`.
-- **Eine Klasse pro Datei**, der Dateiname entspricht dem Klassennamen.
-- **Ein Item ist eine Datei** `item_<name>.py`, seine Schlüssel stehen in
-  `<name>_member_key.py`. Die Quelle eines Members legt sein Schlüssel fest
+  Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`,
+  `ServiceDevice` in `item_device__service.py`.
+- **Eine Klasse pro Datei.** Unter `framework/` und in Bausteinen wie
+  `info/` und `panel/` entspricht der Dateiname dem Klassennamen
+  (`save_load_adapter.py`).
+- **Dateien unter `items/`: erst das Item, dann die Rolle**, getrennt durch
+  **zwei Unterstriche**: `item_<item>__<rolle>.py`, z. B.
+  `item_sub_area__save_load_adapter.py` für `SaveLoadAdapterSubArea`. Der
+  Klassenname bleibt wie in 1.6 (Rolle vorn). So stehen alle Dateien eines
+  Items in der Dateiliste direkt hintereinander, und der doppelte Unterstrich
+  zeigt, wo das Item aufhört (`sub_area`) und die Rolle anfängt. Das Item
+  selbst steht in `item_<item>.py` ohne Rolle und deshalb vorn.
+  `__` mitten im Namen hat in Python keine Sonderbedeutung (nur Namen wie
+  `__init__.py`, die damit beginnen und enden).
+- **Ein Item ist eine Datei** `item_<item>.py`, seine Schlüssel stehen in
+  `item_<item>__member_key.py`. Die Quelle eines Members legt sein Schlüssel fest
   (siehe 3.4), nicht die Datei;
   eine Aufteilung nach Quellen ist deshalb nicht nötig. In der Datei stehen
   die Member nach Quellen geordnet (siehe 1.3). Wird eine Item-Klasse später
@@ -434,9 +444,9 @@ items/settings/
 - **`framework/`** enthält je Basisklasse einen Ordner. Weitere Klassen, die
   zu einer Basisklasse gehören, kommen mit in deren Ordner.
 - **`items/`** enthält je Item einen Ordner. Darin liegen Item, Service,
-  SaveLoadAdapter, Api, Listener und `<Item>MemberKey` des Items direkt,
-  Enums für Werte (z. B. `EnumSubareaMode`) im Unterordner `enum/`. Das `__init__.py` des Item-Ordners bündelt die
-  Klassen:
+  SaveLoadAdapter, Api, Listener, Sync, `<Item>MemberKey` und Enums für
+  Werte (z. B. `item_settings__enum_subarea_mode.py`) direkt, ohne
+  Unterordner. Das `__init__.py` des Item-Ordners bündelt die Klassen:
   `from .items.device import ItemDevice, ServiceDevice, SaveLoadAdapterDevice`
 - **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
   `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
@@ -839,12 +849,12 @@ class ItemDevice(Item): ...
 ```
 
 Jeder Member hat einen typisierten Schlüssel `MemberKey[T]` in
-`DeviceMemberKey` (`items/device/device_member_key.py`) und wird im
+`DeviceMemberKey` (`items/device/item_device__member_key.py`) und wird im
 Konstruktor mit `_add_member()` angelegt; gelesen wird mit
 `device.get(DeviceMemberKey.…)` (siehe 3.4, 3.6):
 
 ```
-DeviceMemberKey                                    items/device/device_member_key.py
+DeviceMemberKey                                    items/device/item_device__member_key.py
     HA:        MemberKey[str]                      NAME
                MemberKey[str | None]               NAME_BY_USER
                MemberKeySettable[str | None]       AREA_ID
@@ -1110,7 +1120,7 @@ EnumSubareaMode
 ```
 
 ```
-SettingsMemberKey                                  items/settings/settings_member_key.py
+SettingsMemberKey                                  items/settings/item_settings__member_key.py
     DM:        MemberKeySettable[EnumSubareaMode]  SUBAREA_MODE
                MemberKeySettable[str | None]       SUBAREA_COLOR
                MemberKeySettable[bool]             PERSON_LABELS
@@ -1121,18 +1131,18 @@ SettingsMemberKey                                  items/settings/settings_membe
 ItemSettings  : Item                               items/settings/item_settings.py
     Getter:    bool                                subareas_are_areas
 
-SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
+SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/item_settings__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  ItemSettings                        load_main()
 
-ServiceSettings  : Service                         items/settings/service_settings.py
+ServiceSettings  : Service                         items/settings/item_settings__service.py
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
                SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 
-ApiSettings  : Api                                 items/settings/api_settings.py
+ApiSettings  : Api                                 items/settings/item_settings__api.py
     Member:    ServiceSettings                     _service_settings
     Methoden:  async None                          preview(Connection connection, Msg msg)
                async None                          update(Connection connection, Msg msg)
@@ -1201,7 +1211,7 @@ Die bisherige Ausnahme entfällt:
 `overrides.originals.entities`.
 
 ```
-EntityMemberKey                                    items/entity/entity_member_key.py
+EntityMemberKey                                    items/entity/item_entity__member_key.py
     HA:        MemberKey[str]                      ENTITY_ID
                MemberKey[str | None]               NAME
                MemberKey[str | None]               ORIGINAL_NAME
@@ -1231,13 +1241,13 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/save_load_adapter_entity.py
+SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
     Methoden:  list[ItemEntity]                    load_by_device(str device_id)
                None                                purge(ItemEntity entity)
 
-ServiceEntity  : Service                           items/entity/service_entity.py
+ServiceEntity  : Service                           items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label
@@ -1249,16 +1259,16 @@ ServiceEntity  : Service                           items/entity/service_entity.p
                async None                          handle_info_changed(str entity_id, MemberKey[Info] key, str | None value)
                async None                          purge_expired()
 
-SyncEntity  : Sync                                 items/entity/sync_entity.py
+SyncEntity  : Sync                                 items/entity/item_entity__sync.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
 
-ApiEntity  : Api                                   items/entity/api_entity.py
+ApiEntity  : Api                                   items/entity/item_entity__api.py
     Member:    ServiceEntity                       _service_entity
     Methoden:  async None                          move(Connection connection, Msg msg)
                async None                          set_labels(Connection connection, Msg msg)
 
-ListenerEntity  : Listener                         items/entity/listener_entity.py
+ListenerEntity  : Listener                         items/entity/item_entity__listener.py
     Member:    ServiceEntity                       _service_entity
     Methoden:  None                                _on_entity_registry_updated(Event event)
 ```
@@ -1348,7 +1358,7 @@ keine Aufbewahrung, kein Listener. Die Kategorie-Labels in HA pflegt
 `SyncLabel`.
 
 ```
-CategoryMemberKey                                  items/category/category_member_key.py
+CategoryMemberKey                                  items/category/item_category__member_key.py
     DM:        MemberKey[str]                      NAME
                MemberKeySettable[str]              ICON
                MemberKey[str | None]               PARENT_ID
@@ -1368,14 +1378,14 @@ ItemCategory  : Item                               items/category/item_category.
     Methoden:  None                                rename(str name)
                None                                move_to(str | None parent_id, int position)
 
-SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
+SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/item_category__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  list[ItemCategory]                  load_children(str | None parent_id)
                tuple[ItemCategory, ...]            load_ancestors(str category_id)
                ItemCategory                        create(str name, str | None icon, str | None parent_id, int position)
                None                                remove(ItemCategory category)
 
-ServiceCategory  : Service                         items/category/service_category.py
+ServiceCategory  : Service                         items/category/item_category__service.py
     Member:    SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterDevice               _save_load_adapter_device
     Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
@@ -1384,7 +1394,7 @@ ServiceCategory  : Service                         items/category/service_catego
                async None                          delete(str category_id)
                async None                          create_defaults()
 
-ApiCategory  : Api                                 items/category/api_category.py
+ApiCategory  : Api                                 items/category/item_category__api.py
     Member:    ServiceCategory                     _service_category
     Methoden:  async None                          create(Connection connection, Msg msg)
                async None                          update(Connection connection, Msg msg)
@@ -1543,7 +1553,7 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 `DEVICES`).
 
 ```
-SaveLoadAdapterDevice                              items/device/save_load_adapter_device.py
+SaveLoadAdapterDevice                              items/device/item_device__save_load_adapter.py
     Member:    DeviceRegistry                      _device_registry
                SourceFile                          _source_file
 ```
@@ -1816,7 +1826,7 @@ Jedes Item folgt derselben Grundlogik wie `ItemDevice`. Jedes neue Item wird
 an dieser Liste geprüft:
 
 - **Schlüssel:** eine Klasse `<Item>MemberKey` in
-  `items/<item>/<item>_member_key.py` mit je Member einer Konstante
+  `items/<item>/item_<item>__member_key.py` mit je Member einer Konstante
   `MemberKey[T]`, geordnet nach Quelle: HA, DM, Info. Member ohne Regeln
   bekommen `MemberKeySettable[T]`.
 - **Member:** im Konstruktor je Schlüssel eine Zeile `self._add_member(…)`,
@@ -1973,16 +1983,16 @@ Injection; welche, legt jede abgeleitete Klasse fest.
 Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
 
-SyncPerson  : Sync                                 items/person/sync_person.py
+SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
 
-SyncArea  : Sync                                   items/area/sync_area.py
+SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSettings             _save_load_adapter_settings
 
-SyncLabel  : Sync                                  items/label/sync_label.py
+SyncLabel  : Sync                                  items/label/item_label__sync.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterPerson               _save_load_adapter_person
@@ -2112,7 +2122,7 @@ Methode je WebSocket-Befehl.
 Api  (abstrakt)                                    framework/api/api.py
     Methoden:  async None                          _answer(Connection connection, Msg msg, Callable[[], Awaitable[JsonValueType]] call)
 
-ApiDevice  : Api                                   items/device/api_device.py
+ApiDevice  : Api                                   items/device/item_device__api.py
     Member:    ServiceDevice                       _service_device
     Methoden:  async None                          assign_person(Connection connection, Msg msg)
                async None                          set_area(Connection connection, Msg msg)
@@ -2159,13 +2169,13 @@ Listener  (abstrakt)                               framework/listener/listener.p
                None                                _call(Callable[[], Awaitable[None]] call)
                None                                _call_delayed(str key, Callable[[], Awaitable[None]] call)
 
-ListenerDevice  : Listener                         items/device/listener_device.py
+ListenerDevice  : Listener                         items/device/item_device__listener.py
     Member:    ServiceDevice                       _service_device
     Methoden:  None                                _on_device_registry_updated(Event event)
 
-ListenerPerson  : Listener                         items/person/listener_person.py
-ListenerArea    : Listener                         items/area/listener_area.py
-ListenerLabel   : Listener                         items/label/listener_label.py
+ListenerPerson  : Listener                         items/person/item_person__listener.py
+ListenerArea    : Listener                         items/area/item_area__listener.py
+ListenerLabel   : Listener                         items/label/item_label__listener.py
 ListenerSystem  : Listener                         framework/listener/listener_system.py
 ```
 
@@ -2267,7 +2277,7 @@ EnumSourceFileSection                              framework/source/enum_source_
     MANAGED_LABELS
     SETTINGS
 
-EnumSubareaMode                                    items/settings/enum/enum_subarea_mode.py
+EnumSubareaMode                                    items/settings/item_settings__enum_subarea_mode.py
     PREFIXED
     OWN_NAME
     LABEL
@@ -2384,7 +2394,7 @@ ConverterJsonInfo  : ConverterJson[Info]           items/info/converter_json_inf
 ### 4.4 Device
 
 ```
-DeviceMemberKey                                    items/device/device_member_key.py
+DeviceMemberKey                                    items/device/item_device__member_key.py
     HA:        MemberKey[str]                      NAME
                MemberKey[str | None]               NAME_BY_USER
                MemberKeySettable[str | None]       AREA_ID
@@ -2431,7 +2441,7 @@ ItemDevice  : Item                                 items/device/item_device.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-ServiceDevice  : Service                           items/device/service_device.py
+ServiceDevice  : Service                           items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
     Methoden:  async None                          set_area(list[str] device_ids, str target)
                async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
@@ -2445,13 +2455,13 @@ ServiceDevice  : Service                           items/device/service_device.p
                async None                          handle_info_changed(str device_id, MemberKey[Info] key, str | None value)
                async None                          purge_expired()
 
-ApiDevice  : Api                                   items/device/api_device.py
+ApiDevice  : Api                                   items/device/item_device__api.py
     Member:    ServiceDevice                       _service_device
     Methoden:  async None                          assign_person(Connection connection, Msg msg)
                async None                          set_area(Connection connection, Msg msg)
                async None                          merge(Connection connection, Msg msg)
 
-ListenerDevice  : Listener                         items/device/listener_device.py
+ListenerDevice  : Listener                         items/device/item_device__listener.py
     Member:    ServiceDevice                       _service_device
     Methoden:  None                                _on_device_registry_updated(Event event)
 ```
@@ -2461,7 +2471,7 @@ ListenerDevice  : Listener                         items/device/listener_device.
 ### 4.5 Entity
 
 ```
-EntityMemberKey                                    items/entity/entity_member_key.py
+EntityMemberKey                                    items/entity/item_entity__member_key.py
     HA:        MemberKey[str]                      ENTITY_ID
                MemberKey[str | None]               NAME
                MemberKey[str | None]               ORIGINAL_NAME
@@ -2491,13 +2501,13 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/save_load_adapter_entity.py
+SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
     Methoden:  list[ItemEntity]                    load_by_device(str device_id)
                None                                purge(ItemEntity entity)
 
-ServiceEntity  : Service                           items/entity/service_entity.py
+ServiceEntity  : Service                           items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label
@@ -2509,12 +2519,12 @@ ServiceEntity  : Service                           items/entity/service_entity.p
                async None                          handle_info_changed(str entity_id, MemberKey[Info] key, str | None value)
                async None                          purge_expired()
 
-ApiEntity  : Api                                   items/entity/api_entity.py
+ApiEntity  : Api                                   items/entity/item_entity__api.py
     Member:    ServiceEntity                       _service_entity
     Methoden:  async None                          move(Connection connection, Msg msg)
                async None                          set_labels(Connection connection, Msg msg)
 
-ListenerEntity  : Listener                         items/entity/listener_entity.py
+ListenerEntity  : Listener                         items/entity/item_entity__listener.py
     Member:    ServiceEntity                       _service_entity
     Methoden:  None                                _on_entity_registry_updated(Event event)
 ```
@@ -2524,7 +2534,7 @@ ListenerEntity  : Listener                         items/entity/listener_entity.
 ### 4.6 Category
 
 ```
-CategoryMemberKey                                  items/category/category_member_key.py
+CategoryMemberKey                                  items/category/item_category__member_key.py
     DM:        MemberKey[str]                      NAME
                MemberKeySettable[str]              ICON
                MemberKey[str | None]               PARENT_ID
@@ -2544,14 +2554,14 @@ ItemCategory  : Item                               items/category/item_category.
     Methoden:  None                                rename(str name)
                None                                move_to(str | None parent_id, int position)
 
-SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
+SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/item_category__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  list[ItemCategory]                  load_children(str | None parent_id)
                tuple[ItemCategory, ...]            load_ancestors(str category_id)
                ItemCategory                        create(str name, str | None icon, str | None parent_id, int position)
                None                                remove(ItemCategory category)
 
-ServiceCategory  : Service                         items/category/service_category.py
+ServiceCategory  : Service                         items/category/item_category__service.py
     Member:    SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterDevice               _save_load_adapter_device
     Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
@@ -2560,7 +2570,7 @@ ServiceCategory  : Service                         items/category/service_catego
                async None                          delete(str category_id)
                async None                          create_defaults()
 
-ApiCategory  : Api                                 items/category/api_category.py
+ApiCategory  : Api                                 items/category/item_category__api.py
     Member:    ServiceCategory                     _service_category
     Methoden:  async None                          create(Connection connection, Msg msg)
                async None                          update(Connection connection, Msg msg)
@@ -2573,20 +2583,20 @@ ApiCategory  : Api                                 items/category/api_category.p
 ### 4.7 Syncs und Services ohne Item
 
 ```
-SyncEntity  : Sync                                 items/entity/sync_entity.py
+SyncEntity  : Sync                                 items/entity/item_entity__sync.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
 
-SyncPerson  : Sync                                 items/person/sync_person.py
+SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
 
-SyncArea  : Sync                                   items/area/sync_area.py
+SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSettings             _save_load_adapter_settings
 
-SyncLabel  : Sync                                  items/label/sync_label.py
+SyncLabel  : Sync                                  items/label/item_label__sync.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterPerson               _save_load_adapter_person
@@ -2614,7 +2624,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 ### 4.8 Settings
 
 ```
-SettingsMemberKey                                  items/settings/settings_member_key.py
+SettingsMemberKey                                  items/settings/item_settings__member_key.py
     DM:        MemberKeySettable[EnumSubareaMode]  SUBAREA_MODE
                MemberKeySettable[str | None]       SUBAREA_COLOR
                MemberKeySettable[bool]             PERSON_LABELS
@@ -2625,18 +2635,18 @@ SettingsMemberKey                                  items/settings/settings_membe
 ItemSettings  : Item                               items/settings/item_settings.py
     Getter:    bool                                subareas_are_areas
 
-SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
+SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/item_settings__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  ItemSettings                        load_main()
 
-ServiceSettings  : Service                         items/settings/service_settings.py
+ServiceSettings  : Service                         items/settings/item_settings__service.py
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
                SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterLabel                _save_load_adapter_label
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 
-ApiSettings  : Api                                 items/settings/api_settings.py
+ApiSettings  : Api                                 items/settings/item_settings__api.py
     Member:    ServiceSettings                     _service_settings
     Methoden:  async None                          preview(Connection connection, Msg msg)
                async None                          update(Connection connection, Msg msg)
