@@ -389,7 +389,7 @@ custom_components/device_manager/
 │   │   ├── info_overridden.py            class InfoOverridden
 │   │   └── converter_json_info.py        class ConverterJsonInfo
 │   ├── entity/       (gleicher Aufbau wie device/; dazu sync_entity.py  class SyncEntity)
-│   ├── category/     (gleicher Aufbau, folgt)
+│   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
 │   ├── area/         (gleicher Aufbau, folgt; dazu sync_area.py    class SyncArea)
 │   ├── label/        (gleicher Aufbau, folgt; dazu sync_label.py   class SyncLabel)
 │   └── person/       (gleicher Aufbau, folgt; dazu sync_person.py  class SyncPerson)
@@ -1372,6 +1372,184 @@ der SaveLoadAdapter wie gewohnt nur Änderungen.
 **Folge für `ServiceDevice.merge()`:** setzt nur `merged_into_id` an den
 Quellen; die Entitäten zieht `SyncEntity` um (2.1.5).
 
+<br>
+
+### 2.4 ItemCategory (Festgelegt)
+
+**Ziel:** Eine Kategorie im Baum der Kategorien – aufgebaut nach 3.4.1. Eine
+Kategorie gibt es nur im Device Manager: nur DM-Member, kein HA, kein Info,
+keine Aufbewahrung, kein Listener. Die Kategorie-Labels in HA pflegt
+`SyncLabel`.
+
+```
+EnumMemberCategoryDm
+    NAME
+    ICON
+    PARENT_ID
+    POSITION
+    COLOR
+    HA_LABEL
+    OFFER_AREAS
+    OFFER_LABELS
+    OFFER_PERSONS
+
+EnumOfferView
+    AREAS
+    LABELS
+    PERSONS
+```
+
+```
+ItemCategory  : Item                               items/category/item_category.py
+    Member:    Member[str]                         _name
+               Member[str]                         _icon
+               Member[str | None]                  _parent_id
+               Member[int]                         _position
+               Member[str | None]                  _color
+               Member[bool | None]                 _ha_label
+               Member[bool | None]                 _offer_areas
+               Member[bool | None]                 _offer_labels
+               Member[bool | None]                 _offer_persons
+    Getter:    str                                 name
+               str                                 icon
+               str | None                          parent_id
+               int                                 position
+               str | None                          color
+               bool | None                         ha_label
+               bool | None                         offer(EnumOfferView view)
+               bool                                is_top_level
+               bool                                effective_ha_label(tuple[ItemCategory, ...] ancestors)
+               str | None                          effective_color(tuple[ItemCategory, ...] ancestors, str | None default)
+               bool                                effective_offer(EnumOfferView view, tuple[ItemCategory, ...] ancestors)
+    Methoden:  None                                rename(str name)
+               None                                set_icon(str | None icon)
+               None                                move_to(str | None parent_id, int position)
+               None                                set_position(int position)
+               None                                set_color(str | None color)
+               None                                set_ha_label(bool | None on)
+               None                                set_offer(EnumOfferView view, bool | None on)
+               Member[bool | None]                 _offer_member(EnumOfferView view)
+
+SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
+    Member:    SourceFile                          _source_file
+    Methoden:  list[ItemCategory]                  load_children(str | None parent_id)
+               tuple[ItemCategory, ...]            load_ancestors(str category_id)
+               ItemCategory                        create(str name, str | None icon, str | None parent_id, int position)
+               None                                remove(ItemCategory category)
+
+ServiceCategory  : Service                         items/category/service_category.py
+    Member:    SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
+               async ItemCategory                  update(str category_id, dict[str, JsonValueType] values)
+               async None                          move(str category_id, str | None parent_id, int | None index)
+               async None                          delete(str category_id)
+               async None                          create_defaults()
+
+ApiCategory  : Api                                 items/category/api_category.py
+    Member:    ServiceCategory                     _service_category
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          move(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+```
+
+<br>
+
+#### 2.4.1 Allgemein
+
+- **`id`:** eigene ID (`uuid4().hex`); die Standardkategorien haben feste
+  IDs (`devices`, `helpers`, `integrations`).
+- **Standardwerte in der Datei weggelassen:** `parent_id` `None`
+  (Hauptkategorie), `color`, `ha_label` und `offer_…` `None` (geerbt).
+- **Standardkategorien** („Geräte“, „Hilfsgeräte“, „Integrationen“) legt
+  `ServiceCategory.create_defaults()` an; `DeviceManager.start()` ruft es
+  auf, wenn der Abschnitt `categories` leer ist (im Rahmen, kein Konstruktor
+  arbeitet, 1.13 Regel 5).
+- **Keine Reparatur beim Laden:** Das heutige `_repair_tree()` entfällt.
+  Kreise verhindert `ServiceCategory` schon beim Verschieben; eine Kategorie
+  mit unbekanntem Elternteil zeigt das Panel als Hauptkategorie.
+- **Geräte zuordnen** bleibt bei `ServiceDevice` / `ApiDevice`
+  (`assign_category`), weil es das Gerät ändert.
+
+<br>
+
+#### 2.4.2 Reihenfolge
+
+Unser Dateiformat kennt nur Einträge nach ID, keine Listen. Deshalb hat jede
+Kategorie einen Member `position`; Geschwister (gleiche `parent_id`) werden
+danach sortiert. Beim Anlegen (ans Ende), Verschieben und Löschen nummeriert
+`ServiceCategory` die betroffenen Geschwister neu (0, 1, 2 …). Heute ergibt
+sich die Reihenfolge aus der Position in der Liste.
+
+<br>
+
+#### 2.4.3 Geerbte Werte
+
+`ha_label`, `color` und `offer(view)` können `None` sein: „wie die
+übergeordnete Kategorie“. Das Item kennt seine Eltern nicht; die Getter
+bekommen sie übergeben (wie `is_expired(now)`). Die Regel bleibt im Item,
+`load_ancestors()` liefert nur die Daten:
+
+```python
+ancestors = save_load_adapter_category.load_ancestors(category.id)
+category.effective_ha_label(ancestors)
+```
+
+| Getter | eigener Wert, sonst erster gesetzter Elternwert, sonst |
+|---|---|
+| `effective_ha_label` | `True` (Hauptkategorie wird Label) |
+| `effective_color` | `default` (Einstellung `category_color`) |
+| `effective_offer(view)` | `False` (nicht anbieten) |
+
+Heute steckt diese Logik teils in `store.py`, teils im Frontend
+(`_offerInherited`); künftig an einer Stelle.
+
+<br>
+
+#### 2.4.4 Geräte anbieten für …
+
+Im Dialog „Geräte hinzufügen“ der Ansichten Bereiche, Labels und Personen
+erscheinen nur Geräte aus Kategorien, die für diese Ansicht angeboten werden
+(`True` / `False` / `None` = geerbt).
+
+Drei einfache Member `offer_areas`, `offer_labels`, `offer_persons` statt
+eines Wörterbuchs (heute `"offer": {…}`) oder einer eigenen Klasse: Jeder
+Wert hat eigenes `start` / `value`, die Änderungsverfolgung arbeitet je Wert,
+in der Datei stehen nur Abweichungen. Ein Wörterbuch wäre veränderlich (3.6)
+und nur als Ganzes verfolgbar.
+
+Angesprochen werden die drei über `EnumOfferView` mit gemeinsamem Getter und
+Setter (Gruppe nach 3.4.1):
+
+```python
+def _offer_member(self, view: EnumOfferView) -> Member[bool | None]:
+    match view:
+        case EnumOfferView.AREAS:   return self._offer_areas
+        case EnumOfferView.LABELS:  return self._offer_labels
+        case EnumOfferView.PERSONS: return self._offer_persons
+
+def effective_offer(self, view: EnumOfferView, ancestors: tuple[ItemCategory, ...]) -> bool:
+    for category in (self, *ancestors):
+        own = category.offer(view)
+        if own is not None:
+            return own
+    return False
+```
+
+Eine neue Ansicht später: ein Enum-Wert, ein Member, eine Zeile im `match`.
+
+<br>
+
+#### 2.4.5 Wer prüft was
+
+| Regel | prüft |
+|---|---|
+| Name nicht leer, höchstens 50 Zeichen | Item (`rename`, sonst `ErrorRule`) |
+| Name unter Geschwistern nur einmal; oben ist „Nicht zugeordnet“ reserviert | `ServiceCategory` |
+| nicht in sich selbst oder eine eigene Unterkategorie verschieben | `ServiceCategory` (über `load_ancestors`) |
+| Löschen: Unterkategorien rücken eine Ebene hoch, doppelte Namen bekommen „(2)“; Geräte fallen nach „Nicht zugeordnet“ (`SaveLoadAdapterDevice.load_by_category`) | `ServiceCategory` |
+
 ---
 
 <br>
@@ -1439,6 +1617,8 @@ SaveLoadAdapterDevice                              items/device/save_load_adapte
   der Eintrag, gelten die Standardwerte (`None`).
 - `load_by_merged_into(target_id)` – alle Geräte, die in dieses Ziel
   zusammengefasst sind
+- `load_by_category(category_id)` – alle Geräte einer Kategorie (z. B. beim
+  Löschen der Kategorie)
 - Für die Infos (Quelle `INFO`) ist der SaveLoadAdapter die **Factory** (siehe 3.5): eigenes Gerät →
   `InfoOwn`; fremdes Gerät mit gespeichertem Sollwert → `InfoOverridden`;
   sonst `InfoIntegration`
@@ -1623,6 +1803,10 @@ an dieser Liste geprüft:
   HA, DM, Info.
 - **Getter:** je HA- und DM-Member ein Getter mit dem Namen des Members.
   Info-Member nur über `info(name)` und `can_set_info(name)`, nie einzeln.
+  Ebenso haben Member, die eine Gruppe bilden und über ein eigenes Enum
+  angesprochen werden, einen gemeinsamen Getter und Setter mit dem Enum als
+  Parameter (z. B. `offer(view)` / `set_offer(view, on)` in
+  `ItemCategory`).
   Abgeleitete Getter (`display_name`, `disabled`, `exists` …) danach.
 - **Methoden:** gleiche Namen für gleiche Dinge: `add_labels` /
   `remove_labels`, `set_info` / `reset_info` / `accept_external_info`,
@@ -1869,7 +2053,7 @@ SourceFile                                         framework/source/source_file.
     }
   },
   "entities":       { "7f3e…": { "device_pinned": true, "info": { "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } } },
-  "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "parent_id": null, "position": 2, … } },
+  "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "position": 2, "offer_areas": true } },
   "persons":        { "marc": { "color": "blue", "icon": "mdi:account" } },
   "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", … } },
   "managed_labels": { "person:marc": { "label_id": "marc", "created": true } },
@@ -1893,8 +2077,6 @@ Das alte Format wird beim Laden einmalig über die Versionierung von HAs
 und Services.
 
 **Offen:**
-- Reihenfolge der Kategorien: heute die Position in der Liste, künftig ein
-  Member `position`?
 - Daten zum Umstieg von Device Tools (`imported`, `replaced`,
   `dt_removed_at`, `active`): eigener Abschnitt oder beim Umstellen entfallen
   (Migrationsweg)?
@@ -2019,6 +2201,7 @@ per Injection:
 4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
 5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
 6. Listener starten  listener.start() für alle
+7. Erster Start      service_category.create_defaults(), wenn keine Kategorien da sind (2.4.1)
 ```
 
 - Lock und Liste der Syncs legt `DeviceManager` einmal an; alle Services
@@ -2122,6 +2305,22 @@ EnumMemberEntityDm                                 items/entity/enum/enum_member
 EnumMemberEntityInfo                               items/entity/enum/enum_member_entity_info.py
     DEVICE_ID
     ENTITY_CATEGORY
+
+EnumMemberCategoryDm                               items/category/enum/enum_member_category_dm.py
+    NAME
+    ICON
+    PARENT_ID
+    POSITION
+    COLOR
+    HA_LABEL
+    OFFER_AREAS
+    OFFER_LABELS
+    OFFER_PERSONS
+
+EnumOfferView                                      items/category/enum/enum_offer_view.py
+    AREAS
+    LABELS
+    PERSONS
 ```
 
 <br>
@@ -2296,6 +2495,7 @@ SaveLoadAdapterDevice  : SaveLoadAdapter[ItemDevice]   items/device/save_load_ad
     Member:    DeviceRegistry                      _device_registry
                SourceFile                          _source_file
     Methoden:  list[ItemDevice]                    load_by_merged_into(str target_id)
+               list[ItemDevice]                    load_by_category(str category_id)
                ItemDevice                          create_own(str name, str | None manufacturer, str | None model)
                None                                remove(ItemDevice device)
                None                                purge(ItemDevice device)
@@ -2401,7 +2601,66 @@ ListenerEntity  : Listener                         items/entity/listener_entity.
 
 <br>
 
-### 4.6 Syncs und Services ohne Item
+### 4.6 Category
+
+```
+ItemCategory  : Item                               items/category/item_category.py
+    Member:    Member[str]                         _name
+               Member[str]                         _icon
+               Member[str | None]                  _parent_id
+               Member[int]                         _position
+               Member[str | None]                  _color
+               Member[bool | None]                 _ha_label
+               Member[bool | None]                 _offer_areas
+               Member[bool | None]                 _offer_labels
+               Member[bool | None]                 _offer_persons
+    Getter:    str                                 name
+               str                                 icon
+               str | None                          parent_id
+               int                                 position
+               str | None                          color
+               bool | None                         ha_label
+               bool | None                         offer(EnumOfferView view)
+               bool                                is_top_level
+               bool                                effective_ha_label(tuple[ItemCategory, ...] ancestors)
+               str | None                          effective_color(tuple[ItemCategory, ...] ancestors, str | None default)
+               bool                                effective_offer(EnumOfferView view, tuple[ItemCategory, ...] ancestors)
+    Methoden:  None                                rename(str name)
+               None                                set_icon(str | None icon)
+               None                                move_to(str | None parent_id, int position)
+               None                                set_position(int position)
+               None                                set_color(str | None color)
+               None                                set_ha_label(bool | None on)
+               None                                set_offer(EnumOfferView view, bool | None on)
+               Member[bool | None]                 _offer_member(EnumOfferView view)
+
+SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
+    Member:    SourceFile                          _source_file
+    Methoden:  list[ItemCategory]                  load_children(str | None parent_id)
+               tuple[ItemCategory, ...]            load_ancestors(str category_id)
+               ItemCategory                        create(str name, str | None icon, str | None parent_id, int position)
+               None                                remove(ItemCategory category)
+
+ServiceCategory  : Service                         items/category/service_category.py
+    Member:    SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterDevice               _save_load_adapter_device
+    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
+               async ItemCategory                  update(str category_id, dict[str, JsonValueType] values)
+               async None                          move(str category_id, str | None parent_id, int | None index)
+               async None                          delete(str category_id)
+               async None                          create_defaults()
+
+ApiCategory  : Api                                 items/category/api_category.py
+    Member:    ServiceCategory                     _service_category
+    Methoden:  async None                          create(Connection connection, Msg msg)
+               async None                          update(Connection connection, Msg msg)
+               async None                          move(Connection connection, Msg msg)
+               async None                          delete(Connection connection, Msg msg)
+```
+
+<br>
+
+### 4.7 Syncs und Services ohne Item
 
 ```
 SyncEntity  : Sync                                 items/entity/sync_entity.py
@@ -2442,7 +2701,7 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 <br>
 
-### 4.7 Settings
+### 4.8 Settings
 
 ```
 ItemSettings  : Item                               items/settings/item_settings.py
@@ -2485,7 +2744,7 @@ ApiSettings  : Api                                 items/settings/api_settings.p
 
 <br>
 
-### 4.8 Composition Root
+### 4.9 Composition Root
 
 ```
 DeviceManager                                      device_manager.py
