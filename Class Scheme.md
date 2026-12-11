@@ -25,7 +25,7 @@ Stil in Python und in Home Assistant.
 | Was | Schreibweise | Beispiel | C#-Entsprechung |
 |---|---|---|---|
 | Klassen | PascalCase | `ItemDevice`, `SaveLoadAdapterDevice` | gleich |
-| Eigenschaften, Methoden, Variablen | snake_case | `name_by_user`, `assign_category()` | `NameByUser`, `AssignCategory()` |
+| Eigenschaften, Methoden, Variablen | snake_case | `name_by_user`, `merge_into()` | `NameByUser`, `MergeInto()` |
 | Konstanten | GROSS_MIT_UNTERSTRICH | `MAX_NAME_LENGTH` | `MaxNameLength` |
 | Intern (nicht für außen) | führender Unterstrich | `_store`, `_reconcile()` | `private` |
 
@@ -173,8 +173,8 @@ schreibt es zurück. In C# entspricht das Entity Framework: Entity ändern, dann
 ```
 Panel ─► ApiDevice ──► ServiceDevice
                           │ 1. SaveLoadAdapterDevice.load(id)    ─► ItemDevice
-                          │ 2. device.set_area("kueche")
-                          │    device.assign_category("lampen")
+                          │ 2. device.set(DeviceMemberKey.AREA_ID, "kueche")
+                          │    device.set(DeviceMemberKey.CATEGORY_ID, "lampen")
                           │ 3. SaveLoadAdapterDevice.save(device)
                           │       Member (Device Manager)  ─► unsere Datei
                           │       Member (Home Assistant)  ─► HA-Registry
@@ -196,10 +196,12 @@ hat und der in diesem Durchlauf gar nicht angefasst wurde.
 - **Nur SaveLoadAdapter greifen auf Quellen zu** (HA-Registries,
   `SourceFile`).
   Services und Items nie direkt.
-- **Member werden nur über Methoden des Items geändert**, nicht durch
-  direktes Zuweisen – so gelten seine Regeln immer, auch wenn ein anderer
-  Service das Item bearbeitet (z. B. `ServicePerson` ruft
-  `device.clear_person()` auf).
+- **Member werden nur über das Item geändert**, nicht durch direktes
+  Zuweisen: Werte ohne Regeln über `set(key, value)` (nur mit
+  `MemberKeySettable`, siehe 3.4), alle anderen über fachliche Methoden des
+  Items. So gelten seine Regeln immer, auch wenn ein anderer Service das Item
+  bearbeitet (z. B. `ServicePerson` ruft
+  `device.set(DeviceMemberKey.PERSON_ID, None)` auf).
 - **Services rufen sich nicht gegenseitig auf.** Braucht ein Service fremde
   Items, holt er sie über deren SaveLoadAdapter (z. B. `ServicePerson`
   nutzt `SaveLoadAdapterPerson` und `SaveLoadAdapterDevice`). So entstehen
@@ -257,6 +259,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `Api` | `ApiDevice`, `ApiCategory`, `ApiPanel` |
 | `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
+| `MemberKey` | `MemberKeySettable` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumSourceFileSection`, `EnumSubareaMode` |
@@ -338,6 +341,7 @@ custom_components/device_manager/
 │   │   ├── item.py                       class Item
 │   │   ├── member.py                     class Member
 │   │   ├── member_key.py                 class MemberKey
+│   │   ├── member_key_settable.py        class MemberKeySettable
 │   │   └── enum_member_source.py         class EnumMemberSource
 │   ├── converter/
 │   │   ├── __init__.py
@@ -583,7 +587,8 @@ class ServiceDevice(Service):
     async def assign_person(self, device_id, person_id):
         async def work():
             device = self._save_load_adapter_device.load(device_id)
-            device.assign_person(person_id)
+            device.set(DeviceMemberKey.PERSON_ID,
+                       person_id)
             self._save_load_adapter_device.save(device)
         await self._run(work)
 ```
@@ -842,18 +847,18 @@ Konstruktor mit `_add_member()` angelegt; gelesen wird mit
 DeviceMemberKey                                    items/device/device_member_key.py
     HA:        MemberKey[str]                      NAME
                MemberKey[str | None]               NAME_BY_USER
-               MemberKey[str | None]               AREA_ID
+               MemberKeySettable[str | None]       AREA_ID
                MemberKey[str | None]               VIA_DEVICE_ID
                MemberKey[str | None]               CONFIGURATION_URL
                MemberKey[frozenset[str]]           LABEL_IDS
                MemberKey[str | None]               DISABLED_BY
                MemberKey[str | None]               INTEGRATION_ID
-    DM:        MemberKey[str | None]               CATEGORY_ID
+    DM:        MemberKeySettable[str | None]       CATEGORY_ID
                MemberKey[str | None]               MERGED_INTO_ID
-               MemberKey[str | None]               PERSON_ID
-               MemberKey[str | None]               SUB_AREA_ID
+               MemberKeySettable[str | None]       PERSON_ID
+               MemberKeySettable[str | None]       SUB_AREA_ID
                MemberKey[datetime | None]          DELETED_AT
-               MemberKey[str | None]               DESCRIPTION
+               MemberKeySettable[str | None]       DESCRIPTION
     Info:      MemberKey[Info]                     MANUFACTURER
                MemberKey[Info]                     MODEL
                MemberKey[Info]                     MODEL_ID
@@ -941,12 +946,14 @@ user_labels = device.get(DeviceMemberKey.LABEL_IDS) - managed
 | `can_delete` | Darf gelöscht werden? Nur eigene Geräte |
 | `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `config_entry`); dann muss erst die Integration in HA aktiviert werden |
 
+**Frei setzbar** mit `set(key, value)` (`MemberKeySettable`): `AREA_ID` –
+welcher Bereich es je nach Unterbereichs-Modus ist, entscheidet der Service
+(siehe unten).
+
 **Methoden**
 
 - `rename(name)` / `reset_name()` – ändert `name_by_user`; bei eigenen
   Geräten den Namen selbst
-- `set_area(area_id)` – ändert `area_id`; welcher Bereich es je nach
-  Unterbereichs-Modus ist, entscheidet der Service (siehe unten)
 - `add_labels(label_ids)` / `remove_labels(label_ids)` – ändert `label_ids`
 - `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `user`);
   `enable()` nur, wenn `can_enable`, sonst `ErrorRule` (siehe 1.10)
@@ -973,13 +980,13 @@ user_labels = device.get(DeviceMemberKey.LABEL_IDS) - managed
 | `is_merged` | Ist in ein anderes Gerät zusammengefasst (`merged_into_id` ist gesetzt) |
 | `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30`. `now` wird übergeben, damit sich die Frist testen lässt. |
 
+**Frei setzbar** mit `set(key, value)` (`MemberKeySettable`, `None` =
+leeren): `CATEGORY_ID`, `PERSON_ID`, `SUB_AREA_ID` (nur Mitgliedschaft bei
+uns), `DESCRIPTION`. Ob die verwiesene Kategorie, Person oder der
+Unterbereich existiert, prüft der Service.
+
 **Methoden**
 
-- `assign_category(category_id)` / `clear_category()`
-- `assign_person(person_id)` / `clear_person()`
-- `assign_sub_area(sub_area_id)` / `clear_sub_area()` – nur Mitgliedschaft bei
-  uns
-- `set_description(text)`
 - `merge_into(target_id)` / `unmerge()` – setzt bzw. löscht `merged_into_id`;
   nicht in sich selbst (sonst `ErrorRule`)
 - `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben)
@@ -1025,8 +1032,8 @@ Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
   bei **Mehrfachauswahl** für alle Geräte in einer Work, die Syncs laufen
   danach einmal
 - `set_area(target)` – entscheidet je nach Unterbereichs-Modus: eigener
-  HA-Bereich → `device.set_area(...)`; Unterbereich nur bei uns →
-  `device.set_area(hauptbereich)` plus `device.assign_sub_area(...)`
+  HA-Bereich → `device.set(DeviceMemberKey.AREA_ID, …)`; Unterbereich nur
+  bei uns → `AREA_ID` = Hauptbereich plus `device.set(DeviceMemberKey.SUB_AREA_ID, …)`
 - `add_labels(...)` / `remove_labels(...)` – vom Device Manager gepflegte
   Labels sind geschützt; der Service ermittelt sie über
   `SaveLoadAdapterLabel` (Getter `ItemLabel.is_managed`) und filtert sie
@@ -1104,21 +1111,15 @@ EnumSubareaMode
 
 ```
 SettingsMemberKey                                  items/settings/settings_member_key.py
-    DM:        MemberKey[EnumSubareaMode]          SUBAREA_MODE
-               MemberKey[str | None]               SUBAREA_COLOR
-               MemberKey[bool]                     PERSON_LABELS
-               MemberKey[bool]                     CATEGORY_LABELS
-               MemberKey[str | None]               CATEGORY_COLOR
-               MemberKey[bool]                     SHOW_COUNTS
+    DM:        MemberKeySettable[EnumSubareaMode]  SUBAREA_MODE
+               MemberKeySettable[str | None]       SUBAREA_COLOR
+               MemberKeySettable[bool]             PERSON_LABELS
+               MemberKeySettable[bool]             CATEGORY_LABELS
+               MemberKeySettable[str | None]       CATEGORY_COLOR
+               MemberKeySettable[bool]             SHOW_COUNTS
 
 ItemSettings  : Item                               items/settings/item_settings.py
     Getter:    bool                                subareas_are_areas
-    Methoden:  None                                set_subarea_mode(EnumSubareaMode mode)
-               None                                set_subarea_color(str | None color)
-               None                                set_person_labels(bool on)
-               None                                set_category_labels(bool on)
-               None                                set_category_color(str | None color)
-               None                                set_show_counts(bool on)
 
 SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
     Member:    SourceFile                          _source_file
@@ -1209,7 +1210,7 @@ EntityMemberKey                                    items/entity/entity_member_ke
                MemberKey[frozenset[str]]           LABEL_IDS
                MemberKey[str | None]               DISABLED_BY
                MemberKey[str | None]               HIDDEN_BY
-    DM:        MemberKey[bool]                     DEVICE_PINNED
+    DM:        MemberKeySettable[bool]             DEVICE_PINNED
                MemberKey[datetime | None]          DELETED_AT
     Info:      MemberKey[Info]                     DEVICE_ID
                MemberKey[Info]                     ENTITY_CATEGORY
@@ -1224,8 +1225,6 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                bool                                can_set_info(MemberKey[Info] key)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
                None                                remove_labels(frozenset[str] label_ids)
-               None                                pin_device()
-               None                                unpin_device()
                None                                mark_deleted(datetime now)
                None                                restore()
                None                                set_info(MemberKey[Info] key, str | None value)
@@ -1322,9 +1321,10 @@ Wohin eine Entität zurückkehrt, steht in `get(EntityMemberKey.DEVICE_ID)`.
 Zwei Gründe, warum sie nicht am Original hängt:
 
 - **Von Hand verschoben:** `ServiceEntity.move()` setzt
-  `set_info(EntityMemberKey.DEVICE_ID, ziel)` und `pin_device()`. Landet sie dort, wo sie
-  nach der Regel ohnehin wäre, löst es stattdessen (`unpin_device()`, Gerät
-  setzt dann `SyncEntity`).
+  `set_info(EntityMemberKey.DEVICE_ID, ziel)` und
+  `set(EntityMemberKey.DEVICE_PINNED, True)`. Landet sie dort, wo sie nach
+  der Regel ohnehin wäre, löst es stattdessen (`DEVICE_PINNED` = `False`,
+  Gerät setzt dann `SyncEntity`).
 - **Durch Zusammenfassen:** Das Original-Gerät ist in ein anderes
   zusammengefasst (`merged_into_id`, siehe 2.1). Das gilt auch für
   Entitäten, die die Integration erst später anlegt – deshalb ein Sync, keine
@@ -1350,28 +1350,23 @@ keine Aufbewahrung, kein Listener. Die Kategorie-Labels in HA pflegt
 ```
 CategoryMemberKey                                  items/category/category_member_key.py
     DM:        MemberKey[str]                      NAME
-               MemberKey[str]                      ICON
+               MemberKeySettable[str]              ICON
                MemberKey[str | None]               PARENT_ID
-               MemberKey[int]                      POSITION
-               MemberKey[str | None]               COLOR
-               MemberKey[bool | None]              HA_LABEL
-               MemberKey[bool | None]              OFFER_AREAS
-               MemberKey[bool | None]              OFFER_LABELS
-               MemberKey[bool | None]              OFFER_PERSONS
-    Gruppen:   frozenset[MemberKey[bool | None]]   OFFERS
+               MemberKeySettable[int]              POSITION
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[bool | None]      HA_LABEL
+               MemberKeySettable[bool | None]      OFFER_AREAS
+               MemberKeySettable[bool | None]      OFFER_LABELS
+               MemberKeySettable[bool | None]      OFFER_PERSONS
+    Gruppen:   frozenset[MemberKeySettable[bool | None]]  OFFERS
 
 ItemCategory  : Item                               items/category/item_category.py
     Getter:    bool                                is_top_level
                bool                                effective_ha_label(tuple[ItemCategory, ...] ancestors)
                str | None                          effective_color(tuple[ItemCategory, ...] ancestors, str | None default)
-               bool                                effective_offer(MemberKey[bool | None] key, tuple[ItemCategory, ...] ancestors)
+               bool                                effective_offer(MemberKeySettable[bool | None] key, tuple[ItemCategory, ...] ancestors)
     Methoden:  None                                rename(str name)
-               None                                set_icon(str | None icon)
                None                                move_to(str | None parent_id, int position)
-               None                                set_position(int position)
-               None                                set_color(str | None color)
-               None                                set_ha_label(bool | None on)
-               None                                set_offer(MemberKey[bool | None] key, bool | None on)
 
 SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
     Member:    SourceFile                          _source_file
@@ -1413,7 +1408,7 @@ ApiCategory  : Api                                 items/category/api_category.p
   Kreise verhindert `ServiceCategory` schon beim Verschieben; eine Kategorie
   mit unbekanntem Elternteil zeigt das Panel als Hauptkategorie.
 - **Geräte zuordnen** bleibt bei `ServiceDevice` / `ApiDevice`
-  (`assign_category`), weil es das Gerät ändert.
+  (`set(DeviceMemberKey.CATEGORY_ID, …)`), weil es das Gerät ändert.
 
 <br>
 
@@ -1462,14 +1457,14 @@ Wert hat eigenes `start` / `value`, die Änderungsverfolgung arbeitet je Wert,
 in der Datei stehen nur Abweichungen. Ein Wörterbuch wäre veränderlich (3.6)
 und nur als Ganzes verfolgbar.
 
-Angesprochen werden die drei über ihre Schlüssel. `set_offer(key, on)` und
-`effective_offer(key, ancestors)` nehmen einen der drei; dass es einer davon
-ist, prüft das Item an der Gruppe `CategoryMemberKey.OFFERS` (sonst
-`ErrorRule`). Ein eigenes Enum für die Ansicht und ein `match` entfallen:
+Angesprochen werden die drei über ihre Schlüssel. Gesetzt werden sie mit
+`set(key, on)` (alle drei sind `MemberKeySettable`). `effective_offer(key,
+ancestors)` nimmt einen der drei; dass es einer davon ist, prüft das Item an
+der Gruppe `CategoryMemberKey.OFFERS` (sonst `ErrorRule`). Ein eigenes Enum für die Ansicht und ein `match` entfallen:
 
 ```python
 def effective_offer(self, *,
-                    key: MemberKey[bool | None],
+                    key: MemberKeySettable[bool | None],
                     ancestors: tuple[ItemCategory, ...]) -> bool:
     for category in (self, *ancestors):
         own = category.get(key)
@@ -1663,12 +1658,15 @@ MemberKey[T]                                       framework/item/member_key.py
     Member:    EnumMemberSource                    source
                str                                 name
 
+MemberKeySettable[T]  : MemberKey[T]               framework/item/member_key_settable.py
+
 Item  (abstrakt)                                   framework/item/item.py
     Member:    str                                            id
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
-    Methoden:  Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
+    Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
+               Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
                None                                           _accept_changes()
 ```
@@ -1677,14 +1675,27 @@ Item  (abstrakt)                                   framework/item/item.py
 
 - **`MemberKey[T]`** beschreibt einen Member: Quelle, Name und Typ. Es ist
   unveränderlich (`@dataclass(frozen=True)`, C#: `record`) und deshalb als
-  Schlüssel im Dictionary geeignet. Der Typ `T` wird nicht gespeichert, er
-  existiert nur für mypy.
+  Schlüssel im Dictionary geeignet. `kw_only=True` macht die Parameter des
+  erzeugten Konstruktors keyword-only (1.13, Regel 4). Der Typ `T` wird nicht
+  gespeichert, er existiert nur für mypy.
 
   ```python
-  @dataclass(frozen=True)
+  @dataclass(frozen=True, kw_only=True)
   class MemberKey[T]:
       source: EnumMemberSource
       name: str
+  ```
+
+- **`MemberKeySettable[T]`** (Ableitung von `MemberKey[T]`, ohne eigene
+  Felder) kennzeichnet Member **ohne Regeln**: Nur sie nimmt `set(key,
+  value)` an. Ob ein Member frei gesetzt werden darf, steht damit im Typ des
+  Schlüssels, und mypy meldet einen falschen Aufruf schon beim Prüfen
+  (C#: Eigenschaft mit öffentlichem `set` statt `private set`).
+
+  ```python
+  @dataclass(frozen=True, kw_only=True)
+  class MemberKeySettable[T](MemberKey[T]):
+      pass
   ```
 
 - **`<Item>MemberKey`** sammelt die Schlüssel eines Items als Konstanten im
@@ -1694,12 +1705,12 @@ Item  (abstrakt)                                   framework/item/item.py
 
   ```python
   class DeviceMemberKey:
-      AREA_ID: Final = MemberKey[str | None](EnumMemberSource.HA,
-                                             "area_id")
-      CATEGORY_ID: Final = MemberKey[str | None](EnumMemberSource.DM,
-                                                 "category_id")
-      MANUFACTURER: Final = MemberKey[Info](EnumMemberSource.INFO,
-                                            "manufacturer")
+      AREA_ID: Final = MemberKeySettable[str | None](source=EnumMemberSource.HA,
+                                                     name="area_id")
+      NAME: Final = MemberKey[str](source=EnumMemberSource.HA,
+                                   name="name")
+      MANUFACTURER: Final = MemberKey[Info](source=EnumMemberSource.INFO,
+                                            name="manufacturer")
   ```
 
   Der Schlüssel gehört zur Klasse, nicht zu einem Gerät: Es gibt ihn einmal
@@ -1723,9 +1734,6 @@ Item  (abstrakt)                                   framework/item/item.py
           super().__init__(id=id)
           self._add_member(DeviceMemberKey.AREA_ID,
                            area_id)
-
-      def set_area(self, area_id: str | None) -> None:
-          self._member(DeviceMemberKey.AREA_ID).set(area_id)
   ```
 
 - **Im Dictionary `_members`** liegt das Member-Objekt; ein eigenes Feld je
@@ -1736,7 +1744,19 @@ Item  (abstrakt)                                   framework/item/item.py
 - **Von außen nur lesbar:** ein Getter für alle Member,
   `device.get(DeviceMemberKey.AREA_ID)` → `str | None`. Er liefert nur den
   **Wert**, nie das Member-Objekt (C#: `T Get<T>(MemberKey<T> key)`).
-  Geändert wird nur über Methoden des Items.
+- **Ändern ohne Regeln:** `device.set(DeviceMemberKey.AREA_ID, "kueche")`,
+  nur mit `MemberKeySettable`. `None` leert den Wert; eigene Methoden wie
+  `set_area` oder `clear_category` gibt es dafür nicht.
+- **Ändern mit Regeln:** über fachliche Methoden des Items (`rename`,
+  `enable`, `merge_into` …). Sie gelten für Member, an denen eine Regel
+  hängt, die einen anderen Member ändern als ihr Name sagt oder die mehrere
+  Member zugleich ändern. `set` wird in abgeleiteten Items **nicht
+  überschrieben**: Es bedeutet immer „Wert setzen“, Sonderfälle stehen in
+  eigenen, benannten Methoden.
+- **Prüfungen später:** Braucht ein frei setzbarer Member einmal eine
+  einfache Prüfung (z. B. Länge), kommt sie in den Schlüssel
+  (`MemberKeySettable(…, max_length=…)`, C#/WPF: `ValidateValueCallback`),
+  nicht in ein überschriebenes `set`.
 - **Im Item:** `self._member(key)` liefert den Member mit vollem Typ. Der
   einzige `cast` steht in `_member()`: Im Dictionary liegen die Member als
   `Member[object]`, `cast` sagt mypy, dass der Member den Typ seines
@@ -1746,6 +1766,11 @@ Item  (abstrakt)                                   framework/item/item.py
   ```python
   def get[T](self, key: MemberKey[T]) -> T:
       return self._member(key).value
+
+  def set[T](self,
+             key: MemberKeySettable[T],
+             value: T) -> None:
+      self._member(key).set(value)
 
   def _member[T](self, key: MemberKey[T]) -> Member[T]:
       return cast(Member[T], self._members[key])
@@ -1792,19 +1817,19 @@ an dieser Liste geprüft:
 
 - **Schlüssel:** eine Klasse `<Item>MemberKey` in
   `items/<item>/<item>_member_key.py` mit je Member einer Konstante
-  `MemberKey[T]`, geordnet nach Quelle: HA, DM, Info.
+  `MemberKey[T]`, geordnet nach Quelle: HA, DM, Info. Member ohne Regeln
+  bekommen `MemberKeySettable[T]`.
 - **Member:** im Konstruktor je Schlüssel eine Zeile `self._add_member(…)`,
   in derselben Reihenfolge. Kein eigenes Feld je Member.
 - **Getter:** Werte liest man über `get(key)` aus `Item`, keinen Getter je
   Member. Eigene Getter gibt es nur für abgeleitete Werte und Prüfungen
   (`display_name`, `disabled`, `exists`, `is_expired(now)`,
   `can_set_info(key)` …).
-- **Methoden:** ändern über `self._member(key).set(…)`; gleiche Namen für
+- **Methoden:** nur für Member mit Regeln (alle anderen über `set(key,
+  value)`); sie ändern über `self._member(key).set(…)`; gleiche Namen für
   gleiche Dinge: `add_labels` / `remove_labels`, `set_info` / `reset_info` /
   `accept_external_info` (Parameter `MemberKey[Info]`), `mark_deleted` /
-  `restore`, `enable` / `disable`. Mehrere gleichartige Member (z. B. die
-  `OFFER_…` der Kategorie) teilen sich eine Methode mit dem Schlüssel als
-  Parameter.
+  `restore`, `enable` / `disable`.
 - **Gelöscht in HA:** Bleibt die HA-ID beim Wiederkommen gleich, gilt die
   Aufbewahrung wie beim Gerät: `deleted_at`, `is_expired(now)`, im
   SaveLoadAdapter `purge()`, im Service `handle_removed` /
@@ -2258,12 +2283,15 @@ MemberKey[T]                                       framework/item/member_key.py
     Member:    EnumMemberSource                    source
                str                                 name
 
+MemberKeySettable[T]  : MemberKey[T]               framework/item/member_key_settable.py
+
 Item  (abstrakt)                                   framework/item/item.py
     Member:    str                                            id
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
-    Methoden:  Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
+    Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
+               Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
                None                                           _accept_changes()
 
@@ -2359,18 +2387,18 @@ ConverterJsonInfo  : ConverterJson[Info]           items/info/converter_json_inf
 DeviceMemberKey                                    items/device/device_member_key.py
     HA:        MemberKey[str]                      NAME
                MemberKey[str | None]               NAME_BY_USER
-               MemberKey[str | None]               AREA_ID
+               MemberKeySettable[str | None]       AREA_ID
                MemberKey[str | None]               VIA_DEVICE_ID
                MemberKey[str | None]               CONFIGURATION_URL
                MemberKey[frozenset[str]]           LABEL_IDS
                MemberKey[str | None]               DISABLED_BY
                MemberKey[str | None]               INTEGRATION_ID
-    DM:        MemberKey[str | None]               CATEGORY_ID
+    DM:        MemberKeySettable[str | None]       CATEGORY_ID
                MemberKey[str | None]               MERGED_INTO_ID
-               MemberKey[str | None]               PERSON_ID
-               MemberKey[str | None]               SUB_AREA_ID
+               MemberKeySettable[str | None]       PERSON_ID
+               MemberKeySettable[str | None]       SUB_AREA_ID
                MemberKey[datetime | None]          DELETED_AT
-               MemberKey[str | None]               DESCRIPTION
+               MemberKeySettable[str | None]       DESCRIPTION
     Info:      MemberKey[Info]                     MANUFACTURER
                MemberKey[Info]                     MODEL
                MemberKey[Info]                     MODEL_ID
@@ -2391,18 +2419,10 @@ ItemDevice  : Item                                 items/device/item_device.py
                bool                                can_set_info(MemberKey[Info] key)
     Methoden:  None                                rename(str name)
                None                                reset_name()
-               None                                set_area(str | None area_id)
                None                                add_labels(frozenset[str] label_ids)
                None                                remove_labels(frozenset[str] label_ids)
                None                                enable()
                None                                disable()
-               None                                assign_category(str category_id)
-               None                                clear_category()
-               None                                assign_person(str person_id)
-               None                                clear_person()
-               None                                assign_sub_area(str sub_area_id)
-               None                                clear_sub_area()
-               None                                set_description(str | None text)
                None                                merge_into(str target_id)
                None                                unmerge()
                None                                mark_deleted(datetime now)
@@ -2450,7 +2470,7 @@ EntityMemberKey                                    items/entity/entity_member_ke
                MemberKey[frozenset[str]]           LABEL_IDS
                MemberKey[str | None]               DISABLED_BY
                MemberKey[str | None]               HIDDEN_BY
-    DM:        MemberKey[bool]                     DEVICE_PINNED
+    DM:        MemberKeySettable[bool]             DEVICE_PINNED
                MemberKey[datetime | None]          DELETED_AT
     Info:      MemberKey[Info]                     DEVICE_ID
                MemberKey[Info]                     ENTITY_CATEGORY
@@ -2465,8 +2485,6 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                bool                                can_set_info(MemberKey[Info] key)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
                None                                remove_labels(frozenset[str] label_ids)
-               None                                pin_device()
-               None                                unpin_device()
                None                                mark_deleted(datetime now)
                None                                restore()
                None                                set_info(MemberKey[Info] key, str | None value)
@@ -2508,28 +2526,23 @@ ListenerEntity  : Listener                         items/entity/listener_entity.
 ```
 CategoryMemberKey                                  items/category/category_member_key.py
     DM:        MemberKey[str]                      NAME
-               MemberKey[str]                      ICON
+               MemberKeySettable[str]              ICON
                MemberKey[str | None]               PARENT_ID
-               MemberKey[int]                      POSITION
-               MemberKey[str | None]               COLOR
-               MemberKey[bool | None]              HA_LABEL
-               MemberKey[bool | None]              OFFER_AREAS
-               MemberKey[bool | None]              OFFER_LABELS
-               MemberKey[bool | None]              OFFER_PERSONS
-    Gruppen:   frozenset[MemberKey[bool | None]]   OFFERS
+               MemberKeySettable[int]              POSITION
+               MemberKeySettable[str | None]       COLOR
+               MemberKeySettable[bool | None]      HA_LABEL
+               MemberKeySettable[bool | None]      OFFER_AREAS
+               MemberKeySettable[bool | None]      OFFER_LABELS
+               MemberKeySettable[bool | None]      OFFER_PERSONS
+    Gruppen:   frozenset[MemberKeySettable[bool | None]]  OFFERS
 
 ItemCategory  : Item                               items/category/item_category.py
     Getter:    bool                                is_top_level
                bool                                effective_ha_label(tuple[ItemCategory, ...] ancestors)
                str | None                          effective_color(tuple[ItemCategory, ...] ancestors, str | None default)
-               bool                                effective_offer(MemberKey[bool | None] key, tuple[ItemCategory, ...] ancestors)
+               bool                                effective_offer(MemberKeySettable[bool | None] key, tuple[ItemCategory, ...] ancestors)
     Methoden:  None                                rename(str name)
-               None                                set_icon(str | None icon)
                None                                move_to(str | None parent_id, int position)
-               None                                set_position(int position)
-               None                                set_color(str | None color)
-               None                                set_ha_label(bool | None on)
-               None                                set_offer(MemberKey[bool | None] key, bool | None on)
 
 SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/save_load_adapter_category.py
     Member:    SourceFile                          _source_file
@@ -2602,21 +2615,15 @@ ApiPanel  : Api                                    panel/api_panel.py
 
 ```
 SettingsMemberKey                                  items/settings/settings_member_key.py
-    DM:        MemberKey[EnumSubareaMode]          SUBAREA_MODE
-               MemberKey[str | None]               SUBAREA_COLOR
-               MemberKey[bool]                     PERSON_LABELS
-               MemberKey[bool]                     CATEGORY_LABELS
-               MemberKey[str | None]               CATEGORY_COLOR
-               MemberKey[bool]                     SHOW_COUNTS
+    DM:        MemberKeySettable[EnumSubareaMode]  SUBAREA_MODE
+               MemberKeySettable[str | None]       SUBAREA_COLOR
+               MemberKeySettable[bool]             PERSON_LABELS
+               MemberKeySettable[bool]             CATEGORY_LABELS
+               MemberKeySettable[str | None]       CATEGORY_COLOR
+               MemberKeySettable[bool]             SHOW_COUNTS
 
 ItemSettings  : Item                               items/settings/item_settings.py
     Getter:    bool                                subareas_are_areas
-    Methoden:  None                                set_subarea_mode(EnumSubareaMode mode)
-               None                                set_subarea_color(str | None color)
-               None                                set_person_labels(bool on)
-               None                                set_category_labels(bool on)
-               None                                set_category_color(str | None color)
-               None                                set_show_counts(bool on)
 
 SaveLoadAdapterSettings  : SaveLoadAdapter[ItemSettings]   items/settings/save_load_adapter_settings.py
     Member:    SourceFile                          _source_file
