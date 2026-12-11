@@ -2204,9 +2204,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** neun Regeln, u. a.
    `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
    Konstruktor, jedes Feld mit Typ (siehe 1.13).
-7. **Migrationsweg:** schrittweiser Umbau vom heutigen Code, inklusive
-   einmaliger Umstellung des Speicherformats ins neue Dateiformat (3.9),
-   u. a. `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
+7. ~~**Migrationsweg**~~ **Zurückgestellt:** Stand siehe 9, „Migration und
+   Umstieg von Device Tools“.
 8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
    Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs) und
    welche Prüfwerkzeuge verpflichtend laufen (`mypy`/`pyright` für Typen und
@@ -2224,6 +2223,34 @@ Unterbereichen, Label, Person.
 
 Themen, die bewusst zurückgestellt sind. Sie werden erst entschieden, wenn
 das Grundkonzept steht.
+
+<br>
+
+### Migration und Umstieg von Device Tools
+
+**Status:** Zurückgestellt. Der Import aus Device Tools wurde aufgenommen, um
+die eigenen Daten einmalig zu überführen. Ob er in der fertigen Integration
+bleibt, ist offen.
+
+**Stand heute:**
+- **Import-Assistent** im Panel (Bestandsaufnahme von Device Tools, Import,
+  Erkennung des Neustarts nach dem Entfernen über `BOOT_KEY`).
+- **Überschreib-Mechanik** (`OverrideEngine`, Ersatz für Device Tools):
+  setzt Werte von Geräten und Entitäten in HA; Originale in
+  `overrides.originals`. Im neuen Konzept teils durch Info abgedeckt (2.1.4,
+  3.5), der Rest noch nicht eingeordnet (3.12).
+- **Daten zum Umstieg** in unserer Datei: `imported`, `replaced`,
+  `dt_removed_at`, `active`. Eigener Abschnitt in `SourceFile` oder
+  entfallen (3.9)?
+- **Umbau vom heutigen Code:** schrittweise oder auf einmal; dazu die
+  einmalige Umstellung des Speicherformats ins neue Dateiformat (3.9), u. a.
+  `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
+
+**Zu entscheiden:**
+- Import aus Device Tools dauerhaft behalten, als eigenes Werkzeug
+  auslagern oder nach dem eigenen Umstieg entfernen.
+- Davon abhängig: Ordner für Import und Überschreib-Mechanik (1.8) und
+  deren Einbau in `DeviceManager` (3.12).
 
 <br>
 
