@@ -78,13 +78,13 @@ class ServiceDevice(Service):
     def __init__(self, *,
                  lock: asyncio.Lock,
                  syncs: tuple[Sync, ...],
-                 source_file: SourceFile,
+                 notify_updated: Callable[[], None],
                  save_load_adapter_device: SaveLoadAdapterDevice,
                  save_load_adapter_category: SaveLoadAdapterCategory,
                  save_load_adapter_person: SaveLoadAdapterPerson) -> None:
         super().__init__(lock=lock,
                          syncs=syncs,
-                         source_file=source_file)
+                         notify_updated=notify_updated)
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
         self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
@@ -645,7 +645,7 @@ Schritt in der Mitte:
 Lock holen
     → Work                                  (die eigentliche Arbeit des Services)
     → alle Syncs der Reihe nach
-    → Event „device_manager_updated“
+    → Event „device_manager_updated“         (über _notify_updated, siehe 3.3)
 Lock freigeben                              (auch bei einem Fehler, async with)
 ```
 
@@ -798,13 +798,13 @@ class ServiceDevice(Service):
     def __init__(self, *,
                  lock: asyncio.Lock,
                  syncs: tuple[Sync, ...],
-                 source_file: SourceFile,
+                 notify_updated: Callable[[], None],
                  save_load_adapter_device: SaveLoadAdapterDevice,
                  save_load_adapter_category: SaveLoadAdapterCategory,
                  save_load_adapter_person: SaveLoadAdapterPerson) -> None:
         super().__init__(lock=lock,
                          syncs=syncs,
-                         source_file=source_file)
+                         notify_updated=notify_updated)
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
         self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
@@ -2314,12 +2314,17 @@ Rahmen, die abgeleiteten Services schreiben nur die Work (siehe 1.11).
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
+               Callable[[], None]                  _notify_updated
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 ```
 
 - `_lock` – einer für alle Services, per Injection (siehe 1.9)
 - `_syncs` – dieselbe Liste für alle Services, in fester Reihenfolge, per
   Injection
+- `_notify_updated` – löst das Event „device_manager_updated“ aus, per
+  Injection (C#: `Action`): `DeviceManager` übergibt
+  `lambda: hass.bus.async_fire("device_manager_updated")`, ein Test eine
+  zählende Funktion. So bleibt das Framework ohne HA testbar.
 - `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs → Event
   „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter.
@@ -3313,6 +3318,7 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
+               Callable[[], None]                  _notify_updated
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 
 Sync  (abstrakt)                                   framework/sync/sync.py
