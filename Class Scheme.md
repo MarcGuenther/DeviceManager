@@ -3946,7 +3946,25 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
 - **Daten zum Umstieg** in unserer Datei: unverändert im Abschnitt
   `device_tools`, ebenso nicht aktive Überschreibungen (3.9.1).
 - **Umstellung des Speicherformats:** festgelegt (3.9.1).
-- **Umbau vom heutigen Code:** schrittweise oder auf einmal.
+- ~~**Umbau vom heutigen Code**~~ **Festgelegt:** daneben neu aufbauen, am
+  Ende auf einmal umschalten (Variante A):
+  1. Neuer Code in `framework/`, `items/`, `panel/`, `device_manager.py`
+     neben den heutigen Dateien; die Integration läuft bis zum Umschalten
+     mit dem alten Code weiter.
+  2. Reihenfolge, jeweils mit Tests (1.14): Framework → Category (erstes
+     Item, prüft Framework und Teststrategie) → Settings, Person, Floor,
+     Area mit SubArea, Device, Entity, Label → Syncs, `ServicePanel`,
+     `DeviceManager`, `MigrationVersion2`.
+  3. Umschalten: `__init__.py` startet `DeviceManager`, die alten Dateien
+     (`store.py`, `ha_sync.py`, `managed_labels.py`, `overrides.py`,
+     `api.py`, `panel_data.py` …) werden gelöscht; beim ersten Start stellt
+     3.9.1 die Datei um.
+  4. Das Frontend bleibt dabei unverändert: gleiche Namen der WebSocket-Befehle,
+     `ServicePanel.build()` liefert dieselbe Datenstruktur wie heute
+     `panel_data.py`. Neue Befehle (z. B. `floor/*`) kommen danach.
+  Schrittweise ginge nicht sauber, weil die Datei auf einmal von Version 1
+  auf 2 umgestellt wird und `ha_sync.py` / `managed_labels.py` über alle
+  Items greifen.
 
 **Zu entscheiden:**
 - Ob und wann ein Import aus Device Tools doch angeboten wird; dann wertet er
