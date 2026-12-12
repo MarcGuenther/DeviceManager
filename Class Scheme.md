@@ -92,7 +92,8 @@ class ServiceDevice(Service):
 
 Kein automatischer Formatierer: `ruff format` und `black` können diese Form
 nicht und würden sie umbauen. Der Stil wird beim Schreiben eingehalten,
-`ruff check` prüft die Ausrichtung.
+`pycodestyle` prüft die Ausrichtung (Regeln E12x/E13x; `ruff` kennt
+diese Regeln nicht).
 
 <br>
 
@@ -909,8 +910,14 @@ der Version 1) liegen in `tests/fixtures/`.
 |---|---|
 | `mypy --strict` | Typen, `Final`, Generics wie `MemberKey[T]` (HA nutzt selbst mypy) |
 | `pylint` | Felder außerhalb des Konstruktors (`attribute-defined-outside-init`), geschützte Zugriffe von außen (`protected-access`) |
-| `ruff check` | Stil und Ausrichtung der Parameter (1.1) |
-| `pytest` | alle drei Ebenen |
+| `ruff check` | Stil |
+| `pycodestyle` (nur E12x/E13x) | Ausrichtung der Parameter (1.1) |
+| `pytest` | Ebenen 1 und 2 unter Windows; Ebene 3 braucht HA, das sich unter Windows nicht installieren lässt (später WSL oder GitHub) |
+
+Alle Werkzeuge liegen in `.venv` und laufen zusammen über `check.ps1`
+in der Projektwurzel; bei Erfolg gibt es nur `OK` aus.
+`tests/conftest.py` lädt das Paket ohne dessen `__init__.py`, damit
+Ebenen 1 und 2 ohne HA laufen.
 
 **Wann getestet wird**
 
@@ -3938,8 +3945,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    überprüft): was getestet wird (Regeln der Items, Info-Wechsel,
    Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs) und
    welche Prüfwerkzeuge verpflichtend laufen (`mypy`/`pyright` für Typen und
-   `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
-   die Ausrichtung der Parameter).
+   `Final`, Pylint für Felder außerhalb des Konstruktors, `pycodestyle` für
+   die Ausrichtung der Parameter, `ruff check` für den übrigen Stil).
 
 Alle Items sind beschrieben: Device, Settings, Entity, Category, Area mit
 Unterbereichen, Floor, Person und Label (2.1–2.8).
