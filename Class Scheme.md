@@ -2103,6 +2103,7 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
                list[T]                             load_all()
                bool                                exists(str id)
                None                                save(T item)
+               None                                _write(T item)
 ```
 
 **Vertrag (Methoden)** (Festgelegt)
@@ -2113,7 +2114,17 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 | `load_many(ids) → list[T]` | mehrere Items |
 | `load_all() → list[T]` | alle Items dieser Art |
 | `exists(id) → bool` | Gibt es das Item? Für Prüfungen ohne Laden, z. B. ob die Kategorie für ein Gerät existiert; wer mit einem fehlenden Item rechnet, fragt vorher |
-| `save(item)` | geänderte Member des Items in ihre Quelle schreiben (Änderungsverfolgung, siehe 1.5) |
+| `save(item)` | geänderte Member des Items in ihre Quellen schreiben (Änderungsverfolgung, siehe 1.5). Nur in der Basisklasse, nie überschrieben: ruft `_write(item)`, danach `item.accept_changes()` |
+
+**Speichern als Schablonenmethode** (Festgelegt): `save()` ist der Eingang
+von außen (Services, Syncs), `_write()` die interne, abstrakte Methode, die
+jeder abgeleitete SaveLoadAdapter umsetzt – er schreibt darin die geänderten
+Member je nach Quelle in die HA-Registry bzw. in `SourceFile`. Wirft
+`_write` einen Fehler, wird `accept_changes()` nicht erreicht und die
+Änderungen bleiben offen. Kein SaveLoadAdapter kann das Bestätigen
+vergessen, und `Item` braucht keinen geschützten Zugriff von außen (Pylint
+`protected-access`). Gleiches Muster wie der Rahmen `_run` beim Service.
+Auf die Platte schreibt erst `source_file.flush()` am Ende des Rahmens.
 
 **Anlegen und Löschen** (Festgelegt): nicht im Vertrag, weil die Parameter
 von `create` je Item verschieden sind und nicht jedes Item alles kann (eine
@@ -2181,9 +2192,10 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
 
 **Speichern**
 
-- `save(device)` – nur die geänderten Member (`device.changes(source)` je
-  Quelle), in der Reihenfolge aus 1.9 (erst HA, dann unsere Datei), danach
-  `device._accept_changes()`:
+- `_write(device)` – aufgerufen von `save(device)` der Basisklasse (3.1);
+  nur die geänderten Member (`device.changes(source)` je Quelle), in der
+  Reihenfolge aus 1.9 (erst HA, dann unsere Datei); das Bestätigen
+  (`accept_changes()`) übernimmt danach `save()`:
   - `HA` → HA-Registry (HA ersetzt dabei den Eintrag, siehe 1.4)
   - `DM` → `source_file.set_values(DEVICES, id, {name: member.json, …})`,
     nur die geänderten Schlüssel
@@ -2289,9 +2301,9 @@ Item  (abstrakt)                                   framework/item/item.py
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
     Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
+               None                                           accept_changes()
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
-               None                                           _accept_changes()
 ```
 
 **Typisierte Schlüssel** (C#: `DependencyProperty` mit `GetValue()` in WPF)
@@ -2421,10 +2433,11 @@ Item  (abstrakt)                                   framework/item/item.py
   `{DeviceMemberKey.AREA_ID: "kueche", …}`; gefiltert nach `key.source`.
   Wird ein Wert geändert und wieder auf den Startwert gesetzt, gilt er nicht
   als geändert.
-- **`_accept_changes()`:** ruft `accept()` bei allen Membern auf; der
-  SaveLoadAdapter nutzt es nach erfolgreichem `save()` (C#/EF:
-  `AcceptChanges()`), damit ein zweites Speichern im selben Durchlauf nichts
-  erneut schreibt.
+- **`accept_changes()`:** ruft `accept()` bei allen Membern auf, der
+  aktuelle Wert wird zum neuen Startwert (C#/EF: `AcceptChanges()`). So
+  schreibt ein zweites Speichern im selben Durchlauf nichts erneut.
+  Öffentlich, weil es von außen kommt; aufgerufen wird es nur von
+  `SaveLoadAdapter.save()` (siehe 3.1), nie von Services.
 - **Vergleich über `id`:** Zwei Items mit derselben `id` gelten als dasselbe
   (C#: `Equals`/`GetHashCode` überschreiben).
 
@@ -3059,9 +3072,9 @@ Item  (abstrakt)                                   framework/item/item.py
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
     Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
+               None                                           accept_changes()
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
-               None                                           _accept_changes()
 
 Member[T]                                          framework/item/member.py
     Member:    T                                   start
@@ -3086,6 +3099,7 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
                list[T]                             load_all()
                bool                                exists(str id)
                None                                save(T item)
+               None                                _write(T item)
 
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
