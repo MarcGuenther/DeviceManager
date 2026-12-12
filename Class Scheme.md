@@ -9,6 +9,32 @@ Methoden und Festlegungen. Erst wenn das Konzept steht, wird Code geändert.
 - **Entwurf** – vorgeschlagen, noch nicht besprochen
 - **Offen** – Frage, die noch geklärt werden muss
 
+**Stand:** Konzept vollständig festgelegt. Umsetzung nach dem Umbau-Weg in 9
+(„Migration und Umstieg von Device Tools“): neuer Code neben dem alten, am
+Ende auf einmal umschalten.
+
+**Maßgeblich ab der Umsetzung:** der Code und die Abschnitte 1 bis 3.
+Abschnitt 4 (Gesamtschema) wiederholt nur die Klassenschemas aus 2 und 3 und
+wird beim Umsetzen nicht nachgepflegt; er wird später durch eine Übersicht
+ersetzt.
+
+**Lesepfad je Umsetzungsschritt** (immer zuerst 1 Grundsätze; Abschnitte
+gezielt über ihre Überschrift lesen, nicht die ganze Datei):
+
+| Schritt | zusätzlich lesen |
+|---|---|
+| Framework | 3.1–3.14 (Basisklassen, `SourceFile`, Api, Listener, `DeviceManager`, `Notifier`, `ConflictGuard`) |
+| Category (erstes Item, mit Tests nach 1.14) | 3.4, 3.4.1, 2.4 |
+| Settings | 2.2 |
+| Person | 2.7 |
+| Floor | 2.6 |
+| Area mit SubArea | 2.5, 3.8 |
+| Device | 2.1, 3.2, 3.5, 3.14 |
+| Entity | 2.3, 3.5 |
+| Label | 2.8, 3.8, 3.13 |
+| Syncs, `ServicePanel`, `DeviceManager` | 1.11, 1.12, 3.3, 3.8, 3.11, 3.12 |
+| Umstellung der Datei, Umschalten | 3.9.1, 9 |
+
 ---
 
 <br>
