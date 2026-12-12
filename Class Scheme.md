@@ -817,7 +817,7 @@ class ServiceDevice(Service):
    sich, und nur über `Member.set()`.
    `Final` ist nur ein Typhinweis: Python ignoriert ihn zur Laufzeit, erst
    `mypy`/`pyright` melden eine neue Zuweisung als Fehler. Wie verbindlich
-   diese Prüfung läuft, legt die Teststrategie fest.
+   diese Prüfung läuft, legt die Teststrategie fest (siehe 1.14).
 7. **Felder nur im Konstruktor:** Jedes Feld eines Objekts wird zwingend im
    Konstruktor angelegt, nie in einer anderen Methode oder von außen. Kein
    `__slots__`; abgesichert durch die Prüfwerkzeuge (Pylint
@@ -848,6 +848,53 @@ Member, ohne Unterstrich; bei Items die Startwerte der
 Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.„Member“, ohne Unterstrich; bei Items die Startwerte der
 Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.
 
+<br>
+
+### 1.14 Teststrategie (Festgelegt, wird beim ersten Item überprüft)
+
+**Ziel:** Ein Startpunkt für Tests und Prüfwerkzeuge. Heute gibt es weder
+Tests noch Einstellungen für Prüfwerkzeuge. Was sich beim ersten
+umgesetzten Item als zu viel oder zu wenig zeigt, wird hier angepasst.
+
+**Drei Testebenen**
+
+| Ebene | was | womit | Geschwindigkeit |
+|---|---|---|---|
+| 1. ohne HA | Items (Regeln, `get`/`set`, `changes`/`accept_changes`), `Member`, `ConverterJson` hin und zurück, Info-Wechsel, `TimestampHistory`, `ConflictGuard`, `MigrationVersion2` mit Beispieldateien | nur `pytest` | sehr schnell |
+| 2. mit Test-SaveLoadAdaptern | Services und Syncs: Rahmen (Lock → Work → Syncs → Event), Reihenfolge der Syncs, Fehler wie `ErrorRule`, `SyncLabel._wanted()` | `pytest`, SaveLoadAdapter mit Daten im Arbeitsspeicher, per Injection übergeben (3.1) | schnell |
+| 3. mit echtem HA | SaveLoadAdapter gegen echte Registries, Listener auf echte Events, `DeviceManager.start()` / `stop()`, `ListenerSystem` beim Start, Umstellung einer Datei der Version 1 | `pytest-homeassistant-custom-component` (startet ein HA im Test) | langsamer |
+
+- **Ebene 2 nutzt die Injection:** Ein Service bekommt statt des echten
+  SaveLoadAdapters einen Test-SaveLoadAdapter mit festen Daten und lässt sich
+  so ohne HA prüfen (C#: Fake oder Mock über das Interface).
+- **Zeit als Parameter:** `TimestampHistory.register(now)` und
+  `is_expired(now)` bekommen die Zeit von außen; kein Test wartet echte
+  Sekunden oder Tage.
+- **Nicht getestet:** das Frontend (JavaScript); das bleibt Handarbeit.
+
+**Ordner:** `tests/` spiegelt die Ordner des Pakets, z. B.
+`tests/items/device/test_item_device.py`,
+`tests/framework/item/test_member.py`. Beispieldateien (z. B. alte Dateien
+der Version 1) liegen in `tests/fixtures/`.
+
+**Prüfwerkzeuge** (verpflichtend, Einstellungen in `pyproject.toml`)
+
+| Werkzeug | prüft |
+|---|---|
+| `mypy --strict` | Typen, `Final`, Generics wie `MemberKey[T]` (HA nutzt selbst mypy) |
+| `pylint` | Felder außerhalb des Konstruktors (`attribute-defined-outside-init`), geschützte Zugriffe von außen (`protected-access`) |
+| `ruff check` | Stil und Ausrichtung der Parameter (1.1) |
+| `pytest` | alle drei Ebenen |
+
+**Wann getestet wird**
+
+- **Tests entstehen mit dem Code:** Jedes Item bekommt seine Tests zusammen
+  mit seiner Umsetzung, beginnend beim ersten Item.
+- **Pflicht je Item:** Jede Regel aus der Tabelle „Regel – prüft“ des Items
+  hat mindestens einen Test. Eine feste Quote für die Abdeckung gibt es
+  nicht.
+- **Vor jedem Commit** laufen alle vier Werkzeuge. Eine automatische Prüfung
+  auf GitHub folgt später (siehe 9).
 ---
 
 <br>
@@ -3861,7 +3908,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    Speicherformats siehe 3.9.1; Import aus Device Tools wird vorerst nicht
    angeboten, Rest zurückgestellt (siehe 9, „Migration und Umstieg von
    Device Tools“).
-8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
+8. ~~**Teststrategie**~~ **Festgelegt** (siehe 1.14, wird beim ersten Item
+   überprüft): was getestet wird (Regeln der Items, Info-Wechsel,
    Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs) und
    welche Prüfwerkzeuge verpflichtend laufen (`mypy`/`pyright` für Typen und
    `Final`, Pylint für Felder außerhalb des Konstruktors, `ruff check` für
@@ -3924,7 +3972,8 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
   Hand zu verwerfen.
 - **Speicherformat Zusammenfassen:** Unsere Datei speichert heute
   `merge_from` als Liste beim Ziel. Beim Umstieg auf den neuen Code einmal
-  umschreiben in `merged_into_id` je Quelle (über `migration.py`).
+  umschreiben in `merged_into_id` je Quelle (festgelegt in 3.9.1,
+  `MigrationVersion2`).
 
 ### Entity
 
@@ -3937,3 +3986,11 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
   nach 3.4.1). Heute nicht vorhanden.
 - **`entity_category` setzen** im Panel (`can_set_info` heute falsch);
   hängt an der Entscheidung zum Import aus Device Tools.
+
+<br>
+
+### Tests
+
+- **Automatische Prüfung auf GitHub** (GitHub Actions): `mypy`, `pylint`,
+  `ruff check` und `pytest` bei jedem Push, sobald das Projekt veröffentlicht
+  wird (siehe 1.14).
