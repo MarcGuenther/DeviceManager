@@ -2457,15 +2457,22 @@ Objekt, ggf. einer anderen Klasse. Das Item tauscht das Objekt nur aus.
 |---|---|
 | `value` | Angezeigter Wert (steht auch in HA) |
 | `set_value(value) → Info` | Neues Objekt mit geändertem Wert |
+| `can_reset` | Gibt es ein Original, zu dem man zurück kann? Das Panel zeigt „Zurücksetzen“ nur dann (C#: `CanExecute`) |
 | `reset() → Info` | Neues Objekt ohne eigene Änderung |
 
 **Abgeleitete Klassen**
 
-| Klasse | Wann | hält | `set_value(v)` liefert | `reset()` liefert |
-|---|---|---|---|---|
-| `InfoOwn` | eigenes Gerät | `value` | `InfoOwn(v)` | *(offen: Wert leeren?)* |
-| `InfoIntegration` | fremdes Gerät, nicht überschrieben | `value` (von der Integration) | `InfoOverridden(v, original=value)` | sich selbst |
-| `InfoOverridden` | fremdes Gerät, überschrieben | `value` (Sollwert), `original` | `InfoOverridden(v, original)` | `InfoIntegration(original)` |
+| Klasse | Wann | hält | `set_value(v)` liefert | `can_reset` | `reset()` liefert |
+|---|---|---|---|---|---|
+| `InfoOwn` | eigenes Gerät | `value` | `InfoOwn(v)` | `False` | sich selbst |
+| `InfoIntegration` | fremdes Gerät, nicht überschrieben | `value` (von der Integration) | `InfoOverridden(v, original=value)` | `False` | sich selbst |
+| `InfoOverridden` | fremdes Gerät, überschrieben | `value` (Sollwert), `original` | `InfoOverridden(v, original)` | `True` | `InfoIntegration(original)` |
+
+**Eigene Geräte haben kein Original:** Alle Werte hat der Nutzer
+eingetragen, „Zurücksetzen“ hat dort keine Bedeutung. `InfoOwn.reset()`
+liefert sich selbst (der Vertrag der Basisklasse bleibt, niemand prüft den
+Typ), das Panel blendet den Knopf über `can_reset` aus. Einen Wert leeren
+geht wie überall über `set_value(None)`.
 
 Nur `InfoOverridden` hat zusätzlich `accept_external(new) → Info`: Die
 Integration hat den Wert geändert; liefert `InfoOverridden(value, original=new)`.
@@ -3123,6 +3130,7 @@ ConflictGuard                                      framework/conflict_guard/conf
 ```
 Info  (abstrakt)                                   items/info/info.py
     Member:    str | None                          value
+    Getter:    bool                                can_reset
     Methoden:  Info                                set_value(str | None value)
                Info                                reset()
 
