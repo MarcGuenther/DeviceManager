@@ -871,8 +871,8 @@ class ServiceDevice(Service):
    Keine zentrale Factory-Klasse: Die Rolle übernehmen `DeviceManager`
    (dauerhafte Objekte) und die SaveLoadAdapter (Items, Infos).
 
-Member, ohne Unterstrich; bei Items die Startwerte der
-Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.„Member“, ohne Unterstrich; bei Items die Startwerte der
+**Folge für das Klassenschema:** Die Konstruktorparameter sind genau die
+Felder der Zeile „Member“, ohne Unterstrich; bei Items die Startwerte der
 Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.
 
 <br>
