@@ -3143,12 +3143,21 @@ Seitenleiste, `persistent_notification`). Sie bleibt, bis man sie
 wegklickt, auch wenn das Panel nicht offen ist.
 
 ```
-Notifier                                           framework/notifier/notifier.py
+Notifier  (Protocol)                               framework/notifier/notifier.py
+    Methoden:  None                                notify(str notification_id, str title, str message)
+               None                                dismiss(str notification_id)
+
+NotifierHa                                         framework/notifier/notifier_ha.py
     Member:    HomeAssistant                       _hass
     Methoden:  None                                notify(str notification_id, str title, str message)
                None                                dismiss(str notification_id)
 ```
 
+- **Protocol und HA-Klasse:** `Notifier` ist ein Protocol (C#: Interface);
+  Services kennen nur dieses. `NotifierHa` erfüllt es, ohne zu erben, und
+  ruft `persistent_notification.async_create` / `async_dismiss`. Sie entsteht
+  mit der Umstellung (wie `StoreSourceFile`); Tests übergeben einen
+  Test-Notifier. So bleiben die Services ohne HA prüfbar.
 - **Warum eine eigene Klasse:** Services greifen nicht direkt auf HA zu
   (1.5). Der `Notifier` kapselt die Benachrichtigungen, ähnlich wie
   `SourceFile` die Datei. Er liest und speichert nichts und ist deshalb
@@ -3424,7 +3433,11 @@ ErrorRule       : Error                            framework/error/error_rule.py
 ErrorRelation   : Error                            framework/error/error_relation.py
 ErrorSource     : Error                            framework/error/error_source.py
 
-Notifier                                           framework/notifier/notifier.py
+Notifier  (Protocol)                               framework/notifier/notifier.py
+    Methoden:  None                                notify(str notification_id, str title, str message)
+               None                                dismiss(str notification_id)
+
+NotifierHa                                         framework/notifier/notifier_ha.py
     Member:    HomeAssistant                       _hass
     Methoden:  None                                notify(str notification_id, str title, str message)
                None                                dismiss(str notification_id)
