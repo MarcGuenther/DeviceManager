@@ -853,7 +853,7 @@ Member. Das Schema braucht deshalb keine eigene Zeile für den Konstruktor.
 
 <br>
 
-### 2.1 ItemDevice (Entwurf)
+### 2.1 ItemDevice (Festgelegt)
 
 **Ziel:** Ein Gerät, wie der Device Manager es sieht – ein Item mit allen
 Daten des Geräts aus zwei Quellen:
@@ -2081,7 +2081,7 @@ heraus gibt es nicht.
 
 <br>
 
-### 3.1 SaveLoadAdapter (Entwurf)
+### 3.1 SaveLoadAdapter (Festgelegt)
 
 **Ziel:** Abstrakte Basisklasse aller SaveLoadAdapter. Legt den Vertrag fest,
 den jeder SaveLoadAdapter erfüllt, und dass er seine Quellen von außen bekommt.
@@ -2157,7 +2157,7 @@ verschieden ist (ein Item, eine Liste oder `None`).
 
 <br>
 
-### 3.2 SaveLoadAdapterDevice (Entwurf)
+### 3.2 SaveLoadAdapterDevice (Festgelegt)
 
 **Ziel:** Einziger Zugang zu den Quellen für Geräte. Wird von allen Services
 genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
@@ -2205,8 +2205,8 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
     `InfoOverridden` zusätzlich Sollwert und Original → `SourceFile`; wurde
     aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag dort
     entfernt
-- Auf die Platte schreibt `save()` nicht; das macht der Rahmen am Ende des
-  Durchlaufs (siehe 1.11).
+- Auf die Platte schreibt `save()` nicht; das macht `SourceFile` später
+  von selbst (siehe 3.9).
 
 **Anlegen und Löschen**
 
@@ -2218,13 +2218,13 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
 
 <br>
 
-### 3.3 Service und ServiceDevice (Entwurf)
+### 3.3 Service und ServiceDevice (Festgelegt)
 
 **ServiceDevice:** Nimmt alle Befehle entgegen, die ausdrücklich ein Gerät
 bearbeiten (Aufgaben siehe 2.1). Nutzt `SaveLoadAdapterDevice` und bei
 Bedarf weitere SaveLoadAdapter. Lebensdauer: dauerhaft.
 
-**Basisklasse `Service`** (Festgelegt): gibt jedem Durchlauf denselben
+**Basisklasse `Service`:** gibt jedem Durchlauf denselben
 Rahmen, die abgeleiteten Services schreiben nur die Work (siehe 1.11).
 
 ```
@@ -2249,7 +2249,7 @@ Service  (abstrakt)                                framework/service/service.py
 aufgerufen von den Listenern (siehe 1.12). Einen eigenen Service nur für
 Abgleiche (früher als `ServiceSync` entworfen) gibt es nicht.
 
-**ServicePanel** (Festgelegt): liefert alle Daten fürs Panel (heute
+**ServicePanel:** liefert alle Daten fürs Panel (heute
 `async_build_panel_data()` in `panel_data.py`); ändert nichts (C#:
 ViewModel-Builder). Bleibt ein Service, auch wenn es die Syncs nicht nutzt.
 `build()` läuft ohne Rahmen, holt sich aber den Lock (`async with
@@ -2279,7 +2279,7 @@ ServicePanel  : Service                            panel/service_panel.py
 
 <br>
 
-### 3.4 Item (Entwurf)
+### 3.4 Item (Festgelegt)
 
 **Ziel:** Abstrakte Basisklasse aller Items. Enthält, was jedes Item
 braucht, damit es nicht in jeder abgeleiteten Klasse neu geschrieben
@@ -2450,7 +2450,8 @@ Item  (abstrakt)                                   framework/item/item.py
   (C#: `Equals`/`GetHashCode` überschreiben).
 
 Abgeleitete Klassen: `ItemDevice`, `ItemSettings`, `ItemEntity`,
-`ItemCategory`, später `ItemPerson` usw.
+`ItemCategory`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson`,
+`ItemLabel`.
 
 <br>
 
@@ -2486,7 +2487,7 @@ an dieser Liste geprüft:
 
 <br>
 
-### 3.5 Info (Entwurf)
+### 3.5 Info (Festgelegt)
 
 **Ziel:** Eine Information eines Items (z. B. Hersteller eines Geräts) mit
 angezeigtem Wert. Den Namen trägt sie nicht selbst – sie liegt als Wert
@@ -2494,8 +2495,8 @@ eines `Member[Info]`, der unter `EnumMemberSource.INFO` angemeldet ist; der
 Name ist dessen Schlüssel. Je nachdem, wem der Wert gehört, verhält sie
 sich anders – das bildet je eine abgeleitete Klasse ab (Polymorphie statt
 Fallunterscheidung). Kleiner Baustein: kein Service, kein SaveLoadAdapter.
-Liegt in `items/info/`, damit später auch andere Items (z. B. Entität,
-Person) Infos bekommen können.
+Liegt in `items/info/`, weil mehrere Items Infos nutzen: das Gerät
+(Hersteller, Modell …) und die Entität (`DEVICE_ID`, `ENTITY_CATEGORY`).
 
 **Unveränderlich** (C#: `record`): Eine Änderung liefert ein **neues**
 Objekt, ggf. einer anderen Klasse. Das Item tauscht das Objekt nur aus.
