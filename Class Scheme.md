@@ -482,7 +482,7 @@ items/settings/
   Panel alle Daten in einem Aufruf und liegen deshalb in `panel/`. Kein
   Konflikt mit `frontend/panel/` (JavaScript, kein Python-Modul).
 - **`ListenerSystem`** (Start von HA,
-  täglicher Zeitgeber) gehört zu keinem Item und liegt in
+  täglicher Zeitgeber, startet die übrigen Listener) gehört zu keinem Item und liegt in
   `framework/listener/`.
 - **Bausteine, die mehrere Items nutzen** (z. B. `info/`), liegen ebenfalls
   in `items/`, parallel zu den Item-Ordnern. Sie sind selbst keine Items
@@ -682,8 +682,8 @@ Syncs in fester Reihenfolge: `SyncEntity` → `SyncPerson` → `SyncArea` → `S
 Abgleich verlangen (Person umbenannt, gepflegtes Label in HA gelöscht), gehen
 an eine `handle_…`-Methode des Services ihres Items (z. B.
 `ServicePerson.handle_changed()`); deren Work ist klein oder leer, den Rest
-erledigen die Syncs. Der Abgleich beim Start läuft über
-`ServiceDevice.purge_expired()` (siehe 1.12). Einen eigenen Service nur für
+erledigen die Syncs. Der Abgleich beim Start läuft über den Rahmen von
+`purge_expired()`, aufgerufen von `ListenerSystem` (siehe 3.11). Einen eigenen Service nur für
 Abgleiche gibt es nicht. Die Verzögerung (heute 1 Sekunde, mehrere Events =
 ein Abgleich) liegt im Listener.
 
@@ -750,7 +750,8 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Bereich in HA geändert / gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` / `handle_removed(id)` |
 | Etage in HA geändert oder gelöscht | `ListenerFloor` | `ServiceFloor.handle_changed(id)` |
 | gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
-| HA gestartet, täglich | `ListenerSystem` | `ServiceDevice.purge_expired()` |
+| HA gestartet | `ListenerSystem` | übrige Listener starten, dann `ServiceDevice.purge_expired()`, `ServiceEntity.purge_expired()` (erster voller Abgleich) |
+| täglich | `ListenerSystem` | `ServiceDevice.purge_expired()`, `ServiceEntity.purge_expired()` |
 
 **Ablage:** Api und Listener liegen im Ordner ihres Items (1.8).
 
@@ -2823,13 +2824,45 @@ ListenerDevice  : Listener                         items/device/item_device__lis
     Methoden:  None                                _on_device_registry_updated(Event event)
 
 ListenerSystem  : Listener                         framework/listener/listener_system.py
+    Member:    ServiceDevice                       _service_device
+               ServiceEntity                       _service_entity
+               tuple[Listener, ...]                _listeners
+    Methoden:  None                                start()
+               None                                stop()
+               async None                          _on_started()
+               async None                          _on_daily()
 ```
 
-- `start()` meldet die Events an (beim Einrichten), `stop()` meldet sie ab
-  (beim Entladen); dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
+- `start()` meldet die Events an, `stop()` meldet sie ab (beim Entladen);
+  dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
 - Member und Methoden von `ListenerArea`, `ListenerFloor`, `ListenerPerson`
-  und `ListenerLabel` stehen in 2.5 bis 2.8; `ListenerSystem` folgt bei der
-  Umsetzung.
+  und `ListenerLabel` stehen in 2.5 bis 2.8.
+
+**`ListenerSystem`:** Eingang für alles ohne Item – Start von HA und
+täglicher Zeitgeber. Es startet als einziger Listener direkt in
+`DeviceManager.start()` und startet die übrigen (`_listeners`) selbst.
+
+- `start()` – meldet sich bei HA an: `async_at_started` (HA fertig
+  gestartet; bei laufendem HA, z. B. Neuladen der Integration, sofort) und
+  ein täglicher Zeitgeber.
+- `_on_started()`:
+  1. alle übrigen Listener starten (`listener.start()`),
+  2. `await self._service_device.purge_expired()` und
+     `await self._service_entity.purge_expired()`.
+- **Der erste volle Abgleich ist der Rahmen von `purge_expired()`:** Jeder
+  Durchlauf führt alle Syncs aus, auch wenn die Work nichts zu tun hat. Die
+  Syncs räumen dabei auch auf, was sich geändert hat, während der Device
+  Manager nicht lief (heute `async_sync_all(purge_unknown=True)`).
+- **Erst Listener, dann Abgleich:** keine Lücke; Events während des
+  Abgleichs warten auf den Lock und laufen danach.
+- **Events vor dem Start** hört niemand (keine Merkvariable `_started` wie
+  heute); was in der Zeit passiert, holt der erste Abgleich nach.
+- `_on_daily()` – dieselben beiden Aufrufe einmal am Tag: abgelaufene Daten
+  entfernen, nebenbei alles abgleichen.
+- `stop()` – erst alle übrigen Listener abmelden, dann sich selbst.
+- **Schutz in `SyncPerson` (`ready`) bleibt:** Die Api ist ab dem
+  Einrichten erreichbar; ein Befehl aus dem Panel vor dem Ende des
+  HA-Starts führt im Rahmen auch `SyncPerson` aus (siehe 2.7.2).
 
 <br>
 
@@ -2875,22 +2908,23 @@ per Injection:
 2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
 3. Syncs             SyncEntity, SyncPerson, SyncArea, SyncLabel   (Reihenfolge zählt, 1.11)
 4. Services          ServiceDevice(lock, syncs, save_load_adapter_device, …) …
-5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
-6. Listener starten  listener.start() für alle
+5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …,
+                     ListenerSystem(service_device, service_entity, listeners)
+6. Listener starten  listener_system.start(); die übrigen startet es, sobald HA fertig ist (3.11)
 7. Erster Start      service_category.create_defaults(), wenn keine Kategorien da sind (2.4.1)
 ```
 
 - Lock und Liste der Syncs legt `DeviceManager` einmal an; alle Services
   bekommen dieselben (1.9, 1.11).
 - Behalten werden nur die Objekte, die später noch gebraucht werden: das
-  Dateiobjekt, die Apis (für die Befehle, `api()`) und die Listener (zum
-  Abmelden). Alles andere hängt an ihnen.
+  Dateiobjekt, die Apis (für die Befehle, `api()`) und `ListenerSystem`
+  (zum Abmelden; es hält die übrigen Listener). Alles andere hängt an ihnen.
 - Dependency Injection von Hand, ohne Container (C#: Objekte in
   `Program.cs` selbst mit `new` verbinden statt `services.AddSingleton()`).
   Bei unserer Größe übersichtlicher als ein Container.
 
-**`stop()`:** alle Listener abmelden (`stop()`, verzögerte Aufrufe
-abbrechen), danach `await source_file.flush()`, damit ausstehende Änderungen
+**`stop()`:** `listener_system.stop()` meldet alle Listener ab (verzögerte
+Aufrufe abbrechen), danach `await source_file.flush()`, damit ausstehende Änderungen
 sofort auf die Platte kommen.
 
 **Überschreib-Mechanik:** Die heutige `OverrideEngine` entfällt; ihre Teile
@@ -3136,6 +3170,13 @@ Listener  (abstrakt)                               framework/listener/listener.p
                None                                _call_delayed(str key, Callable[[], Awaitable[None]] call)
 
 ListenerSystem  : Listener                         framework/listener/listener_system.py
+    Member:    ServiceDevice                       _service_device
+               ServiceEntity                       _service_entity
+               tuple[Listener, ...]                _listeners
+    Methoden:  None                                start()
+               None                                stop()
+               async None                          _on_started()
+               async None                          _on_daily()
 
 SourceFile                                         framework/source/source_file.py
     Member:    Store[dict[str, JsonValueType]]                                    _store
