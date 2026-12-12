@@ -4,7 +4,7 @@ from typing import Final, override
 
 import pytest
 
-from custom_components.device_manager.framework.converter import CONVERTER_JSON_STR, JsonValueType
+from custom_components.device_manager.framework.converter import CONVERTER_JSON_STR_NULLABLE, JsonValueType
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorSource
 from custom_components.device_manager.framework.item import EnumMemberSource, Item, MemberKeySettable
 from custom_components.device_manager.framework.save_load_adapter import SaveLoadAdapter
@@ -26,7 +26,7 @@ class ItemSample(Item):
         super().__init__(id=id)
         self._add_member(SampleMemberKey.NOTE,
                          note,
-                         CONVERTER_JSON_STR)
+                         CONVERTER_JSON_STR_NULLABLE)
 
 
 class SaveLoadAdapterSample(SaveLoadAdapter[ItemSample]):
@@ -48,7 +48,7 @@ class SaveLoadAdapterSample(SaveLoadAdapter[ItemSample]):
             raise ErrorNotFound(code="not_found",
                                 message=id)
         return ItemSample(id=id,
-                          note=CONVERTER_JSON_STR.from_json(self._source[id]))
+                          note=CONVERTER_JSON_STR_NULLABLE.from_json(self._source[id]))
 
     @override
     def _read_all(self) -> list[ItemSample]:
@@ -59,7 +59,7 @@ class SaveLoadAdapterSample(SaveLoadAdapter[ItemSample]):
         if self._fail_write:
             raise ErrorSource(code="save_failed",
                               message="Quelle lehnt ab")
-        self._source[item.id] = CONVERTER_JSON_STR.to_json(item.get(SampleMemberKey.NOTE))
+        self._source[item.id] = CONVERTER_JSON_STR_NULLABLE.to_json(item.get(SampleMemberKey.NOTE))
 
 
 def test_load_many_and_load_all() -> None:

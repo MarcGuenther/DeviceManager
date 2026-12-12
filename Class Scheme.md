@@ -24,7 +24,7 @@ gezielt über ihre Überschrift lesen, nicht die ganze Datei):
 | Schritt | zusätzlich lesen |
 |---|---|
 | Framework | 3.1–3.14 (Basisklassen, `SourceFile`, Api, Listener, `DeviceManager`, `Notifier`, `ConflictGuard`) |
-| Category (erstes Item, mit Tests nach 1.14) | 3.4, 3.4.1, 2.4 |
+| Category (erstes Item, mit Tests nach 1.14): erst Item und `SaveLoadAdapterCategory`; `ServiceCategory` und `ApiCategory` nach Device | 3.4, 3.4.1, 2.4 |
 | Settings | 2.2 |
 | Person | 2.7 |
 | Floor | 2.6 |
@@ -289,7 +289,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `MemberKey` | `MemberKeySettable` |
 | `Store` (HA) | `StoreSourceFile` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
-| `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
+| `ConverterJson` | `ConverterJsonStr`, `ConverterJsonStrNullable`, `ConverterJsonInt`, `ConverterJsonBoolNullable`, `ConverterJsonDatetimeNullable`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumSourceFileSection`, `EnumSubareaMode` |
 
 **Schlüssel der Member** (keine Ableitung): Die Klasse, die nur die
@@ -383,7 +383,10 @@ custom_components/device_manager/
 │   │   ├── __init__.py
 │   │   ├── converter_json.py                       class ConverterJson     (abstrakt)
 │   │   ├── converter_json_str.py                   class ConverterJsonStr
-│   │   ├── converter_json_datetime.py              class ConverterJsonDatetime
+│   │   ├── converter_json_str_nullable.py          class ConverterJsonStrNullable
+│   │   ├── converter_json_int.py                   class ConverterJsonInt
+│   │   ├── converter_json_bool_nullable.py         class ConverterJsonBoolNullable
+│   │   ├── converter_json_datetime_nullable.py     class ConverterJsonDatetimeNullable
 │   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
 │   ├── save_load_adapter/
 │   │   ├── __init__.py
@@ -820,7 +823,7 @@ class ServiceDevice(Service):
    | SourceFile, SaveLoadAdapter, Sync, Service, Api, Listener | nur `DeviceManager` (3.12) |
    | Item, Info | nur der SaveLoadAdapter (Factory) |
    | Member | das Item in seinem Konstruktor, über die geerbte Methode `_add_member()` (erzeugen und eintragen) |
-   | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME = ConverterJsonDatetime()`), keine Zustände (C#: `static readonly`) |
+   | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME_NULLABLE = ConverterJsonDatetimeNullable()`), keine Zustände (C#: `static readonly`) |
    | Error | dort, wo der Fehler auftritt (`raise`) |
 
 3. **Basisklasse zuerst:** Die Parameter der Basisklasse stehen vorn, die
@@ -2696,18 +2699,28 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 │              T                                   from_json(JsonValueType data)
 │
 ├─ ConverterJsonStr                                framework/converter/converter_json_str.py
-├─ ConverterJsonDatetime                           framework/converter/converter_json_datetime.py
+├─ ConverterJsonStrNullable                        framework/converter/converter_json_str_nullable.py
+├─ ConverterJsonInt                                framework/converter/converter_json_int.py
+├─ ConverterJsonBoolNullable                       framework/converter/converter_json_bool_nullable.py
+├─ ConverterJsonDatetimeNullable                   framework/converter/converter_json_datetime_nullable.py
 ├─ ConverterJsonFrozenset                          framework/converter/converter_json_frozenset.py
 └─ ConverterJsonInfo                               items/info/converter_json_info.py
 ```
 
 | Klasse | Typ | JSON |
 |---|---|---|
-| `ConverterJsonStr` | `str \| None` | String oder `null` |
-| `ConverterJsonDatetime` | `datetime \| None` | ISO-String, z. B. `"2026-12-10T14:00:00"`, oder `null` |
+| `ConverterJsonStr` | `str` | String |
+| `ConverterJsonStrNullable` | `str \| None` | String oder `null` |
+| `ConverterJsonInt` | `int` | Ganzzahl (`true`/`false` ungültig, `bool` erbt in Python von `int`) |
+| `ConverterJsonBoolNullable` | `bool \| None` | `true`/`false` oder `null` |
+| `ConverterJsonDatetimeNullable` | `datetime \| None` | ISO-String, z. B. `"2026-12-10T14:00:00"`, oder `null` |
 | `ConverterJsonFrozenset` | `frozenset[str]` | sortierte Liste |
 | `ConverterJsonInfo` | `Info` | z. B. `{"value": "Signify", "original": "Philips"}`; beim Laden wieder die passende Info-Klasse |
 
+- **Namen:** Der Name nennt genau den Typ; `T | None` bekommt das Suffix
+  `Nullable` (C#: `Nullable<T>`, `T?`). Ein Converter je Typ, weil
+  `ConverterJson[T]` invariant ist: `ConverterJson[str | None]` passt nicht
+  zu einem Member `str`.
 - **JSON braucht keine Strings:** JSON kennt `null`, Wahrheitswerte, Zahlen,
   Listen und Objekte. Nur einige Typen werden zu Strings (z. B. `datetime`).
 - **`JsonValueType`** steht vorerst als eigener Typ in
@@ -4069,6 +4082,10 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
      Item, prüft Framework und Teststrategie) → Settings, Person, Floor,
      Area mit SubArea, Device, Entity, Label → Syncs, `ServicePanel`,
      `DeviceManager`, `MigrationVersion2`.
+     Braucht ein Service den SaveLoadAdapter eines anderen Items (z. B.
+     `ServiceCategory` den `SaveLoadAdapterDevice`), entsteht er erst nach
+     diesem Item; vorher nur Item und eigener SaveLoadAdapter. Kein halber
+     Service, kein Ersatz-Protocol nur für die Reihenfolge.
   3. Umschalten: `__init__.py` startet `DeviceManager`, die alten Dateien
      (`store.py`, `ha_sync.py`, `managed_labels.py`, `overrides.py`,
      `api.py`, `panel_data.py` …) werden gelöscht; beim ersten Start stellt

@@ -7,8 +7,8 @@ from .converter_json import ConverterJson
 from .json_value_type import JsonValueType
 
 
-class ConverterJsonDatetime(ConverterJson[datetime | None]):
-    """``datetime | None`` als ISO-String oder ``null``."""
+class ConverterJsonDatetimeNullable(ConverterJson[datetime | None]):
+    """``datetime | None`` als ISO-String oder ``null`` (C#: ``DateTime?``)."""
 
     @override
     def to_json(self, value: datetime | None) -> JsonValueType:
@@ -25,4 +25,4 @@ class ConverterJsonDatetime(ConverterJson[datetime | None]):
         raise TypeError(f"ISO-String oder null erwartet, nicht {type(data).__name__}")
 
 
-CONVERTER_JSON_DATETIME: Final = ConverterJsonDatetime()
+CONVERTER_JSON_DATETIME_NULLABLE: Final = ConverterJsonDatetimeNullable()

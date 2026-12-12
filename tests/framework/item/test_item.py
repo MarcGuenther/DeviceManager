@@ -4,7 +4,7 @@ from typing import Final
 
 import pytest
 
-from custom_components.device_manager.framework.converter import CONVERTER_JSON_STR
+from custom_components.device_manager.framework.converter import CONVERTER_JSON_STR_NULLABLE
 from custom_components.device_manager.framework.item import (EnumMemberSource,
                                                              Item,
                                                              MemberKey,
@@ -37,7 +37,7 @@ class ItemSample(Item):
                          name)
         self._add_member(SampleMemberKey.NOTE,
                          note,
-                         CONVERTER_JSON_STR)
+                         CONVERTER_JSON_STR_NULLABLE)
 
     def rename(self, name: str) -> None:
         """Ändern mit Regel: nur über eine fachliche Methode."""

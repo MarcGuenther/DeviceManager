@@ -1,4 +1,4 @@
-"""Converter für ``str | None`` (Class Scheme.md, 3.7)."""
+"""Converter für ``str`` (Class Scheme.md, 3.7)."""
 
 from typing import Final, override
 
@@ -6,18 +6,18 @@ from .converter_json import ConverterJson
 from .json_value_type import JsonValueType
 
 
-class ConverterJsonStr(ConverterJson[str | None]):
-    """``str | None`` als String oder ``null``."""
+class ConverterJsonStr(ConverterJson[str]):
+    """``str`` als String; ``null`` ist ungültig."""
 
     @override
-    def to_json(self, value: str | None) -> JsonValueType:
+    def to_json(self, value: str) -> JsonValueType:
         return value
 
     @override
-    def from_json(self, data: JsonValueType) -> str | None:
-        if data is None or isinstance(data, str):
+    def from_json(self, data: JsonValueType) -> str:
+        if isinstance(data, str):
             return data
-        raise TypeError(f"String oder null erwartet, nicht {type(data).__name__}")
+        raise TypeError(f"String erwartet, nicht {type(data).__name__}")
 
 
 CONVERTER_JSON_STR: Final = ConverterJsonStr()
