@@ -25,7 +25,7 @@ gezielt über ihre Überschrift lesen, nicht die ganze Datei):
 |---|---|
 | Framework | 3.1–3.14 (Basisklassen, `SourceFile`, Api, Listener, `DeviceManager`, `Notifier`, `ConflictGuard`) |
 | Category (erstes Item, mit Tests nach 1.14): erst Item und `SaveLoadAdapterCategory`; `ServiceCategory` und `ApiCategory` nach Device | 3.4, 3.4.1, 2.4 |
-| Settings | 2.2 |
+| Settings: erst Item und `SaveLoadAdapterSettings`; Service und Api nach SubArea und Label | 2.2 |
 | Person | 2.7 |
 | Floor | 2.6 |
 | Area mit SubArea | 2.5, 3.8 |
@@ -1294,6 +1294,13 @@ ApiSettings  : Api                                 items/settings/item_settings_
 - **Prüfen der Eingaben** (heute `clean_settings()`) übernehmen Converter
   und Setter.
 - **Kein Listener:** Kein HA-Event betrifft die Settings.
+- **Standardwerte im SaveLoadAdapter:** Fehlt der Eintrag `main` oder ein
+  Schlüssel, gilt der Standardwert (`PREFIXED`, Farben `None`,
+  `person_labels` und `show_counts` `True`, `category_labels` `False`).
+  `exists(id)` ist nur für `main` wahr. Der Enum steht als String-Wert in der
+  Datei (`ConverterJsonEnum`, 3.7).
+- **Reihenfolge (Variante B, 9):** `ServiceSettings` und `ApiSettings` erst
+  nach SubArea und Label, weil der Service deren SaveLoadAdapter braucht.
 
 <br>
 

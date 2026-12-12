@@ -1,6 +1,7 @@
-"""Tests für SaveLoadAdapterCategory gegen ein echtes SourceFile (Class Scheme.md, 2.4, 3.9)."""
+"""Tests für SaveLoadAdapterCategory gegen ein echtes SourceFile (Class Scheme.md, 2.4, 3.9).
 
-from collections.abc import Callable
+``source_file`` ist die Fixture aus ``tests/conftest.py``.
+"""
 
 import pytest
 
@@ -14,28 +15,13 @@ from custom_components.device_manager.items.category.item_category__save_load_ad
 CATEGORIES = EnumSourceFileSection.CATEGORIES
 
 
-class StoreTest:
-    """Test-Store ohne Platte; erfüllt das Protocol ``Store`` strukturell."""
-
-    async def async_load(self) -> dict[str, JsonValueType] | None:
-        return None
-
-    def async_delay_save(self,
-                         data_func: Callable[[], dict[str, JsonValueType]],
-                         delay: float) -> None:
-        pass
-
-    async def async_save(self, data: dict[str, JsonValueType]) -> None:
-        pass
-
-
-def _setup(entries: dict[str, dict[str, JsonValueType]]) -> tuple[SourceFile, SaveLoadAdapterCategory]:
-    source_file = SourceFile(store=StoreTest())
+def _adapter(source_file: SourceFile,
+             entries: dict[str, dict[str, JsonValueType]]) -> SaveLoadAdapterCategory:
     for id, entry in entries.items():
         source_file.set_values(CATEGORIES,
                                id,
                                entry)
-    return source_file, SaveLoadAdapterCategory(source_file=source_file)
+    return SaveLoadAdapterCategory(source_file=source_file)
 
 
 def _entry(name: str,
@@ -49,8 +35,8 @@ def _entry(name: str,
     return entry
 
 
-def test_load_uses_defaults_for_missing_keys() -> None:
-    _, adapter = _setup({"c": _entry("Licht", 0)})
+def test_load_uses_defaults_for_missing_keys(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"c": _entry("Licht", 0)})
     category = adapter.load("c")
     assert category.get(CategoryMemberKey.NAME) == "Licht"
     assert category.is_top_level
@@ -60,24 +46,24 @@ def test_load_uses_defaults_for_missing_keys() -> None:
     assert not adapter.exists("x")
 
 
-def test_load_missing_raises_not_found() -> None:
-    _, adapter = _setup({})
+def test_load_missing_raises_not_found(source_file: SourceFile) -> None:
     with pytest.raises(ErrorNotFound):
-        adapter.load("x")
+        _adapter(source_file, {}).load("x")
 
 
 @pytest.mark.parametrize("entry", [{"icon": "mdi:x", "position": 0},
                                    {"name": "A", "icon": "mdi:x", "position": True},
                                    {"name": "A", "icon": "mdi:x", "position": 0, "ha_label": "ja"}])
-def test_invalid_entry_is_data_invalid(entry: dict[str, JsonValueType]) -> None:
-    _, adapter = _setup({"c": entry})
+def test_invalid_entry_is_data_invalid(source_file: SourceFile,
+                                       entry: dict[str, JsonValueType]) -> None:
+    adapter = _adapter(source_file, {"c": entry})
     with pytest.raises(ErrorSource) as caught:
         adapter.load("c")
     assert caught.value.code == "data_invalid"
 
 
-def test_save_writes_only_changed_keys_and_accepts() -> None:
-    source_file, adapter = _setup({"c": _entry("Licht", 0)})
+def test_save_writes_only_changed_keys_and_accepts(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"c": _entry("Licht", 0)})
     category = adapter.load("c")
     category.rename("Lampen")
     category.set(CategoryMemberKey.OFFER_LABELS, True)
@@ -89,8 +75,8 @@ def test_save_writes_only_changed_keys_and_accepts() -> None:
     assert not category.changes(EnumMemberSource.DM)
 
 
-def test_create_writes_entry_without_defaults() -> None:
-    source_file, adapter = _setup({})
+def test_create_writes_entry_without_defaults(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {})
     category = adapter.create(name="  Licht ",
                               icon=None,
                               parent_id=None,
@@ -103,8 +89,8 @@ def test_create_writes_entry_without_defaults() -> None:
     assert adapter.load(category.id).get(CategoryMemberKey.NAME) == "Licht"
 
 
-def test_create_with_parent_writes_parent_id() -> None:
-    source_file, adapter = _setup({"p": _entry("Haus", 0)})
+def test_create_with_parent_writes_parent_id(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"p": _entry("Haus", 0)})
     category = adapter.create(name="Küche",
                               icon="mdi:pot",
                               parent_id="p",
@@ -115,8 +101,8 @@ def test_create_with_parent_writes_parent_id() -> None:
                                                           "parent_id": "p"}
 
 
-def test_create_with_invalid_name_writes_nothing() -> None:
-    source_file, adapter = _setup({})
+def test_create_with_invalid_name_writes_nothing(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {})
     with pytest.raises(ErrorRule):
         adapter.create(name=" ",
                        icon=None,
@@ -125,31 +111,31 @@ def test_create_with_invalid_name_writes_nothing() -> None:
     assert source_file.section(CATEGORIES) == {}
 
 
-def test_remove_deletes_entry() -> None:
-    source_file, adapter = _setup({"c": _entry("Licht", 0)})
+def test_remove_deletes_entry(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"c": _entry("Licht", 0)})
     adapter.remove(adapter.load("c"))
     assert source_file.entry(CATEGORIES, "c") is None
 
 
-def test_load_children_sorted_by_position() -> None:
-    _, adapter = _setup({"a": _entry("A", 1),
-                         "b": _entry("B", 0),
-                         "k": _entry("K", 0, parent_id="a")})
+def test_load_children_sorted_by_position(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"a": _entry("A", 1),
+                                     "b": _entry("B", 0),
+                                     "k": _entry("K", 0, parent_id="a")})
     assert [category.id for category in adapter.load_children(None)] == ["b", "a"]
     assert [category.id for category in adapter.load_children("a")] == ["k"]
 
 
-def test_load_ancestors_parent_first() -> None:
-    _, adapter = _setup({"top": _entry("Top", 0),
-                         "mid": _entry("Mid", 0, parent_id="top"),
-                         "leaf": _entry("Leaf", 0, parent_id="mid")})
+def test_load_ancestors_parent_first(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"top": _entry("Top", 0),
+                                     "mid": _entry("Mid", 0, parent_id="top"),
+                                     "leaf": _entry("Leaf", 0, parent_id="mid")})
     assert [category.id for category in adapter.load_ancestors("leaf")] == ["mid", "top"]
     assert adapter.load_ancestors("top") == ()
 
 
-def test_load_ancestors_stops_at_unknown_parent_and_cycle() -> None:
-    _, adapter = _setup({"orphan": _entry("O", 0, parent_id="gone"),
-                         "a": _entry("A", 0, parent_id="b"),
-                         "b": _entry("B", 0, parent_id="a")})
+def test_load_ancestors_stops_at_unknown_parent_and_cycle(source_file: SourceFile) -> None:
+    adapter = _adapter(source_file, {"orphan": _entry("O", 0, parent_id="gone"),
+                                     "a": _entry("A", 0, parent_id="b"),
+                                     "b": _entry("B", 0, parent_id="a")})
     assert adapter.load_ancestors("orphan") == ()
     assert [category.id for category in adapter.load_ancestors("a")] == ["b"]
