@@ -1548,6 +1548,14 @@ ApiCategory  : Api                                 items/category/item_category_
 - **Keine Reparatur beim Laden:** Das heutige `_repair_tree()` entfällt.
   Kreise verhindert `ServiceCategory` schon beim Verschieben; eine Kategorie
   mit unbekanntem Elternteil zeigt das Panel als Hauptkategorie.
+- **Laden und Anlegen:** `name`, `icon`, `position` sind Pflicht in der
+  Datei (sonst `ErrorSource("data_invalid")`). `create()` prüft den Namen
+  über `rename()`, setzt ohne Icon `DEFAULT_ICON` (`"mdi:devices"`, Konstante
+  im SaveLoadAdapter) und schreibt nur `name`, `icon`, `position` und, falls
+  gesetzt, `parent_id`. `load_ancestors()` endet bei einem unbekannten
+  Elternteil; eine Sperre gegen Kreise schützt nur vor beschädigten Dateien.
+- **Offen für `ServiceCategory`:** `create_defaults()` braucht feste IDs,
+  `create()` vergibt immer `uuid4().hex` – beim Service klären.
 - **Geräte zuordnen** bleibt bei `ServiceDevice` / `ApiDevice`
   (`set(DeviceMemberKey.CATEGORY_ID, …)`), weil es das Gerät ändert.
 
