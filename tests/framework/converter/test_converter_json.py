@@ -1,15 +1,18 @@
 """Tests für die Converter hin und zurück (Class Scheme.md, 3.7)."""
 
 from datetime import UTC, datetime
+from enum import StrEnum
 
 import pytest
 
-from custom_components.device_manager.framework.converter import (CONVERTER_JSON_BOOL_NULLABLE,
+from custom_components.device_manager.framework.converter import (CONVERTER_JSON_BOOL,
+                                                                  CONVERTER_JSON_BOOL_NULLABLE,
                                                                   CONVERTER_JSON_DATETIME_NULLABLE,
                                                                   CONVERTER_JSON_FROZENSET,
                                                                   CONVERTER_JSON_INT,
                                                                   CONVERTER_JSON_STR,
                                                                   CONVERTER_JSON_STR_NULLABLE,
+                                                                  ConverterJsonEnum,
                                                                   JsonValueType)
 
 
@@ -43,6 +46,42 @@ def test_int_round_trip(value: int) -> None:
 def test_int_rejects_wrong_type(data: JsonValueType) -> None:
     with pytest.raises(TypeError):
         CONVERTER_JSON_INT.from_json(data)
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_bool_round_trip(value: bool) -> None:
+    assert CONVERTER_JSON_BOOL.from_json(CONVERTER_JSON_BOOL.to_json(value)) is value
+
+
+@pytest.mark.parametrize("data", [None, 0, "true"])
+def test_bool_rejects_wrong_type(data: JsonValueType) -> None:
+    with pytest.raises(TypeError):
+        CONVERTER_JSON_BOOL.from_json(data)
+
+
+class EnumSample(StrEnum):
+    """Enum nur für die Tests."""
+
+    ONE = "one"
+    TWO = "two"
+
+
+CONVERTER_JSON_ENUM_SAMPLE = ConverterJsonEnum(EnumSample)
+
+
+@pytest.mark.parametrize("value", list(EnumSample))
+def test_enum_round_trip(value: EnumSample) -> None:
+    assert CONVERTER_JSON_ENUM_SAMPLE.from_json(CONVERTER_JSON_ENUM_SAMPLE.to_json(value)) is value
+
+
+def test_enum_is_its_value() -> None:
+    assert CONVERTER_JSON_ENUM_SAMPLE.to_json(EnumSample.TWO) == "two"
+
+
+@pytest.mark.parametrize("data", ["three", None, 1])
+def test_enum_rejects_unknown_or_wrong_type(data: JsonValueType) -> None:
+    with pytest.raises(TypeError):
+        CONVERTER_JSON_ENUM_SAMPLE.from_json(data)
 
 
 @pytest.mark.parametrize("value", [True, False, None])

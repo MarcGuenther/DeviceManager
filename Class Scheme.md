@@ -385,6 +385,8 @@ custom_components/device_manager/
 │   │   ├── converter_json_str.py                   class ConverterJsonStr
 │   │   ├── converter_json_str_nullable.py          class ConverterJsonStrNullable
 │   │   ├── converter_json_int.py                   class ConverterJsonInt
+│   │   ├── converter_json_bool.py                  class ConverterJsonBool
+│   │   ├── converter_json_enum.py                  class ConverterJsonEnum
 │   │   ├── converter_json_bool_nullable.py         class ConverterJsonBoolNullable
 │   │   ├── converter_json_datetime_nullable.py     class ConverterJsonDatetimeNullable
 │   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
@@ -2715,6 +2717,8 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 ├─ ConverterJsonStr                                framework/converter/converter_json_str.py
 ├─ ConverterJsonStrNullable                        framework/converter/converter_json_str_nullable.py
 ├─ ConverterJsonInt                                framework/converter/converter_json_int.py
+├─ ConverterJsonBool                               framework/converter/converter_json_bool.py
+├─ ConverterJsonEnum[E: StrEnum]                   framework/converter/converter_json_enum.py
 ├─ ConverterJsonBoolNullable                       framework/converter/converter_json_bool_nullable.py
 ├─ ConverterJsonDatetimeNullable                   framework/converter/converter_json_datetime_nullable.py
 ├─ ConverterJsonFrozenset                          framework/converter/converter_json_frozenset.py
@@ -2726,6 +2730,8 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 | `ConverterJsonStr` | `str` | String |
 | `ConverterJsonStrNullable` | `str \| None` | String oder `null` |
 | `ConverterJsonInt` | `int` | Ganzzahl (`true`/`false` ungültig, `bool` erbt in Python von `int`) |
+| `ConverterJsonBool` | `bool` | `true`/`false` |
+| `ConverterJsonEnum[E]` | ein `StrEnum` | sein String-Wert, z. B. `"prefixed"`; unbekannter Wert ungültig |
 | `ConverterJsonBoolNullable` | `bool \| None` | `true`/`false` oder `null` |
 | `ConverterJsonDatetimeNullable` | `datetime \| None` | ISO-String, z. B. `"2026-12-10T14:00:00"`, oder `null` |
 | `ConverterJsonFrozenset` | `frozenset[str]` | sortierte Liste |
@@ -2735,6 +2741,10 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
   `Nullable` (C#: `Nullable<T>`, `T?`). Ein Converter je Typ, weil
   `ConverterJson[T]` invariant ist: `ConverterJson[str | None]` passt nicht
   zu einem Member `str`.
+- **Enums:** ein allgemeiner `ConverterJsonEnum[E]` statt einer Klasse je
+  Enum. Der Enum-Typ ist feste Einstellung, kein Zustand; die Konstante
+  steht im Modul des Enums (`CONVERTER_JSON_ENUM_SUBAREA_MODE =
+  ConverterJsonEnum(EnumSubareaMode)`).
 - **JSON braucht keine Strings:** JSON kennt `null`, Wahrheitswerte, Zahlen,
   Listen und Objekte. Nur einige Typen werden zu Strings (z. B. `datetime`).
 - **`JsonValueType`** steht vorerst als eigener Typ in
