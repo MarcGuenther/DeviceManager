@@ -501,17 +501,18 @@ items/settings/
 ### 1.9 Speichern und Lock (Festgelegt)
 
 **Wie die Quellen schreiben:** HA-Registry und `SourceFile` ändern ihre
-Daten im Arbeitsspeicher **sofort**. Auf die Platte schreibt HA seine
-Registries selbst; unsere Datei schreibt der Rahmen einmal am Ende des
-Durchlaufs (`source_file.flush()`, siehe 1.11, 3.9). Ablehnen kann praktisch
-nur HA (z. B. Bereich gibt es nicht).
+Daten im Arbeitsspeicher **sofort**; dort liegt die Wahrheit, alle lesen
+von dort. Auf die Platte schreiben beide **verzögert von selbst**, nur als
+Sicherung für den nächsten Start: HA seine Registries, `SourceFile` unsere
+Datei (10 Sekunden nach der letzten Änderung, siehe 3.9). Ablehnen kann
+praktisch nur HA (z. B. Bereich gibt es nicht).
 
 **1. Feste Reihenfolge**
 
 ```
 1. HA-Registry          kann ablehnen  → Fehler: bei uns wurde noch nichts geändert   (in save())
 2. SourceFile           kann nicht ablehnen                                            (in save())
-3. Datei schreiben      scheitert höchstens bei Plattenfehlern → ErrorSource            (im Rahmen)
+3. Datei schreiben      verzögert durch SourceFile, scheitert höchstens bei Plattenfehlern (Log)
 ```
 
 Alle HA-Änderungen eines Items gehen in **einem** Aufruf an HA – ganz oder
@@ -558,7 +559,7 @@ beantworten die Getter (z. B. `can_enable`).
 | `ErrorNotFound` | Item gibt es nicht | `not_found` | Service, SaveLoadAdapter |
 | `ErrorRule` | Regel eines Items verletzt | `not_own`, `cannot_enable`, `merged` | Item |
 | `ErrorRelation` | Zusammenhang zwischen Items stimmt nicht | `invalid_parent`, `target_merged` | Service |
-| `ErrorSource` | eine Quelle lehnt ab (HA sagt nein, Datei nicht schreibbar) | `ha_rejected`, `save_failed` | SaveLoadAdapter |
+| `ErrorSource` | eine Quelle lehnt ab (HA sagt nein; Datei nicht schreibbar nur bei `flush()` in `stop()`) | `ha_rejected`, `save_failed` | SaveLoadAdapter, `SourceFile.flush()` |
 
 Jeder Fehler hat einen `code` (für das Panel auswertbar) und einen Text zur
 Anzeige:
@@ -614,7 +615,6 @@ Schritt in der Mitte:
 Lock holen
     → Work                                  (die eigentliche Arbeit des Services)
     → alle Syncs der Reihe nach
-    → source_file.flush()                   (unsere Datei schreiben, nur wenn geändert)
     → Event „device_manager_updated“
 Lock freigeben                              (auch bei einem Fehler, async with)
 ```
@@ -2124,7 +2124,7 @@ Member je nach Quelle in die HA-Registry bzw. in `SourceFile`. Wirft
 Änderungen bleiben offen. Kein SaveLoadAdapter kann das Bestätigen
 vergessen, und `Item` braucht keinen geschützten Zugriff von außen (Pylint
 `protected-access`). Gleiches Muster wie der Rahmen `_run` beim Service.
-Auf die Platte schreibt erst `source_file.flush()` am Ende des Rahmens.
+Auf die Platte schreibt `SourceFile` später von selbst (siehe 3.9).
 
 **Anlegen und Löschen** (Festgelegt): nicht im Vertrag, weil die Parameter
 von `create` je Item verschieden sind und nicht jedes Item alles kann (eine
@@ -2229,17 +2229,18 @@ Rahmen, die abgeleiteten Services schreiben nur die Work (siehe 1.11).
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
-               SourceFile                          _source_file
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 ```
 
 - `_lock` – einer für alle Services, per Injection (siehe 1.9)
 - `_syncs` – dieselbe Liste für alle Services, in fester Reihenfolge, per
   Injection
-- `_source_file` – unser Dateiobjekt, per Injection (siehe 3.9)
-- `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs →
-  `_source_file.flush()` → Event „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
+- `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs → Event
+  „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter.
+- **Kein `SourceFile`:** Der Service kennt nur SaveLoadAdapter, Lock und
+  Syncs. Mit der Datei arbeiten nur die SaveLoadAdapter; auf die Platte
+  schreibt sie sich selbst (siehe 3.9).
 
 **HA-Events** gehen an `handle_…`-Methoden des Services ihres Items
 (`ServiceDevice.handle_removed()`, `ServicePerson.handle_changed()` …),
@@ -2666,7 +2667,6 @@ EnumSourceFileSection                              framework/source/enum_source_
 SourceFile                                         framework/source/source_file.py
     Member:    Store[dict[str, JsonValueType]]                                    _store
                dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
-               bool                                                               _dirty
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
     Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
@@ -2678,8 +2678,7 @@ SourceFile                                         framework/source/source_file.
 - **Warum es das Objekt gibt:** Mehrere SaveLoadAdapter teilen sich eine Datei, und
   HAs `Store` kann eine Datei nur als Ganzes lesen und schreiben. Einer muss
   die ganze Datei halten – das ist `SourceFile`. So bleibt `load()` der
-  SaveLoadAdapter synchron (kein Plattenzugriff), und am Ende eines Durchlaufs wird
-  einmal geschrieben.
+  SaveLoadAdapter synchron (kein Plattenzugriff).
 - **Nur JSON, keine Items:** `_data` ist der Dateiinhalt – Abschnitt →
   ID → Eintrag (ein JSON-Objekt). Die Typen kennt das Item; aus JSON werden
   echte Typen im SaveLoadAdapter (`from_json`, siehe 3.7). `SourceFile` kennt keine
@@ -2693,14 +2692,24 @@ SourceFile                                         framework/source/source_file.
 - **Teilschreiben im Arbeitsspeicher:** `set_values()` ersetzt nur die
   übergebenen Schlüssel eines Eintrags (`dict.update()`), alle anderen
   bleiben. Ein vergessener Member wird so nie still gelöscht.
-- **Ganz schreiben auf der Platte:** `flush()` schreibt die ganze Datei
-  (HAs `Store` schreibt sicher über eine temporäre Datei). Aufgerufen nur vom
-  Rahmen, am Ende des Durchlaufs. Scheitert es, wirft `flush()`
-  `ErrorSource("save_failed")`.
-- **`_dirty`:** `set_values()` und `remove_entry()` setzen es ohne
-  Vergleich – wer sie aufruft, hat eine echte Änderung, denn die
-  Änderungsverfolgung steckt im `Member` (`changed`). `flush()` schreibt nur,
-  wenn `_dirty` gesetzt ist, und setzt es danach zurück.
+- **Die Wahrheit liegt im Arbeitsspeicher:** Jede Änderung über
+  `set_values()` / `remove_entry()` gilt sofort für alle, die lesen. Die
+  Datei auf der Platte ist nur die Sicherung für den nächsten Start.
+- **Verzögert schreiben wie HA:** `set_values()` und `remove_entry()` rufen
+  `self._store.async_delay_save(lambda: self._data, 10)`. Jede weitere
+  Änderung startet die 10 Sekunden neu; geschrieben wird dann einmal der
+  aktuelle Gesamtstand (HAs `Store` schreibt sicher über eine temporäre
+  Datei). Dieselben 10 Sekunden nimmt HA für seine Registries. Viele
+  Änderungen, auch aus mehreren Durchläufen, ergeben so einen Schreibvorgang.
+- **Herunterfahren:** Beim Beenden von HA schreibt HA alle ausstehenden
+  verzögerten Speichervorgänge sofort (`homeassistant_final_write`), auch
+  unsere Datei. `flush()` schreibt sofort und wird nur von
+  `DeviceManager.stop()` aufgerufen (Entladen der Integration ohne Neustart).
+- **Verlust** ist nur bei einem harten Absturz (z. B. Stromausfall)
+  innerhalb dieser 10 Sekunden möglich, genau wie bei den Registries von HA.
+  Ein Plattenfehler beim verzögerten Schreiben landet im Log von HA.
+- **Kein Rahmen, keine Abhängigkeit:** Weder Service noch Rahmen kennen
+  `SourceFile`; nur die SaveLoadAdapter und `DeviceManager` (Start, Stopp).
 - **Nur Abweichungen vom Standard:** Ein Item ohne eigene Werte hat keinen
   Eintrag; fehlt er, lädt der SaveLoadAdapter Standardwerte.
 
@@ -2859,7 +2868,7 @@ per Injection:
 1. Quellen           SourceFile (await load()), HA-Registries, Notifier, ConflictGuard
 2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
 3. Syncs             SyncEntity, SyncPerson, SyncArea, SyncLabel   (Reihenfolge zählt, 1.11)
-4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
+4. Services          ServiceDevice(lock, syncs, save_load_adapter_device, …) …
 5. Eingänge          ApiDevice(service_device) …, ListenerDevice(service_device) …
 6. Listener starten  listener.start() für alle
 7. Erster Start      service_category.create_defaults(), wenn keine Kategorien da sind (2.4.1)
@@ -2875,7 +2884,8 @@ per Injection:
   Bei unserer Größe übersichtlicher als ein Container.
 
 **`stop()`:** alle Listener abmelden (`stop()`, verzögerte Aufrufe
-abbrechen), zur Sicherheit `source_file.flush()`.
+abbrechen), danach `await source_file.flush()`, damit ausstehende Änderungen
+sofort auf die Platte kommen.
 
 **Überschreib-Mechanik:** Die heutige `OverrideEngine` entfällt; ihre Teile
 stehen in Item, Info, `SyncEntity` und `ConflictGuard` (siehe 3.14.3). Der
@@ -3007,7 +3017,7 @@ Die `OverrideEngine` entfällt als Klasse. Ihre Teile:
 | Zusammenfassen (`merge_from`) | `MERGED_INTO_ID`, `SyncEntity` |
 | Wache: fremde Änderung → Original, Sollwert zurück | Listener → `accept_external_info` → Rahmen (1.9) |
 | Freigabe: Original zurückschreiben | `reset()` am Info |
-| verzögertes Speichern (`SAVE_DELAY`) | `source_file.flush()` im Rahmen |
+| verzögertes Speichern (`SAVE_DELAY`) | verzögertes Speichern in `SourceFile` (3.9) |
 | Hin-und-her-Schutz (`_fighting`, `given_up`) | `ConflictGuard`, `TimestampHistory` |
 | Übersicht `overview()` / `status()` | Ansicht im `ServicePanel` (3.3) |
 | Schalter `active`, `release_all`, `_prune`, `absorb_own_devices`, Sperre bei Device-Tools-Einträgen | Umstieg von Device Tools (9) |
@@ -3104,7 +3114,6 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
-               SourceFile                          _source_file
     Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
 
 Sync  (abstrakt)                                   framework/sync/sync.py
@@ -3125,7 +3134,6 @@ ListenerSystem  : Listener                         framework/listener/listener_s
 SourceFile                                         framework/source/source_file.py
     Member:    Store[dict[str, JsonValueType]]                                    _store
                dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
-               bool                                                               _dirty
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
     Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
@@ -3712,8 +3720,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    Einrichten alles in fester Reihenfolge, `__init__.py` wird dünn, Befehle
    per Decorator `command()` (siehe 3.10, 3.12).
 3. ~~**Store als gemeinsame Quelle**~~ **Festgelegt:** `SourceFile` hält
-   unsere Datei, ein Abschnitt je SaveLoadAdapter, geschrieben einmal am Ende des
-   Durchlaufs im Rahmen (siehe 3.9).
+   unsere Datei, ein Abschnitt je SaveLoadAdapter; auf die Platte schreibt
+   sie sich verzögert selbst, wie HA seine Registries (siehe 3.9).
 4. ~~**Settings**~~ **Festgelegt:** normales Item mit fester ID `"main"`,
    Umwandeln der Unterbereiche durch `SyncArea`, Zustände der Ansicht nur im
    Browser (siehe 2.2).
