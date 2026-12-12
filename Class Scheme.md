@@ -691,7 +691,8 @@ ein Abgleich) liegt im Listener.
 noch Event (das Event würde das Panel zum Neuladen auffordern – eine
 Schleife). Deshalb gilt „Getter fragen, Methoden ändern“ (1.3) auch für
 Services: **Ändernde Methoden laufen immer über `_run()`, Getter nie.** So
-liefert `ServicePanel.data` die Panel-Daten ohne Rahmen. Wer liest, schreibt
+liefert `ServicePanel.build()` die Panel-Daten ohne Rahmen (aber unter dem
+Lock, siehe 3.3). Wer liest, schreibt
 nicht: Das Aufräumen, das heute beim Aufbau der Panel-Daten passiert
 (`store.async_cleanup`), übernehmen Syncs bzw. `handle_removed`.
 
@@ -2247,9 +2248,14 @@ Service  (abstrakt)                                framework/service/service.py
 aufgerufen von den Listenern (siehe 1.12). Einen eigenen Service nur für
 Abgleiche (früher als `ServiceSync` entworfen) gibt es nicht.
 
-**ServicePanel** (Entwurf): liefert alle Daten fürs Panel (heute
-`async_build_panel_data()` in `panel_data.py`). Nur ein Getter, deshalb ohne
-Rahmen; ändert nichts (C#: ViewModel-Builder). Dazu gehört auch die
+**ServicePanel** (Festgelegt): liefert alle Daten fürs Panel (heute
+`async_build_panel_data()` in `panel_data.py`); ändert nichts (C#:
+ViewModel-Builder). Bleibt ein Service, auch wenn es die Syncs nicht nutzt.
+`build()` läuft ohne Rahmen, holt sich aber den Lock (`async with
+self._lock`), liest alles und gibt ihn wieder frei: Ein Durchlauf wartet
+zwischendurch (`await`), ohne Lock könnte das Panel einen halb fertigen
+Stand sehen (Work fertig, Syncs noch nicht). Deshalb `async build()` statt
+eines Getters – ein Getter kann nicht warten. Dazu gehört auch die
 Übersicht der Überschreibungen (heute `overview()` der `OverrideEngine`):
 alle Geräte und Entitäten mit `InfoOverridden`, `MERGED_INTO_ID` oder
 `DEVICE_PINNED`, je mit Sollwert, Original und Ist-Wert, dazu
@@ -2267,7 +2273,7 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
                ConflictGuard                       _conflict_guard
-    Getter:    dict[str, JsonValueType]            data
+    Methoden:  async dict[str, JsonValueType]      build()
 ```
 
 <br>
@@ -3649,7 +3655,7 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
                ConflictGuard                       _conflict_guard
-    Getter:    dict[str, JsonValueType]            data
+    Methoden:  async dict[str, JsonValueType]      build()
 
 ApiPanel  : Api                                    panel/api_panel.py
     Member:    ServicePanel                        _service_panel
