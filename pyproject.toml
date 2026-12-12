@@ -1,0 +1,38 @@
+# Einstellungen der Prüfwerkzeuge (Class Scheme.md, 1.1 und 1.14).
+# Geprüft wird nur der neue Code; check.ps1 übergibt die Pfade.
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+# Kein "ruff format": der Stil aus 1.1 wird von Hand gehalten.
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+explicit_package_bases = true
+mypy_path = "."
+# Alten Code, den der neue über das Paket berührt, nicht mitprüfen.
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = ["homeassistant.*"]
+ignore_missing_imports = true
+
+[tool.pylint.main]
+py-version = "3.13"
+score = false
+
+[tool.pylint."messages control"]
+# Nur die zwei Regeln aus 1.14; den Rest deckt ruff ab.
+disable = ["all"]
+enable = ["attribute-defined-outside-init", "protected-access"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --no-header -p no:cacheprovider"
