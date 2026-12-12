@@ -2956,6 +2956,10 @@ Jede abgeleitete Klasse bekommt ihren Service per Injection und hat eine
 Methode je WebSocket-Befehl.
 
 ```
+Connection  (Protocol)                             framework/api/connection.py
+    Methoden:  None                                send_result(int msg_id, JsonValueType result)
+               None                                send_error(int msg_id, str code, str message)
+
 Api  (abstrakt)                                    framework/api/api.py
     Methoden:  async None                          _answer(Connection connection, Msg msg, Callable[[], Awaitable[JsonValueType]] call)
 
@@ -2969,6 +2973,10 @@ ApiPanel  : Api                                    panel/api_panel.py
     Member:    ServicePanel                        _service_panel
     Methoden:  async None                          data(Connection connection, Msg msg)
 ```
+
+`Connection` ist ein Protocol (C#: Interface) mit den zwei Methoden von HAs
+`ActiveConnection`, die `_answer()` braucht; so bleibt die Api ohne HA prüfbar.
+`Msg` ist `dict[str, Any]`.
 
 Die Befehle von `ApiDevice` folgen den Methoden von `ServiceDevice`; die
 vollständige Liste entsteht bei der Umsetzung.
@@ -3001,6 +3009,8 @@ Events siehe 1.12).
 ```
 Listener  (abstrakt)                               framework/listener/listener.py
     Member:    list[Callable[[], None]]            _unsubscribes
+               Callable[[Coroutine[Any, Any, None]], object]   _create_task
+               dict[str, asyncio.TimerHandle]      _pending
     Methoden:  None                                start()
                None                                stop()
                None                                _call(Callable[[], Awaitable[None]] call)
@@ -3020,8 +3030,14 @@ ListenerSystem  : Listener                         framework/listener/listener_s
                async None                          _on_daily()
 ```
 
-- `start()` meldet die Events an, `stop()` meldet sie ab (beim Entladen);
-  dafür hält `_unsubscribes` die Abmelde-Funktionen von HA.
+- `start()` (abstrakt) meldet die Events an, `stop()` meldet sie ab (beim Entladen)
+  und verwirft wartende verzögerte Aufrufe; dafür hält `_unsubscribes` die
+  Abmelde-Funktionen von HA, `_pending` die wartenden Aufrufe je Schlüssel.
+- `_create_task` startet den Service-Aufruf als Task, per Injection (C#:
+  `Func<Task, object>`): `DeviceManager` übergibt `hass.async_create_task`,
+  damit HA die Tasks kennt und beim Herunterfahren auf sie wartet; ein Test
+  `asyncio.create_task`. Verzögert wird mit `loop.call_later` (wie HAs
+  `async_call_later`).
 - Member und Methoden von `ListenerArea`, `ListenerFloor`, `ListenerPerson`
   und `ListenerLabel` stehen in 2.5 bis 2.8.
 
@@ -3350,11 +3366,17 @@ Service  (abstrakt)                                framework/service/service.py
 Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
 
+Connection  (Protocol)                             framework/api/connection.py
+    Methoden:  None                                send_result(int msg_id, JsonValueType result)
+               None                                send_error(int msg_id, str code, str message)
+
 Api  (abstrakt)                                    framework/api/api.py
     Methoden:  async None                          _answer(Connection connection, Msg msg, Callable[[], Awaitable[JsonValueType]] call)
 
 Listener  (abstrakt)                               framework/listener/listener.py
     Member:    list[Callable[[], None]]            _unsubscribes
+               Callable[[Coroutine[Any, Any, None]], object]   _create_task
+               dict[str, asyncio.TimerHandle]      _pending
     Methoden:  None                                start()
                None                                stop()
                None                                _call(Callable[[], Awaitable[None]] call)
