@@ -269,6 +269,14 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 (`DeviceMemberKey`, `EntityMemberKey` …). Die umgedrehte Reihenfolge zeigt,
 dass sie **nicht** von `MemberKey` erbt (siehe 3.4).
 
+**Regel:** Beginnt ein Name mit einer vorhandenen Klasse, erbt die Klasse
+davon. Eine Hilfsklasse ohne Vererbung beginnt nie mit dem Namen einer
+vorhandenen Klasse. `DeviceMemberKey` und `LabelWanted` sind erlaubt,
+weil `Device` und `Label` keine Klassen sind (die Items heißen
+`ItemDevice` und `ItemLabel`). Allgemeine Bausteine ohne Vererbung tragen
+einen Namen, der nur ihre Aufgabe beschreibt (`TimestampHistory`, nicht
+`ConflictGuardHistory`).
+
 **Enums** beginnen mit `Enum`, gefolgt vom Zweck. Der Name des Enums steht
 in PascalCase (in Python ist ein Enum eine Klasse), die Werte in
 GROSS_MIT_UNTERSTRICH (Konstanten, wie in C#).
@@ -373,6 +381,12 @@ custom_components/device_manager/
 │   ├── notifier/
 │   │   ├── __init__.py
 │   │   └── notifier.py                             class Notifier
+│   ├── conflict_guard/
+│   │   ├── __init__.py
+│   │   └── conflict_guard.py                       class ConflictGuard
+│   ├── timestamp_history/
+│   │   ├── __init__.py
+│   │   └── timestamp_history.py                    class TimestampHistory
 │   └── error/
 │       ├── __init__.py
 │       ├── error.py                                class Error
@@ -478,8 +492,9 @@ items/settings/
   HA-Event es betrifft.
 - **`device_manager.py`** liegt direkt neben `__init__.py`: `DeviceManager`
   kennt alle konkreten Klassen und gehört deshalb nicht ins Framework.
-- **Offen:** Ordner für die Überschreib-Mechanik und den Umstieg von Device
-  Tools folgen bei Device, Entity und dem Migrationsweg.
+- **Überschreib-Mechanik:** kein eigener Ordner; `ConflictGuard` und
+  `TimestampHistory` liegen im Framework (siehe 3.14). Der Ordner für den
+  Umstieg von Device Tools folgt mit dem Migrationsweg (siehe 9).
 
 <br>
 
@@ -1084,7 +1099,9 @@ in zwei Ziele zusammengefasst sein.
   `device.restore()`, Kategorie, Besitzer usw. gelten wieder
 - `handle_info_changed(device_id, key, value)` – die Integration hat eine
   Geräteinformation in HA geändert (HA-Event): `device.accept_external_info(key, value)`
-  und speichern; bei einem überschriebenen Wert bleibt der Sollwert stehen
+  und speichern; bei einem überschriebenen Wert bleibt der Sollwert stehen.
+  Vorher `ConflictGuard.register(…)`; ist das Gerät aufgegeben, bleibt der
+  fremde Wert stehen (siehe 3.14.2)
 - `handle_area_changed(id)` – der Bereich des Geräts wurde in HA geändert
   (HA-Event, auch nach unseren eigenen Änderungen): Passt der neue
   HA-Bereich zu `SUB_AREA_ID` (HA-Bereich des Unterbereichs oder sein
@@ -1266,6 +1283,7 @@ ItemEntity  : Item                                 items/entity/item_entity.py
 SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
+               ConflictGuard                       _conflict_guard
     Methoden:  list[ItemEntity]                    load_by_device(str device_id)
                None                                purge(ItemEntity entity)
 
@@ -1273,6 +1291,8 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label
+               ConflictGuard                       _conflict_guard
+               Notifier                            _notifier
     Methoden:  async None                          move(list[str] entity_ids, str device_id)
                async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
@@ -1284,6 +1304,7 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
+               ConflictGuard                       _conflict_guard
 
 ApiEntity  : Api                                   items/entity/item_entity__api.py
     Member:    ServiceEntity                       _service_entity
@@ -2108,6 +2129,7 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 SaveLoadAdapterDevice                              items/device/item_device__save_load_adapter.py
     Member:    DeviceRegistry                      _device_registry
                SourceFile                          _source_file
+               ConflictGuard                       _conflict_guard
 ```
 
 **Laden**
@@ -2186,7 +2208,11 @@ Abgleiche (früher als `ServiceSync` entworfen) gibt es nicht.
 
 **ServicePanel** (Entwurf): liefert alle Daten fürs Panel (heute
 `async_build_panel_data()` in `panel_data.py`). Nur ein Getter, deshalb ohne
-Rahmen; ändert nichts (C#: ViewModel-Builder).
+Rahmen; ändert nichts (C#: ViewModel-Builder). Dazu gehört auch die
+Übersicht der Überschreibungen (heute `overview()` der `OverrideEngine`):
+alle Geräte und Entitäten mit `InfoOverridden`, `MERGED_INTO_ID` oder
+`DEVICE_PINNED`, je mit Sollwert, Original und Ist-Wert, dazu
+`ConflictGuard.given_up`.
 
 ```
 ServicePanel  : Service                            panel/service_panel.py
@@ -2199,6 +2225,7 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
+               ConflictGuard                       _conflict_guard
     Getter:    dict[str, JsonValueType]            data
 ```
 
@@ -2781,7 +2808,7 @@ async def async_unload_entry(hass, entry):
 per Injection:
 
 ```
-1. Quellen           SourceFile (await load()), HA-Registries, Notifier
+1. Quellen           SourceFile (await load()), HA-Registries, Notifier, ConflictGuard
 2. SaveLoadAdapter   SaveLoadAdapterDevice(device_registry, source_file) …
 3. Syncs             SyncEntity, SyncPerson, SyncArea, SyncLabel   (Reihenfolge zählt, 1.11)
 4. Services          ServiceDevice(lock, syncs, source_file, save_load_adapter_device, …) …
@@ -2802,9 +2829,9 @@ per Injection:
 **`stop()`:** alle Listener abmelden (`stop()`, verzögerte Aufrufe
 abbrechen), zur Sicherheit `source_file.flush()`.
 
-**Offen:** Die Überschreib-Mechanik (heute `OverrideEngine`) und der Import
-von Device Tools kommen im neuen Konzept noch nicht vor; sie werden bei
-Device, Entity und dem Migrationsweg geklärt und dann hier eingebaut.
+**Überschreib-Mechanik:** Die heutige `OverrideEngine` entfällt; ihre Teile
+stehen in Item, Info, `SyncEntity` und `ConflictGuard` (siehe 3.14.3). Der
+Import von Device Tools ist zurückgestellt (siehe 9).
 
 <br>
 
@@ -2829,6 +2856,116 @@ Notifier                                           framework/notifier/notifier.p
   den Services, die ihn brauchen (vorerst `ServiceLabel`, siehe 2.8.3).
 - **Feste `notification_id`** je Anlass: Eine neue Nachricht zum selben Anlass
   ersetzt die alte, statt sich zu stapeln.
+
+
+<br>
+
+### 3.14 ConflictGuard und TimestampHistory (Festgelegt)
+
+**Ziel:** Schutz vor einem Hin und Her mit einem anderen Werkzeug, das
+dieselben Werte in HA steuert (z. B. Device Tools oder eine Automation): Wir
+überschreiben einen Wert, das andere Werkzeug setzt ihn zurück, wir
+überschreiben wieder … Ohne Schutz liefe das endlos und belastete HA. Heute
+`_fighting()` und `given_up` in `overrides.py`.
+
+```
+TimestampHistory                                   framework/timestamp_history/timestamp_history.py
+    Member:    int                                 _limit
+               float                               _window_seconds
+               deque[float]                        _timestamps
+    Getter:    bool                                limit_exceeded
+    Methoden:  None                                register(float now)
+               None                                clear()
+
+ConflictGuard                                      framework/conflict_guard/conflict_guard.py
+    Member:    int                                 _limit
+               float                               _window_seconds
+               dict[str, TimestampHistory]         _histories
+               set[str]                            _given_up
+    Getter:    frozenset[str]                      given_up
+    Methoden:  bool                                register(str target_key)
+               bool                                is_given_up(str target_key)
+               None                                clear()
+```
+
+<br>
+
+#### 3.14.1 TimestampHistory
+
+Allgemeiner Baustein ohne fachliches Wissen: Zeitstempel in einem gleitenden
+Zeitfenster sammeln und sagen, ob es zu viele sind (C#: Sliding-Window-
+Zähler). Kennt weder Ziel noch Konflikt und ist deshalb auch anderswo
+einsetzbar (z. B. Nachrichten drosseln).
+
+- `_timestamps` ist eine Warteschlange (`collections.deque`, C#:
+  `Queue<double>`): Neue Zeitstempel kommen hinten dazu, veraltete fallen
+  vorne heraus.
+- `register(now)` – Zeitstempel anhängen, dann vorne alle entfernen, die
+  älter als `_window_seconds` sind.
+- `limit_exceeded` – mehr als `_limit` Zeitstempel im Fenster.
+- `clear()` – alles vergessen.
+- **Die Zeit kommt als Parameter**, damit Tests sie vorgeben können, statt
+  zu warten.
+
+<br>
+
+#### 3.14.2 ConflictGuard
+
+Der fachliche Teil: entscheidet, wann ein Ziel aufgegeben wird.
+
+- **Schlüssel** ist Art und ID des Ziels als Text (`"device:<id>"`,
+  `"entity:<id>"`). Gespeichert werden je Schlüssel nur die Zeitstempel,
+  keine Werte – die stehen weiter im Item (`InfoOverridden`).
+- `register(target_key)` – holt die `TimestampHistory` zum Schlüssel (legt
+  sie beim ersten Mal an, mit `_limit` = 5 und `_window_seconds` = 30) und
+  ruft `register(time.monotonic())`. Ist danach `limit_exceeded`, kommt der
+  Schlüssel in `_given_up`. Liefert `False`, wenn das Ziel aufgegeben ist.
+- **„Aufgegeben“ gehört dem `ConflictGuard`**, nicht der
+  `TimestampHistory`: Das Fenster leert sich von selbst wieder, aufgegeben
+  bleibt das Ziel bis zum Neustart der Integration.
+- `is_given_up(target_key)` – für die SaveLoadAdapter und `SyncEntity`.
+- `given_up` – alle aufgegebenen Schlüssel, für die Übersicht im Panel.
+
+**Einsatz:**
+
+1. `ListenerDevice` / `ListenerEntity` melden eine fremde Änderung an
+   `ServiceDevice.handle_info_changed` / `ServiceEntity.handle_info_changed`.
+2. Der Service ruft zuerst `register(…)`. Bei `True` weiter wie gewohnt
+   (`accept_external_info`, unser Sollwert geht zurück nach HA).
+3. Bei `False`: Der fremde Wert bleibt in HA stehen, unser Sollwert bleibt
+   in unserer Datei. Der Service zeigt einmalig über den `Notifier` eine
+   Nachricht (feste ID `device_manager_conflict_<schlüssel>`), z. B. „Gerät
+   ‚Küchenlicht' wird ständig von außen zurückgesetzt – steuert noch ein
+   anderes Werkzeug diese Werte?“
+4. Für aufgegebene Ziele schreiben `SaveLoadAdapterDevice` /
+   `SaveLoadAdapterEntity` nichts nach HA, und `SyncEntity` lässt sie aus.
+
+**Lebensdauer:** Eine Instanz für alle, angelegt von `DeviceManager` in
+Stufe 1 und per Injection an `ServiceDevice`, `ServiceEntity`, die beiden
+SaveLoadAdapter, `SyncEntity` und `ServicePanel` gegeben. Nur im
+Arbeitsspeicher: Nach einem Neustart von HA oder der Integration ist alles
+leer, aufgegebene Ziele werden wieder überschrieben.
+
+<br>
+
+#### 3.14.3 Was aus der `OverrideEngine` wird
+
+Die `OverrideEngine` entfällt als Klasse. Ihre Teile:
+
+| heute | im Konzept |
+|---|---|
+| Sollwerte der Geräteinformationen (`attrs`) | `InfoOverridden` am Gerät (2.1.4, 3.5) |
+| Gerät und Kategorie einer Entität | Info-Member der Entität, `DEVICE_PINNED` (2.3) |
+| Zusammenfassen (`merge_from`) | `MERGED_INTO_ID`, `SyncEntity` |
+| Wache: fremde Änderung → Original, Sollwert zurück | Listener → `accept_external_info` → Rahmen (1.9) |
+| Freigabe: Original zurückschreiben | `reset()` am Info |
+| verzögertes Speichern (`SAVE_DELAY`) | `source_file.flush()` im Rahmen |
+| Hin-und-her-Schutz (`_fighting`, `given_up`) | `ConflictGuard`, `TimestampHistory` |
+| Übersicht `overview()` / `status()` | Ansicht im `ServicePanel` (3.3) |
+| Schalter `active`, `release_all`, `_prune`, `absorb_own_devices`, Sperre bei Device-Tools-Einträgen | Umstieg von Device Tools (9) |
+
+Im neuen Konzept ist Überschreiben immer an; zurückgenommen wird je Info
+über `reset()`.
 
 ---
 
@@ -2959,6 +3096,24 @@ Notifier                                           framework/notifier/notifier.p
     Member:    HomeAssistant                       _hass
     Methoden:  None                                notify(str notification_id, str title, str message)
                None                                dismiss(str notification_id)
+
+TimestampHistory                                   framework/timestamp_history/timestamp_history.py
+    Member:    int                                 _limit
+               float                               _window_seconds
+               deque[float]                        _timestamps
+    Getter:    bool                                limit_exceeded
+    Methoden:  None                                register(float now)
+               None                                clear()
+
+ConflictGuard                                      framework/conflict_guard/conflict_guard.py
+    Member:    int                                 _limit
+               float                               _window_seconds
+               dict[str, TimestampHistory]         _histories
+               set[str]                            _given_up
+    Getter:    frozenset[str]                      given_up
+    Methoden:  bool                                register(str target_key)
+               bool                                is_given_up(str target_key)
+               None                                clear()
 ```
 
 <br>
@@ -3036,6 +3191,8 @@ ServiceDevice  : Service                           items/device/item_device__ser
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterPerson               _save_load_adapter_person
+               ConflictGuard                       _conflict_guard
+               Notifier                            _notifier
     Methoden:  async None                          set_area(list[str] device_ids, str target)
                async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
@@ -3098,6 +3255,7 @@ ItemEntity  : Item                                 items/entity/item_entity.py
 SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
+               ConflictGuard                       _conflict_guard
     Methoden:  list[ItemEntity]                    load_by_device(str device_id)
                None                                purge(ItemEntity entity)
 
@@ -3105,6 +3263,8 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label
+               ConflictGuard                       _conflict_guard
+               Notifier                            _notifier
     Methoden:  async None                          move(list[str] entity_ids, str device_id)
                async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
                async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
@@ -3399,6 +3559,7 @@ ListenerLabel  : Listener                          items/label/item_label__liste
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
+               ConflictGuard                       _conflict_guard
 
 SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
@@ -3428,6 +3589,7 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterLabel                _save_load_adapter_label
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
+               ConflictGuard                       _conflict_guard
     Getter:    dict[str, JsonValueType]            data
 
 ApiPanel  : Api                                    panel/api_panel.py
@@ -3541,10 +3703,11 @@ bleibt, ist offen.
 **Stand heute:**
 - **Import-Assistent** im Panel (Bestandsaufnahme von Device Tools, Import,
   Erkennung des Neustarts nach dem Entfernen über `BOOT_KEY`).
-- **Überschreib-Mechanik** (`OverrideEngine`, Ersatz für Device Tools):
-  setzt Werte von Geräten und Entitäten in HA; Originale in
-  `overrides.originals`. Im neuen Konzept teils durch Info abgedeckt (2.1.4,
-  3.5), der Rest noch nicht eingeordnet (3.12).
+- **Überschreib-Mechanik** (`OverrideEngine`): im neuen Konzept
+  eingeordnet (3.14.3). Offen für den Umstieg bleiben der Schalter `active`,
+  `release_all` (alle Originale zurückschreiben, evtl. später als „Alles
+  zurücksetzen“ vor dem Deinstallieren), `_prune`, `absorb_own_devices` und
+  die Sperre bei Einträgen von Device Tools.
 - **Daten zum Umstieg** in unserer Datei: `imported`, `replaced`,
   `dt_removed_at`, `active`. Eigener Abschnitt in `SourceFile` oder
   entfallen (3.9)?
@@ -3555,8 +3718,8 @@ bleibt, ist offen.
 **Zu entscheiden:**
 - Import aus Device Tools dauerhaft behalten, als eigenes Werkzeug
   auslagern oder nach dem eigenen Umstieg entfernen.
-- Davon abhängig: Ordner für Import und Überschreib-Mechanik (1.8) und
-  deren Einbau in `DeviceManager` (3.12).
+- Davon abhängig: Ordner für den Import (1.8) und sein Einbau in
+  `DeviceManager` (3.12).
 
 <br>
 
