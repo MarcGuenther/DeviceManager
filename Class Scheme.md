@@ -260,6 +260,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `Listener` | `ListenerDevice`, `ListenerEntity`, `ListenerPerson`, `ListenerArea`, `ListenerFloor`, `ListenerLabel`, `ListenerSystem` |
 | `Sync` | `SyncEntity`, `SyncPerson`, `SyncArea`, `SyncLabel` |
 | `MemberKey` | `MemberKeySettable` |
+| `Store` (HA) | `StoreSourceFile` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
 | `ConverterJson` | `ConverterJsonStr`, `ConverterJsonDatetime`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumSourceFileSection`, `EnumSubareaMode` |
@@ -377,7 +378,9 @@ custom_components/device_manager/
 │   ├── source/
 │   │   ├── __init__.py
 │   │   ├── source_file.py                          class SourceFile
-│   │   └── enum_source_file_section.py             class EnumSourceFileSection
+│   │   ├── enum_source_file_section.py             class EnumSourceFileSection
+│   │   ├── store_source_file.py                    class StoreSourceFile
+│   │   └── migration_version_2.py                  class MigrationVersion2
 │   ├── notifier/
 │   │   ├── __init__.py
 │   │   └── notifier.py                             class Notifier
@@ -2667,6 +2670,7 @@ EnumSourceFileSection                              framework/source/enum_source_
     SUB_AREAS
     MANAGED_LABELS
     SETTINGS
+    DEVICE_TOOLS
 ```
 
 **Klassenschema**
@@ -2750,16 +2754,80 @@ SourceFile                                         framework/source/source_file.
 | `sub_areas` | `SaveLoadAdapterSubArea` | `sub_areas` |
 | `managed_labels` | `SaveLoadAdapterLabel` | `managed_labels` |
 | `settings` | `SaveLoadAdapterSettings` | `settings` |
+| `device_tools` | keiner (nur aufbewahrt, 3.9.1) | Teile von `overrides` |
 
-Das alte Format wird beim Laden einmalig über die Versionierung von HAs
-`Store` umgestellt (Teil des Migrationswegs). Die Fachlogik des heutigen
-`DeviceManagerStore` (`category_chain`, `_check_parent` …) wandert in Items
-und Services.
+Das alte Format wird beim Laden einmalig umgestellt (siehe 3.9.1). Die
+Fachlogik des heutigen `DeviceManagerStore` (`category_chain`,
+`_check_parent` …) wandert in Items und Services.
 
-**Offen:**
-- Daten zum Umstieg von Device Tools (`imported`, `replaced`,
-  `dt_removed_at`, `active`): eigener Abschnitt oder beim Umstellen entfallen
-  (Migrationsweg)?
+<br>
+
+#### 3.9.1 Umstellung vom heutigen Format (Festgelegt)
+
+**Ziel:** Die heutige Datei (Version 1, `store.py`) einmalig ins neue Format
+(Version 2) umwandeln, beim ersten Laden nach dem Update.
+
+```
+StoreSourceFile  : Store                           framework/source/store_source_file.py
+    Member:    HomeAssistant                       _hass
+    Methoden:  async dict[str, JsonValueType]      _async_migrate_func(int old_major_version, int old_minor_version, dict[str, JsonValueType] old_data)
+
+MigrationVersion2                                  framework/source/migration_version_2.py
+    Member:    DeviceRegistry                      _device_registry
+               AreaRegistry                        _area_registry
+    Methoden:  dict[str, JsonValueType]            migrate(dict[str, JsonValueType] old_data)
+```
+
+**Ablauf**
+
+1. **Versionsnummer:** `STORAGE_VERSION` steigt von 1 auf 2.
+2. **Eingebauter Weg von HA:** Lädt `Store` eine Datei mit kleinerer
+   Version, ruft er `_async_migrate_func` auf. Dafür gibt es die Ableitung
+   `StoreSourceFile` (erbt von HAs `Store`, Name nach 1.6). `SourceFile`
+   nutzt sie statt des einfachen `Store`.
+3. **Sicherungskopie:** Vor der Umwandlung schreibt `StoreSourceFile` die alte
+   Datei einmal unverändert nach `.storage/device_manager.v1_backup`.
+4. **Umwandlung:** `MigrationVersion2.migrate(old_data)` – reine Umwandlung
+   „altes JSON rein, neues JSON raus“, dadurch mit Beispieldateien testbar,
+   ohne HA zu starten. Die Registries braucht sie nur zum Nachschlagen; HA
+   lädt sie vor allen Integrationen.
+5. **Nur in eine Richtung:** Die alte Version des Device Managers kann die
+   neue Datei nicht lesen. Zurück geht es nur über die Sicherungskopie.
+
+**Abbildung alt → neu**
+
+| heute | neu | Hinweis |
+|---|---|---|
+| `assignments[device]` | `devices[id].category_id` | |
+| `person_assignments[device]` | `devices[id].person_id` | |
+| `device_descriptions[device]` | `devices[id].description` | |
+| `sub_area_members[device]` (nur Label-Modus) | `devices[id].sub_area_id` | |
+| Gerät steht in HA im Bereich eines Unterbereichs (Bereichs-Modi) | `devices[id].sub_area_id` | aus der Geräte-Registry nachschlagen, sonst verschiebt `SyncArea` beim ersten Lauf alle Geräte zurück in den Hauptbereich |
+| `overrides.devices[id].attrs` + `originals.devices` | `devices[id].info` mit Wert und Original | nur wenn `overrides.active` |
+| `overrides.devices[ziel].merge_from` (Liste am Ziel) | `devices[quelle].merged_into_id` | umgedreht: Verweis am Quellgerät; nur wenn `overrides.active` |
+| `overrides.entities` + `originals.entities` | `entities[id].info` | eigener Eintrag mit `device_id` → `device_pinned: true`; nur wenn `overrides.active` |
+| `categories` (Liste) | `categories` (nach ID) | `position` = Platz unter den Geschwistern, `offer` → `offer_areas` / `offer_labels` / `offer_persons` |
+| `categories[].collapsed`, `unassigned_collapsed` | entfällt | Ansichtszustand, künftig nur im Browser (2.2) |
+| `person_colors` + `person_icons` | `persons[id].color` / `own_icon` | |
+| `sub_areas` | `sub_areas` | `ha_name` = aktueller Name des HA-Bereichs aus der Registry; alte Einträge ohne `ha_area_id`: `ha_area_id` = Schlüssel |
+| `managed_labels["person:marc"] = {label_id, created}` | `managed_labels[label_id] = {managed_kind, managed_target_id, created}` | `person` → `person`, `cat` → `category`, `sub` → `sub_area` |
+| `settings` | `settings.main` | |
+| ganzer Block `overrides`, wenn nicht aktiv | `device_tools` | unverändert, siehe unten |
+| `overrides.imported`, `replaced`, `dt_removed_at`, `active`, `devices[].custom` / `source`, `entities[].source` | `device_tools` | unverändert, siehe unten |
+
+**Abschnitt `device_tools`:** Der Import aus Device Tools wird den Nutzern
+vorerst nicht angeboten (siehe 9). Alles, was nur dazu gehört, wandert
+unverändert in den Abschnitt `DEVICE_TOOLS`:
+
+- Ist `overrides.active` = `false`, sind die Überschreibungen noch nicht in
+  Kraft (Device Tools steuert diese Werte). Würde man sie umwandeln, wäre
+  Überschreiben sofort an (3.14.3), und beide Werkzeuge kämpften
+  gegeneinander. Deshalb wandert der ganze Block `overrides` unverändert
+  hierher.
+- Die Daten zum Umstieg wandern in jedem Fall hierher.
+- Kein SaveLoadAdapter liest den Abschnitt. Er bewahrt die Daten, bis über
+  einen Import entschieden ist; dann wertet ihn ein Import aus oder er wird
+  gelöscht.
 
 <br>
 
@@ -3093,6 +3161,7 @@ EnumSourceFileSection                              framework/source/enum_source_
     SUB_AREAS
     MANAGED_LABELS
     SETTINGS
+    DEVICE_TOOLS
 
 EnumSubareaMode                                    items/settings/item_settings__enum_subarea_mode.py
     PREFIXED
@@ -3188,6 +3257,15 @@ SourceFile                                         framework/source/source_file.
                None                                                               remove_entry(EnumSourceFileSection section, str id)
                async None                                                         load()
                async None                                                         flush()
+
+StoreSourceFile  : Store                           framework/source/store_source_file.py
+    Member:    HomeAssistant                       _hass
+    Methoden:  async dict[str, JsonValueType]      _async_migrate_func(int old_major_version, int old_minor_version, dict[str, JsonValueType] old_data)
+
+MigrationVersion2                                  framework/source/migration_version_2.py
+    Member:    DeviceRegistry                      _device_registry
+               AreaRegistry                        _area_registry
+    Methoden:  dict[str, JsonValueType]            migrate(dict[str, JsonValueType] old_data)
 
 Error  (abstrakt)                                  framework/error/error.py
     Member:    str                                 code
@@ -3779,8 +3857,10 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** neun Regeln, u. a.
    `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
    Konstruktor, jedes Feld mit Typ (siehe 1.13).
-7. ~~**Migrationsweg**~~ **Zurückgestellt:** Stand siehe 9, „Migration und
-   Umstieg von Device Tools“.
+7. ~~**Migrationsweg**~~ **Teilweise festgelegt:** Umstellung des
+   Speicherformats siehe 3.9.1; Import aus Device Tools wird vorerst nicht
+   angeboten, Rest zurückgestellt (siehe 9, „Migration und Umstieg von
+   Device Tools“).
 8. **Teststrategie:** was getestet wird (Regeln der Items, Info-Wechsel,
    Converter hin und zurück, Anmeldung der Member, Rahmen und Syncs) und
    welche Prüfwerkzeuge verpflichtend laufen (`mypy`/`pyright` für Typen und
@@ -3803,9 +3883,9 @@ das Grundkonzept steht.
 
 ### Migration und Umstieg von Device Tools
 
-**Status:** Zurückgestellt. Der Import aus Device Tools wurde aufgenommen, um
-die eigenen Daten einmalig zu überführen. Ob er in der fertigen Integration
-bleibt, ist offen.
+**Status:** Zurückgestellt. Der Import aus Device Tools wird den Nutzern
+vorerst **nicht angeboten**. Die Vorbereitung im Quellcode darf bleiben; die
+Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
 
 **Stand heute:**
 - **Import-Assistent** im Panel (Bestandsaufnahme von Device Tools, Import,
@@ -3815,16 +3895,14 @@ bleibt, ist offen.
   `release_all` (alle Originale zurückschreiben, evtl. später als „Alles
   zurücksetzen“ vor dem Deinstallieren), `_prune`, `absorb_own_devices` und
   die Sperre bei Einträgen von Device Tools.
-- **Daten zum Umstieg** in unserer Datei: `imported`, `replaced`,
-  `dt_removed_at`, `active`. Eigener Abschnitt in `SourceFile` oder
-  entfallen (3.9)?
-- **Umbau vom heutigen Code:** schrittweise oder auf einmal; dazu die
-  einmalige Umstellung des Speicherformats ins neue Dateiformat (3.9), u. a.
-  `merge_from` → `merged_into_id`, `attrs`/`originals` → Info.
+- **Daten zum Umstieg** in unserer Datei: unverändert im Abschnitt
+  `device_tools`, ebenso nicht aktive Überschreibungen (3.9.1).
+- **Umstellung des Speicherformats:** festgelegt (3.9.1).
+- **Umbau vom heutigen Code:** schrittweise oder auf einmal.
 
 **Zu entscheiden:**
-- Import aus Device Tools dauerhaft behalten, als eigenes Werkzeug
-  auslagern oder nach dem eigenen Umstieg entfernen.
+- Ob und wann ein Import aus Device Tools doch angeboten wird; dann wertet er
+  den Abschnitt `device_tools` aus, sonst wird dieser gelöscht.
 - Davon abhängig: Ordner für den Import (1.8) und sein Einbau in
   `DeviceManager` (3.12).
 
