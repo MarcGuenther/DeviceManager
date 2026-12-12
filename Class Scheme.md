@@ -589,7 +589,7 @@ beantworten die Getter (z. B. `can_enable`).
 | `ErrorNotFound` | Item gibt es nicht | `not_found` | Service, SaveLoadAdapter |
 | `ErrorRule` | Regel eines Items verletzt | `not_own`, `cannot_enable`, `merged` | Item |
 | `ErrorRelation` | Zusammenhang zwischen Items stimmt nicht | `invalid_parent`, `target_merged` | Service |
-| `ErrorSource` | eine Quelle lehnt ab (HA sagt nein; Datei nicht schreibbar nur bei `flush()` in `stop()`) | `ha_rejected`, `save_failed` | SaveLoadAdapter, `SourceFile.flush()` |
+| `ErrorSource` | eine Quelle lehnt ab (HA sagt nein; Datei nicht schreibbar nur bei `flush()` in `stop()`) oder liefert ungültige Daten | `ha_rejected`, `save_failed`, `data_invalid` | SaveLoadAdapter, `SourceFile.flush()` |
 
 Jeder Fehler hat einen `code` (für das Panel auswertbar) und einen Text zur
 Anzeige:
@@ -2188,6 +2188,8 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
                list[T]                             load_all()
                bool                                exists(str id)
                None                                save(T item)
+               T                                   _read(str id)
+               list[T]                             _read_all()
                None                                _write(T item)
 ```
 
@@ -2195,9 +2197,9 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
 
 | Methode | Aufgabe |
 |---|---|
-| `load(id) → T` | Item erzeugen und befüllen – in einem Schritt, es gibt nie ein halb gefülltes. Fehlt es, `ErrorNotFound` (1.10) |
-| `load_many(ids) → list[T]` | mehrere Items |
-| `load_all() → list[T]` | alle Items dieser Art |
+| `load(id) → T` | Item erzeugen und befüllen – in einem Schritt, es gibt nie ein halb gefülltes. Fehlt es, `ErrorNotFound` (1.10). Nur in der Basisklasse: ruft `_read(id)` |
+| `load_many(ids) → list[T]` | mehrere Items, ruft `load()` je ID |
+| `load_all() → list[T]` | alle Items dieser Art. Nur in der Basisklasse: ruft `_read_all()` |
 | `exists(id) → bool` | Gibt es das Item? Für Prüfungen ohne Laden, z. B. ob die Kategorie für ein Gerät existiert; wer mit einem fehlenden Item rechnet, fragt vorher |
 | `save(item)` | geänderte Member des Items in ihre Quellen schreiben (Änderungsverfolgung, siehe 1.5). Nur in der Basisklasse, nie überschrieben: ruft `_write(item)`, danach `item.accept_changes()` |
 
@@ -2210,6 +2212,16 @@ Member je nach Quelle in die HA-Registry bzw. in `SourceFile`. Wirft
 vergessen, und `Item` braucht keinen geschützten Zugriff von außen (Pylint
 `protected-access`). Gleiches Muster wie der Rahmen `_run` beim Service.
 Auf die Platte schreibt `SourceFile` später von selbst (siehe 3.9).
+
+**Laden nach demselben Muster** (Festgelegt): `load()` und `load_all()`
+stehen nur in der Basisklasse und rufen die abstrakten `_read(id)` bzw.
+`_read_all()`. Wirft dabei ein Converter `TypeError` (falsches JSON in der
+Quelle, 3.7), übersetzt die Basisklasse das in
+`ErrorSource(code="data_invalid")` mit angehängtem Original-Fehler (1.10).
+Kein SaveLoadAdapter kann die Übersetzung vergessen. `load_many()` ruft
+`load()` je ID. Fehler beim Schreiben (z. B. `ValueError` von HA →
+`ha_rejected`) übersetzt weiter jede Ableitung in `_write()`, weil nur sie
+ihre Quelle kennt. Zusätzliche Lademethoden (unten) übersetzen selbst.
 
 **Anlegen und Löschen** (Festgelegt): nicht im Vertrag, weil die Parameter
 von `create` je Item verschieden sind und nicht jedes Item alles kann (eine
@@ -3313,6 +3325,8 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
                list[T]                             load_all()
                bool                                exists(str id)
                None                                save(T item)
+               T                                   _read(str id)
+               list[T]                             _read_all()
                None                                _write(T item)
 
 Service  (abstrakt)                                framework/service/service.py
