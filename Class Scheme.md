@@ -2297,7 +2297,7 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
   Reihenfolge aus 1.9 (erst HA, dann unsere Datei); das Bestätigen
   (`accept_changes()`) übernimmt danach `save()`:
   - `HA` → HA-Registry (HA ersetzt dabei den Eintrag, siehe 1.4)
-  - `DM` → `source_file.set_values(DEVICES, id, {name: member.json, …})`,
+  - `DM` → `source_file.set_values(DEVICES, id, device.changes_json(DM))`,
     nur die geänderten Schlüssel
   - `INFO`: `value` jeder geänderten Info → HA-Registry; bei
     `InfoOverridden` zusätzlich Sollwert und Original → `SourceFile`; wurde
@@ -2411,6 +2411,7 @@ Item  (abstrakt)                                   framework/item/item.py
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
+               dict[str, JsonValueType]                       changes_json(EnumMemberSource source)
     Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
                None                                           accept_changes()
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
@@ -2546,6 +2547,11 @@ Item  (abstrakt)                                   framework/item/item.py
   `{DeviceMemberKey.AREA_ID: "kueche", …}`; gefiltert nach `key.source`.
   Wird ein Wert geändert und wieder auf den Startwert gesetzt, gilt er nicht
   als geändert.
+- **`changes_json(source)`:** dieselben Member als JSON für unsere Datei,
+  `{"name": "Lampen", "color": "red"}`; Schlüssel ist `key.name`, Wert
+  `member.json` (Converter des Members). Der SaveLoadAdapter gibt das
+  unverändert an `source_file.set_values()`; so steht der Converter nur beim
+  Member, keine zweite Liste „Schlüssel → Converter“ im Adapter.
 - **`accept_changes()`:** ruft `accept()` bei allen Membern auf, der
   aktuelle Wert wird zum neuen Startwert (C#/EF: `AcceptChanges()`). So
   schreibt ein zweites Speichern im selben Durchlauf nichts erneut.
@@ -3347,6 +3353,7 @@ Item  (abstrakt)                                   framework/item/item.py
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
                dict[MemberKey[object], object]                changes(EnumMemberSource source)
+               dict[str, JsonValueType]                       changes_json(EnumMemberSource source)
     Methoden:  None                                           set[T](MemberKeySettable[T] key, T value)
                None                                           accept_changes()
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)

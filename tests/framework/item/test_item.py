@@ -94,6 +94,20 @@ def test_changes_are_filtered_by_source() -> None:
     assert item.changes(EnumMemberSource.INFO) == {}
 
 
+def test_changes_json_uses_name_and_converter() -> None:
+    item = _sample()
+    item.set(SampleMemberKey.NOTE, "new")
+    assert item.changes_json(EnumMemberSource.DM) == {"note": "new"}
+    assert item.changes_json(EnumMemberSource.HA) == {}
+
+
+def test_changes_json_without_converter_is_programming_error() -> None:
+    item = _sample()
+    item.set(SampleMemberKey.AREA_ID, "hall")
+    with pytest.raises(RuntimeError):
+        item.changes_json(EnumMemberSource.HA)
+
+
 def test_set_back_to_start_is_no_change() -> None:
     item = _sample()
     item.set(SampleMemberKey.AREA_ID, "hall")

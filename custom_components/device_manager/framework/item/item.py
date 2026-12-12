@@ -4,6 +4,7 @@ from abc import ABC
 from typing import Final, cast
 
 from ..converter.converter_json import ConverterJson
+from ..converter.json_value_type import JsonValueType
 from .enum_member_source import EnumMemberSource
 from .member import Member
 from .member_key import MemberKey
@@ -37,6 +38,12 @@ class Item(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitun
     def changes(self, source: EnumMemberSource) -> dict[MemberKey[object], object]:
         """Geänderte Member einer Quelle mit ihrem neuen Wert."""
         return {key: member.value
+                for key, member in self._members.items()
+                if key.source is source and member.changed}
+
+    def changes_json(self, source: EnumMemberSource) -> dict[str, JsonValueType]:
+        """Geänderte Member einer Quelle als JSON, Schlüssel ``key.name``; für ``SourceFile.set_values()``."""
+        return {key.name: member.json
                 for key, member in self._members.items()
                 if key.source is source and member.changed}
 
