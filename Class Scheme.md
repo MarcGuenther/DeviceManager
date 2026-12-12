@@ -1587,7 +1587,7 @@ SaveLoadAdapterArea  : SaveLoadAdapter[ItemArea]   items/area/item_area__save_lo
 SaveLoadAdapterSubArea  : SaveLoadAdapter[ItemSubArea]   items/area/item_sub_area__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  list[ItemSubArea]                   load_children(str parent_id)
-               list[ItemSubArea]                   load_by_ha_area(str ha_area_id)
+               ItemSubArea | None                  find_by_ha_area(str ha_area_id)
                ItemSubArea                         create(str parent_id, str name, str | None icon, str | None color)
                None                                remove(ItemSubArea sub_area)
 
@@ -1638,7 +1638,7 @@ ListenerArea  : Listener                           items/area/item_area__listene
   allen Modi eine eigene ID (`uuid4().hex`), auch wenn er in HA einen Bereich
   hat. Das Panel spricht einen Unterbereich nur über diese ID an;
   `find_sub_area(any_id)` entfällt. HA-Events kommen mit der ID des
-  HA-Bereichs und werden über `load_by_ha_area()` zugeordnet (höchstens ein
+  HA-Bereichs und werden über `find_by_ha_area()` zugeordnet (höchstens ein
   Treffer). Ältere Einträge, deren ID die des HA-Bereichs ist, bleiben
   gültig.
 - **Etage:** `FLOOR_ID` setzt man am Hauptbereich. Die HA-Bereiche seiner
@@ -1683,7 +1683,7 @@ steht er nur im Arbeitsspeicher (`_expected_area_names`) und geht bei einem
 Neustart verloren.
 
 `ServiceArea.handle_changed(ha_area_id)` lädt den Unterbereich über
-`load_by_ha_area()`. Ist `is_renamed_in_ha(name)` wahr, hat jemand den
+`find_by_ha_area()`. Ist `is_renamed_in_ha(name)` wahr, hat jemand den
 Bereich in HA umbenannt:
 
 - `prefixed`: Beginnt der neue Name mit „Hauptbereich · “, wird der Rest der
@@ -2096,23 +2096,51 @@ den jeder SaveLoadAdapter erfüllt, und dass er seine Quellen von außen bekommt
   (siehe 3.9).
 - **Lebensdauer:** dauerhaft, hält keine Daten von Items (siehe 1.7).
 
-**Vertrag (Methoden)**
+```
+SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/save_load_adapter.py
+    Methoden:  T                                   load(str id)
+               list[T]                             load_many(list[str] ids)
+               list[T]                             load_all()
+               bool                                exists(str id)
+               None                                save(T item)
+```
+
+**Vertrag (Methoden)** (Festgelegt)
 
 | Methode | Aufgabe |
 |---|---|
-| `load(id) → T` | Item erzeugen und befüllen – in einem Schritt, es gibt nie ein halb gefülltes |
+| `load(id) → T` | Item erzeugen und befüllen – in einem Schritt, es gibt nie ein halb gefülltes. Fehlt es, `ErrorNotFound` (1.10) |
 | `load_many(ids) → list[T]` | mehrere Items |
 | `load_all() → list[T]` | alle Items dieser Art |
-| `save(obj)` | geänderte Member des Items in ihre Quelle schreiben (Änderungsverfolgung, siehe 1.5) |
+| `exists(id) → bool` | Gibt es das Item? Für Prüfungen ohne Laden, z. B. ob die Kategorie für ein Gerät existiert; wer mit einem fehlenden Item rechnet, fragt vorher |
+| `save(item)` | geänderte Member des Items in ihre Quelle schreiben (Änderungsverfolgung, siehe 1.5) |
+
+**Anlegen und Löschen** (Festgelegt): nicht im Vertrag, weil die Parameter
+von `create` je Item verschieden sind und nicht jedes Item alles kann (eine
+Person legt nur HA an). Wo es sie gibt, heißen und verhalten sie sich gleich:
+
+| Methode | Bedeutung | gibt es bei |
+|---|---|---|
+| `create(…) → T` | neues Item in seiner Quelle anlegen, mit fertiger ID | Category, Area, SubArea, Floor, Label; beim Gerät `create_own` |
+| `remove(item)` | Item ganz löschen: in HA und unseren Eintrag | Device, Category, Area, SubArea, Floor, Label |
+| `purge(item)` | nur **unseren** Eintrag löschen, weil das Objekt in HA schon weg ist | Device, Entity, Person, Label |
 
 **Zusätzliche Lademethoden** (Festgelegt): Abgeleitete SaveLoadAdapter
-dürfen über den Vertrag hinaus weitere Lademethoden anbieten. Sie heißen
-`load_by_<verweis>(<verweis>_id)` und liefern eine Liste, z. B.
-`SaveLoadAdapterEntity.load_by_device(device_id)` oder später
-`load_by_category(category_id)`. Es sind eigene Methoden statt einer
-`load()` mit verschiedenen IDs, weil alle IDs Strings sind (keine
-Überladung nach Typ möglich) und das Ergebnis verschieden ist (ein Item
-oder eine Liste).
+dürfen weitere Lademethoden anbieten. Die Vorsilbe sagt, was passiert, wenn
+es nichts gibt: `load…` wirft `ErrorNotFound` bzw. liefert eine leere Liste,
+`find…` liefert `None` (C#: `Single()` gegenüber `SingleOrDefault()`).
+
+| Muster | liefert | Beispiele |
+|---|---|---|
+| `load_by_<verweis>(id)` | `list[T]`, alle Items mit diesem Verweis | `load_by_device`, `load_by_category`, `load_by_person` |
+| `load_children(parent_id)` / `load_ancestors(id)` | Liste bzw. Kette in einem Baum | Category, SubArea |
+| `load_<filter>()` | `list[T]`, alle Items mit einer Eigenschaft | `load_managed` (Label) |
+| `load_main()` | das eine Item mit fester ID | Settings |
+| `find_by_<verweis>(id)` | `T \| None`, höchstens ein Treffer | `find_by_ha_area` (SubArea) |
+
+Es sind eigene Methoden statt einer `load()` mit verschiedenen IDs, weil
+alle IDs Strings sind (keine Überladung nach Typ möglich) und das Ergebnis
+verschieden ist (ein Item, eine Liste oder `None`).
 
 <br>
 
@@ -3056,7 +3084,8 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
     Methoden:  T                                   load(str id)
                list[T]                             load_many(list[str] ids)
                list[T]                             load_all()
-               None                                save(T obj)
+               bool                                exists(str id)
+               None                                save(T item)
 
 Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
@@ -3375,7 +3404,7 @@ SaveLoadAdapterArea  : SaveLoadAdapter[ItemArea]   items/area/item_area__save_lo
 SaveLoadAdapterSubArea  : SaveLoadAdapter[ItemSubArea]   items/area/item_sub_area__save_load_adapter.py
     Member:    SourceFile                          _source_file
     Methoden:  list[ItemSubArea]                   load_children(str parent_id)
-               list[ItemSubArea]                   load_by_ha_area(str ha_area_id)
+               ItemSubArea | None                  find_by_ha_area(str ha_area_id)
                ItemSubArea                         create(str parent_id, str name, str | None icon, str | None color)
                None                                remove(ItemSubArea sub_area)
 
