@@ -2483,11 +2483,13 @@ Item  (abstrakt)                                   framework/item/item.py
   einfache Prüfung (z. B. Länge), kommt sie in den Schlüssel
   (`MemberKeySettable(…, max_length=…)`, C#/WPF: `ValidateValueCallback`),
   nicht in ein überschriebenes `set`.
-- **Im Item:** `self._member(key)` liefert den Member mit vollem Typ. Der
-  einzige `cast` steht in `_member()`: Im Dictionary liegen die Member als
-  `Member[object]`, `cast` sagt mypy, dass der Member den Typ seines
-  Schlüssels hat. Das ist garantiert, weil `_add_member()` ihn genau so
-  eingetragen hat.
+- **Im Item:** `self._member(key)` liefert den Member mit vollem Typ. Im
+  Dictionary liegen die Member als `Member[object]`; `cast` sagt mypy, dass
+  der Member den Typ seines Schlüssels hat. Das ist garantiert, weil
+  `_add_member()` ihn genau so eingetragen hat. Ein zweiter `cast` steht beim
+  Eintragen in `_add_member()`: `Member[T]` ist invariant (es hat `set(T)`),
+  `Member[str]` ist für mypy deshalb kein `Member[object]` (C#: `List<string>`
+  ist kein `List<object>`).
 
   ```python
   def get[T](self, key: MemberKey[T]) -> T:
@@ -2529,8 +2531,10 @@ Item  (abstrakt)                                   framework/item/item.py
   schreibt ein zweites Speichern im selben Durchlauf nichts erneut.
   Öffentlich, weil es von außen kommt; aufgerufen wird es nur von
   `SaveLoadAdapter.save()` (siehe 3.1), nie von Services.
-- **Vergleich über `id`:** Zwei Items mit derselben `id` gelten als dasselbe
-  (C#: `Equals`/`GetHashCode` überschreiben).
+- **Vergleich über Klasse und `id`:** Zwei Items derselben Klasse mit
+  derselben `id` gelten als dasselbe (C#: `Equals`/`GetHashCode`
+  überschreiben). Die Klasse gehört dazu, damit z. B. ein Bereich und ein
+  Unterbereich mit zufällig gleicher ID nicht als gleich gelten.
 
 Abgeleitete Klassen: `ItemDevice`, `ItemSettings`, `ItemEntity`,
 `ItemCategory`, `ItemArea`, `ItemSubArea`, `ItemFloor`, `ItemPerson`,
@@ -2689,8 +2693,13 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 
 - **JSON braucht keine Strings:** JSON kennt `null`, Wahrheitswerte, Zahlen,
   Listen und Objekte. Nur einige Typen werden zu Strings (z. B. `datetime`).
-- **`JsonValueType`** bringt HA mit (`homeassistant.util.json`); damit ist
-  auch der JSON-Wert typisiert.
+- **`JsonValueType`** steht vorerst als eigener Typ in
+  `framework/converter/json_value_type.py`, gleich aufgebaut wie der von HA
+  (`homeassistant.util.json`). Grund: HA lässt sich unter Windows nicht
+  installieren; so laufen Framework und Tests ohne HA und mypy prüft die
+  JSON-Werte. Alle Dateien importieren den Typ nur von dort. **Beim
+  Veröffentlichen** wird die Datei zu `from homeassistant.util.json import
+  JsonValueType`; ab dann brauchen auch die Tests HA (WSL oder GitHub).
 - **Nur für unsere Datei:** Die HA-Registry bekommt die echten Typen, dafür
   braucht es keinen Converter.
 - **Name:** `ConverterJson` sagt, wohin umgewandelt wird; ein späterer

@@ -1,0 +1,13 @@
+"""Schlüssel eines frei setzbaren Members (Class Scheme.md, 3.4)."""
+
+from dataclasses import dataclass
+
+from .member_key import MemberKey
+
+
+@dataclass(frozen=True, kw_only=True)
+class MemberKeySettable[T](MemberKey[T]):
+    """Kennzeichnet einen Member ohne Regeln: nur er nimmt ``Item.set()`` an.
+
+    C#: Eigenschaft mit öffentlichem ``set`` statt ``private set``.
+    """
