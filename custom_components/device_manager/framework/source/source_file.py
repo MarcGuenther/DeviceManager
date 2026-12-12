@@ -1,0 +1,85 @@
+"""Unsere Datei im Arbeitsspeicher (Class Scheme.md, 1.9, 3.9)."""
+
+import copy
+from typing import Final
+
+from ..converter import JsonValueType
+from .enum_source_file_section import EnumSourceFileSection
+from .store import Store
+
+type Entries = dict[str, dict[str, JsonValueType]]
+
+_SAVE_DELAY: Final = 10.0
+
+
+class SourceFile:
+    """Hält die ganze Datei: Abschnitt → ID → Eintrag (nur JSON, keine Items).
+
+    Die Wahrheit liegt im Arbeitsspeicher, jede Änderung gilt sofort;
+    auf die Platte schreibt ``_store`` verzögert von selbst.
+    C#: ``Dictionary<Section, Dictionary<string, Dictionary<string, JsonNode?>>>``.
+    """
+
+    def __init__(self, *,
+                 store: Store) -> None:
+        self._store: Final[Store] = store
+        self._data: Final[dict[EnumSourceFileSection, Entries]] = {section: {} for section in EnumSourceFileSection}
+
+    def entry(self,
+              section: EnumSourceFileSection,
+              id: str) -> dict[str, JsonValueType] | None:
+        """Kopie des Eintrags; ``None``, wenn das Item nur Standardwerte hat."""
+        entry = self._data[section].get(id)
+        return None if entry is None else copy.deepcopy(entry)
+
+    def section(self, section: EnumSourceFileSection) -> Entries:
+        """Kopie aller Einträge des Abschnitts."""
+        return copy.deepcopy(self._data[section])
+
+    def set_values(self,
+                   section: EnumSourceFileSection,
+                   id: str,
+                   values: dict[str, JsonValueType]) -> None:
+        """Nur die übergebenen Schlüssel ersetzen, alle anderen bleiben."""
+        self._data[section].setdefault(id, {}).update(copy.deepcopy(values))
+        self._schedule_save()
+
+    def remove_entry(self,
+                     section: EnumSourceFileSection,
+                     id: str) -> None:
+        """Eintrag löschen; fehlt er, passiert nichts."""
+        if self._data[section].pop(id, None) is not None:
+            self._schedule_save()
+
+    async def load(self) -> None:
+        """Einmal beim Start; fehlt die Datei, bleiben alle Abschnitte leer.
+
+        Wirft ``TypeError``, wenn ein Abschnitt kein Objekt aus Objekten ist.
+        """
+        data = await self._store.async_load()
+        for section in EnumSourceFileSection:
+            self._data[section] = self._entries_from_json(section,
+                                                          (data or {}).get(section.value, {}))
+
+    async def flush(self) -> None:
+        """Sofort schreiben; nur von ``DeviceManager.stop()``."""
+        await self._store.async_save(self._to_json())
+
+    def _schedule_save(self) -> None:
+        self._store.async_delay_save(self._to_json,
+                                     _SAVE_DELAY)
+
+    def _to_json(self) -> dict[str, JsonValueType]:
+        return {section.value: dict(entries) for section, entries in self._data.items()}
+
+    @staticmethod
+    def _entries_from_json(section: EnumSourceFileSection,
+                           data: JsonValueType) -> Entries:
+        if not isinstance(data, dict):
+            raise TypeError(f"Abschnitt {section.value}: Objekt erwartet")
+        entries: Entries = {}
+        for id, entry in data.items():
+            if not isinstance(entry, dict):
+                raise TypeError(f"Abschnitt {section.value}, Eintrag {id}: Objekt erwartet")
+            entries[id] = entry
+        return entries

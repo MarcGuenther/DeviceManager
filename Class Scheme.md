@@ -2782,8 +2782,13 @@ EnumSourceFileSection                              framework/source/enum_source_
 **Klassenschema**
 
 ```
+Store  (Protocol)                                  framework/source/store.py
+    Methoden:  async dict[str, JsonValueType] | None   async_load()
+               None                                    async_delay_save(Callable[[], dict[str, JsonValueType]] data_func, float delay)
+               async None                              async_save(dict[str, JsonValueType] data)
+
 SourceFile                                         framework/source/source_file.py
-    Member:    Store[dict[str, JsonValueType]]                                    _store
+    Member:    Store                                                              _store
                dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
@@ -2793,6 +2798,13 @@ SourceFile                                         framework/source/source_file.
                async None                                                         flush()
 ```
 
+- **`Store` als Protocol** (C#: Interface): genau die drei Methoden von HAs
+  `Store`, die `SourceFile` braucht. HAs `Store` und `StoreSourceFile`
+  passen strukturell, ohne zu erben; Tests übergeben einen Test-Store. So
+  bleibt das Framework ohne HA prüfbar (1.13 Nr. 9: zweite Umsetzung).
+- **Kopien beim Lesen:** `entry()` und `section()` liefern Kopien (C#:
+  `IReadOnlyDictionary`), damit niemand an `set_values()` vorbei schreibt.
+  Fehlt die Datei (erster Start), sind alle Abschnitte leer.
 - **Warum es das Objekt gibt:** Mehrere SaveLoadAdapter teilen sich eine Datei, und
   HAs `Store` kann eine Datei nur als Ganzes lesen und schreiben. Einer muss
   die ganze Datei halten – das ist `SourceFile`. So bleibt `load()` der
@@ -3357,8 +3369,13 @@ ListenerSystem  : Listener                         framework/listener/listener_s
                async None                          _on_started()
                async None                          _on_daily()
 
+Store  (Protocol)                                  framework/source/store.py
+    Methoden:  async dict[str, JsonValueType] | None   async_load()
+               None                                    async_delay_save(Callable[[], dict[str, JsonValueType]] data_func, float delay)
+               async None                              async_save(dict[str, JsonValueType] data)
+
 SourceFile                                         framework/source/source_file.py
-    Member:    Store[dict[str, JsonValueType]]                                    _store
+    Member:    Store                                                              _store
                dict[EnumSourceFileSection, dict[str, dict[str, JsonValueType]]]   _data
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
