@@ -6,7 +6,7 @@ from ...framework.converter import CONVERTER_JSON_STR, CONVERTER_JSON_STR_NULLAB
 from ...framework.error import ErrorRule
 from ...framework.item import Item
 from ...framework.naming import checked_name
-from ..settings import EnumSubareaMode
+from ..settings.item_settings__enum_subarea_mode import EnumSubareaMode
 from .item_sub_area__member_key import SubAreaMemberKey
 
 PREFIX_SEPARATOR: Final = " · "

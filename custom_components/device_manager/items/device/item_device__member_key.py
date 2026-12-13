@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Final
 
 from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
-from ..info import Info
+from ..info.info import Info
 
 _HA: Final = EnumMemberSource.HA
 _DM: Final = EnumMemberSource.DM

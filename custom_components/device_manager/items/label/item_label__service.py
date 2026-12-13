@@ -10,9 +10,12 @@ from ...framework.naming import checked_name, unique_name
 from ...framework.notifier import Notifier
 from ...framework.service import Service
 from ...framework.sync import Sync
-from ..area import SaveLoadAdapterSubArea, SubAreaMemberKey
-from ..category import CategoryMemberKey, SaveLoadAdapterCategory
-from ..person import PersonMemberKey, SaveLoadAdapterPerson
+from ..area.item_sub_area__member_key import SubAreaMemberKey
+from ..area.item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
+from ..category.item_category__member_key import CategoryMemberKey
+from ..category.item_category__save_load_adapter import SaveLoadAdapterCategory
+from ..person.item_person__member_key import PersonMemberKey
+from ..person.item_person__save_load_adapter import SaveLoadAdapterPerson
 from .item_label import ItemLabel
 from .item_label__enum_managed_label_kind import EnumManagedLabelKind
 from .item_label__member_key import LabelMemberKey

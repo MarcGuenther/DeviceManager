@@ -5,11 +5,19 @@ from typing import Final, override
 
 from ...framework.naming import unique_name
 from ...framework.sync import Sync
-from ..area import SaveLoadAdapterSubArea, SubAreaMemberKey
-from ..category import CategoryMemberKey, ItemCategory, SaveLoadAdapterCategory
-from ..device import DeviceMemberKey, ItemDevice, SaveLoadAdapterDevice
-from ..person import PersonMemberKey, SaveLoadAdapterPerson
-from ..settings import EnumSubareaMode, SaveLoadAdapterSettings, SettingsMemberKey
+from ..area.item_sub_area__member_key import SubAreaMemberKey
+from ..area.item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
+from ..category.item_category import ItemCategory
+from ..category.item_category__member_key import CategoryMemberKey
+from ..category.item_category__save_load_adapter import SaveLoadAdapterCategory
+from ..device.item_device import ItemDevice
+from ..device.item_device__member_key import DeviceMemberKey
+from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
+from ..person.item_person__member_key import PersonMemberKey
+from ..person.item_person__save_load_adapter import SaveLoadAdapterPerson
+from ..settings.item_settings__enum_subarea_mode import EnumSubareaMode
+from ..settings.item_settings__member_key import SettingsMemberKey
+from ..settings.item_settings__save_load_adapter import SaveLoadAdapterSettings
 from .item_label import DESCRIPTION_MARK, ItemLabel
 from .item_label__enum_managed_label_kind import EnumManagedLabelKind
 from .item_label__member_key import LabelMemberKey

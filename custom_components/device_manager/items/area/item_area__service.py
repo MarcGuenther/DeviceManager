@@ -9,9 +9,12 @@ from ...framework.error import ErrorNotFound, ErrorRule
 from ...framework.naming import checked_name, unique_name
 from ...framework.service import Service
 from ...framework.sync import Sync
-from ..device import DeviceMemberKey, SaveLoadAdapterDevice
-from ..floor import SaveLoadAdapterFloor
-from ..settings import EnumSubareaMode, SaveLoadAdapterSettings, SettingsMemberKey
+from ..device.item_device__member_key import DeviceMemberKey
+from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
+from ..floor.item_floor__save_load_adapter import SaveLoadAdapterFloor
+from ..settings.item_settings__enum_subarea_mode import EnumSubareaMode
+from ..settings.item_settings__member_key import SettingsMemberKey
+from ..settings.item_settings__save_load_adapter import SaveLoadAdapterSettings
 from .item_area import ItemArea
 from .item_area__member_key import AreaMemberKey
 from .item_area__save_load_adapter import SaveLoadAdapterArea

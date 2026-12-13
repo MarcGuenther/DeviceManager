@@ -8,7 +8,9 @@ from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_J
 from ...framework.error import ErrorRule
 from ...framework.item import Item, Member, MemberKey
 from ...framework.naming import checked_name
-from ..info import CONVERTER_JSON_INFO, Info, InfoOverridden
+from ..info.converter_json_info import CONVERTER_JSON_INFO
+from ..info.info import Info
+from ..info.info_overridden import InfoOverridden
 from .item_device__member_key import DeviceMemberKey
 
 DELETED_KEEP_DAYS: Final = 30

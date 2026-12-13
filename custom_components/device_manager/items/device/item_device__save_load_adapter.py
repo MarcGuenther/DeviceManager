@@ -13,7 +13,11 @@ from ...framework.item import EnumMemberSource, MemberKey
 from ...framework.naming import checked_name
 from ...framework.save_load_adapter import SaveLoadAdapter
 from ...framework.source import EnumSourceFileSection, SourceFile
-from ..info import CONVERTER_JSON_INFO, Info, InfoIntegration, InfoOverridden, InfoOwn
+from ..info.converter_json_info import CONVERTER_JSON_INFO
+from ..info.info import Info
+from ..info.info_integration import InfoIntegration
+from ..info.info_overridden import InfoOverridden
+from ..info.info_own import InfoOwn
 from .item_device import ItemDevice
 from .item_device__member_key import DeviceMemberKey
 

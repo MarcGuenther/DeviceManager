@@ -12,7 +12,8 @@ from ...framework.error import ErrorNotFound, ErrorRule
 from ...framework.naming import checked_name, unique_name
 from ...framework.service import Service
 from ...framework.sync import Sync
-from ..device import DeviceMemberKey, SaveLoadAdapterDevice
+from ..device.item_device__member_key import DeviceMemberKey
+from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
 from .item_category import ItemCategory
 from .item_category__member_key import CategoryMemberKey
 from .item_category__save_load_adapter import DEFAULT_ICON, SaveLoadAdapterCategory

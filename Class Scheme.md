@@ -529,6 +529,12 @@ items/settings/
   Hauptbereich einen Unterbereich und umgekehrt.
 - **Ein Sync liegt beim Item, dessen Daten er in HA angleicht** (z. B.
   `SyncLabel` in `items/label/`), auch wenn er weitere Items liest.
+- **Importe zwischen Item-Ordnern gehen auf das Untermodul**, nicht auf
+  das Paket: `from ..settings.item_settings__save_load_adapter import
+  SaveLoadAdapterSettings` statt `from ..settings import …`. Sonst
+  entstehen Importzyklen (`settings` braucht `area` und `label`, beide
+  brauchen `settings`). Innerhalb eines Ordners und von außen (Tests,
+  `device_manager.py`) bleibt der Import über das Paket.
 - **Bausteine, die zu keinem Item gehören**, bekommen einen eigenen Ordner
   neben `items/`, benannt nach der Sache, die sie bedienen, nicht nach ihrer
   Rolle (wie die Item-Ordner). `ServicePanel` und `ApiPanel` liefern dem
@@ -1297,6 +1303,8 @@ ServiceSettings  : Service                         items/settings/item_settings_
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterArea                 _save_load_adapter_area
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 
@@ -1344,7 +1352,13 @@ ApiSettings  : Api                                 items/settings/item_settings_
   entfernt sie.
 - `preview(values)` berechnet die Hinweistexte für den Dialog („3
   Unterbereiche werden in HA als Bereich gelöscht …“). Es ist ein Getter,
-  ändert nichts und läuft ohne Rahmen.
+  ändert nichts und läuft ohne Rahmen. Für die Texte wie heute braucht es
+  zusätzlich `SaveLoadAdapterDevice` (Anzahl der Geräte) und
+  `SaveLoadAdapterArea` (Name des Hauptbereichs im Beispiel).
+- `ApiSettings` behält das heutige Format: `settings/preview` und
+  `settings/save` mit den Werten unter `settings`; `save` antwortet mit
+  allen Einstellungen, `preview` mit `{"changes": [...]}`. Bei Farben gilt
+  `""` als keine Farbe (wie heute).
 
 <br>
 
@@ -4180,6 +4194,8 @@ ServiceSettings  : Service                         items/settings/item_settings_
     Member:    SaveLoadAdapterSettings             _save_load_adapter_settings
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterArea                 _save_load_adapter_area
     Getter:    list[str]                           preview(dict[str, JsonValueType] values)
     Methoden:  async ItemSettings                  update(dict[str, JsonValueType] values)
 

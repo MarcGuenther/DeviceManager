@@ -8,7 +8,8 @@ from ...framework.converter import CONVERTER_JSON_STR_NULLABLE, JsonValueType
 from ...framework.error import ErrorRule
 from ...framework.service import Service
 from ...framework.sync import Sync
-from ..device import DeviceMemberKey, SaveLoadAdapterDevice
+from ..device.item_device__member_key import DeviceMemberKey
+from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
 from .item_person__member_key import PersonMemberKey
 from .item_person__save_load_adapter import SaveLoadAdapterPerson
 
