@@ -1226,7 +1226,8 @@ in zwei Ziele zusammengefasst sein.
   Kategorie, Bereich, Person und Label (heutiger Befehl `device/create`)
   werden vorher geprüft und in derselben Work gesetzt
 - `delete(id)` – nur wenn `device.can_delete` (sonst `not_own`), über
-  `save_load_adapter.remove()` und `purge()`
+  `save_load_adapter.remove()` und `purge()`; vorher Entitäten zurück und
+  Zusammenfassungen lösen (2.3.6)
 - `set_labels(ids, add, remove)` – ein Befehl, eine Work (heute
   `device/set_labels`); ersetzt `add_labels`/`remove_labels`
 - `assign_category`, `assign_person`, `update_info`, `set_description` –
@@ -1434,6 +1435,7 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                bool                                disabled
                bool                                hidden
                bool                                exists
+               str | None                          home_device_id
                bool                                is_expired(datetime now)
                bool                                can_set_info(MemberKey[Info] key)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
@@ -1448,7 +1450,9 @@ SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity_
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
                ConflictGuard                       _conflict_guard
-    Methoden:  list[ItemEntity]                    load_by_device(str device_id)
+    Methoden:  list[ItemEntity]                    load_by_entity_ids(list[str] entity_ids)
+               list[ItemEntity]                    load_by_device(str device_id)
+               str | None                          ha_info(str id, MemberKey[Info] key)
                None                                purge(ItemEntity entity)
 
 ServiceEntity  : Service                           items/entity/item_entity__service.py
@@ -1458,11 +1462,10 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
                ConflictGuard                       _conflict_guard
                Notifier                            _notifier
     Methoden:  async None                          move(list[str] entity_ids, str device_id)
-               async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
-               async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
-               async None                          handle_removed(str entity_id)
+               async None                          set_labels(list[str] entity_ids, frozenset[str] add, frozenset[str] remove)
+               async None                          handle_removed()
                async None                          handle_returned(str entity_id)
-               async None                          handle_info_changed(str entity_id, MemberKey[Info] key, str | None value)
+               async None                          handle_info_changed(str entity_id, list[MemberKey[Info]] keys)
                async None                          purge_expired()
 
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
@@ -1554,6 +1557,34 @@ der SaveLoadAdapter wie gewohnt nur Änderungen.
 
 **Folge für `ServiceDevice.merge()`:** setzt nur `merged_into_id` an den
 Quellen; die Entitäten zieht `SyncEntity` um (2.1.5).
+
+`home_device_id` ist das Original im Info `device_id`
+(`get(DEVICE_ID).reset().value`).
+
+<br>
+
+#### 2.3.6 Umsetzung (Festgelegt)
+
+- **Sichtbare ID in Befehlen und Events:** Panel und HA-Events nennen die
+  `entity_id`; alle Methoden von `ServiceEntity` nehmen sie, das Item hat
+  die Registry-ID als `id`. Übersetzt wird mit
+  `SaveLoadAdapterEntity.load_by_entity_ids()`. `conflict_key(id)` =
+  `"entity:<id>"` im Modul des SaveLoadAdapters.
+- **`handle_removed()` ohne Parameter:** Beim Löschen nennt HA nur die
+  sichtbare ID; der Registry-Eintrag ist dann schon weg. Deshalb bekommt
+  jede Entität mit Eintrag bei uns, die in HA fehlt, `deleted_at`. Ohne
+  Eintrag bei uns ist die Entität für den Device Manager ohne Belang.
+- **`set_labels` und `handle_info_changed(entity_id, keys)`** wie beim Gerät
+  (2.1.5): ein Befehl, eine Work; den neuen Wert liest `ha_info()`.
+- **`move()` auf ein zusammengefasstes Gerät** → `ErrorRelation("merged")`.
+- **Eigenes Gerät löschen** (`ServiceDevice.delete`, braucht
+  `SaveLoadAdapterEntity`): Entitäten am Gerät kehren zu ihrem
+  Original-Gerät zurück (`reset_info`, `DEVICE_PINNED` = `False`), in das
+  Gerät zusammengefasste Geräte werden gelöst, erst dann wird es in HA
+  entfernt. Hat eine Entität kein anderes Original-Gerät in HA →
+  `ErrorRelation("has_entities")`, nichts wird geändert.
+- **`overrides/set_active`** gehört nicht zu Entity: Überschreiben ist immer
+  an (3.14.3); der Schalter kommt mit dem Umstieg von Device Tools (9).
 
 <br>
 
@@ -3773,6 +3804,7 @@ ItemDevice  : Item                                 items/device/item_device.py
 
 ServiceDevice  : Service                           items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterCategory             _save_load_adapter_category
@@ -3836,6 +3868,7 @@ ItemEntity  : Item                                 items/entity/item_entity.py
                bool                                disabled
                bool                                hidden
                bool                                exists
+               str | None                          home_device_id
                bool                                is_expired(datetime now)
                bool                                can_set_info(MemberKey[Info] key)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
@@ -3850,7 +3883,9 @@ SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity_
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
                ConflictGuard                       _conflict_guard
-    Methoden:  list[ItemEntity]                    load_by_device(str device_id)
+    Methoden:  list[ItemEntity]                    load_by_entity_ids(list[str] entity_ids)
+               list[ItemEntity]                    load_by_device(str device_id)
+               str | None                          ha_info(str id, MemberKey[Info] key)
                None                                purge(ItemEntity entity)
 
 ServiceEntity  : Service                           items/entity/item_entity__service.py
@@ -3860,11 +3895,10 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
                ConflictGuard                       _conflict_guard
                Notifier                            _notifier
     Methoden:  async None                          move(list[str] entity_ids, str device_id)
-               async None                          add_labels(list[str] entity_ids, frozenset[str] label_ids)
-               async None                          remove_labels(list[str] entity_ids, frozenset[str] label_ids)
-               async None                          handle_removed(str entity_id)
+               async None                          set_labels(list[str] entity_ids, frozenset[str] add, frozenset[str] remove)
+               async None                          handle_removed()
                async None                          handle_returned(str entity_id)
-               async None                          handle_info_changed(str entity_id, MemberKey[Info] key, str | None value)
+               async None                          handle_info_changed(str entity_id, list[MemberKey[Info]] keys)
                async None                          purge_expired()
 
 ApiEntity  : Api                                   items/entity/item_entity__api.py

@@ -16,6 +16,9 @@ from ..area.item_sub_area import ItemSubArea
 from ..area.item_sub_area__member_key import SubAreaMemberKey
 from ..area.item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
 from ..category.item_category__save_load_adapter import SaveLoadAdapterCategory
+from ..entity.item_entity import ItemEntity
+from ..entity.item_entity__member_key import EntityMemberKey
+from ..entity.item_entity__save_load_adapter import SaveLoadAdapterEntity
 from ..info.info import Info
 from ..info.info_overridden import InfoOverridden
 from ..label.item_label__save_load_adapter import SaveLoadAdapterLabel
@@ -41,6 +44,7 @@ class ServiceDevice(Service):
                  syncs: tuple[Sync, ...],
                  notify_updated: Callable[[], None],
                  save_load_adapter_device: SaveLoadAdapterDevice,
+                 save_load_adapter_entity: SaveLoadAdapterEntity,
                  save_load_adapter_area: SaveLoadAdapterArea,
                  save_load_adapter_sub_area: SaveLoadAdapterSubArea,
                  save_load_adapter_category: SaveLoadAdapterCategory,
@@ -54,6 +58,7 @@ class ServiceDevice(Service):
                          notify_updated=notify_updated)
         self._now: Final[Callable[[], datetime]] = now
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
+        self._save_load_adapter_entity: Final[SaveLoadAdapterEntity] = save_load_adapter_entity
         self._save_load_adapter_area: Final[SaveLoadAdapterArea] = save_load_adapter_area
         self._save_load_adapter_sub_area: Final[SaveLoadAdapterSubArea] = save_load_adapter_sub_area
         self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
@@ -143,12 +148,32 @@ class ServiceDevice(Service):
         return await self._run(work)
 
     async def delete(self, device_id: str) -> None:
-        """Nur eigene Geräte; mit dem Gerät verschwinden auch unsere Daten dazu."""
+        """Nur eigene Geräte; mit dem Gerät verschwinden auch unsere Daten dazu.
+
+        Vorher kehren die Entitäten am Gerät zu ihrem Original-Gerät zurück,
+        sonst löste HA sie beim Löschen vom Gerät. Hat eine kein Original-Gerät
+        in HA, bleibt alles unverändert (``ErrorRelation("has_entities")``).
+        In das Gerät zusammengefasste Geräte werden gelöst.
+        """
         async def work() -> None:
             [device] = self._existing([device_id])
             if not device.can_delete:
                 raise ErrorRule(code="not_own",
                                 message="Nur eigene Geräte des Device Managers lassen sich löschen.")
+            entities = self._save_load_adapter_entity.load_by_device(device_id)
+            stuck = [entity for entity in entities if not self._has_other_home(entity, device_id)]
+            if stuck:
+                raise ErrorRelation(code="has_entities",
+                                    message=f"{len(stuck)} Entität(en) ohne bekanntes ursprüngliches Gerät "
+                                            "hängen an diesem Gerät – erst auf ein anderes Gerät ziehen.")
+            for entity in entities:
+                entity.reset_info(EntityMemberKey.DEVICE_ID)
+                entity.set(EntityMemberKey.DEVICE_PINNED,
+                           False)
+                self._save_load_adapter_entity.save(entity)
+            for source in self._save_load_adapter_device.load_by_merged_into(device_id):
+                source.unmerge()
+                self._save_load_adapter_device.save(source)
             self._save_load_adapter_device.remove(device)
             self._save_load_adapter_device.purge(device)
         await self._run(work)
@@ -315,6 +340,16 @@ class ServiceDevice(Service):
                 raise ErrorNotFound(code="not_found",
                                     message=f"Gerät {device.id} gibt es in HA nicht")
         return devices
+
+    def _has_other_home(self,
+                        entity: ItemEntity,
+                        device_id: str) -> bool:
+        """Hat die Entität ein anderes Original-Gerät, das es in HA gibt?"""
+        home_id = entity.home_device_id
+        return (home_id is not None
+                and home_id != device_id
+                and self._save_load_adapter_device.exists(home_id)
+                and self._save_load_adapter_device.load(home_id).exists)
 
     def _check_category(self, category_id: str | None) -> None:
         if category_id is not None and not self._save_load_adapter_category.exists(category_id):

@@ -22,6 +22,7 @@ from custom_components.device_manager.items.device import DeviceMemberKey, SaveL
 from custom_components.device_manager.items.device.item_device__api import ApiDevice
 from custom_components.device_manager.items.device.item_device__listener import ListenerDevice
 from custom_components.device_manager.items.device.item_device__service import ServiceDevice
+from custom_components.device_manager.items.entity import SaveLoadAdapterEntity
 from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden
 from custom_components.device_manager.items.label import SaveLoadAdapterLabel
 from custom_components.device_manager.items.person import SaveLoadAdapterPerson
@@ -32,12 +33,14 @@ from tests.items.device.test_item_device__save_load_adapter import (HUE,
                                                                     ConfigEntriesTest,
                                                                     DeviceEntryTest,
                                                                     DeviceRegistryTest)
+from tests.items.entity.test_item_entity__save_load_adapter import EntityEntryTest, EntityRegistryTest
 from tests.items.floor.test_item_floor__service import ConnectionTest, EventBusTest
 from tests.items.label.test_item_label import LabelEntryTest, LabelRegistryTest
 from tests.items.person.test_item_person import StateMachineTest, StateTest
 
 KEY = DeviceMemberKey
 DEVICES = EnumSourceFileSection.DEVICES
+ENTITIES = EnumSourceFileSection.ENTITIES
 PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 
@@ -54,6 +57,7 @@ class Setup:
         source_file.set_values(EnumSourceFileSection.MANAGED_LABELS, "marc",
                                {"managed_kind": "person", "managed_target_id": "p_marc", "created": True})
         self.registry = DeviceRegistryTest([HUE, PLUG, OWN])
+        self.entity_registry = EntityRegistryTest([])
         self.conflict_guard = ConflictGuard(limit=2, window_seconds=30)
         self.notifier = NotifierTest()
         self.now = NOW
@@ -71,6 +75,10 @@ class Setup:
                                      syncs=(),
                                      notify_updated=lambda: None,
                                      save_load_adapter_device=self.devices,
+                                     save_load_adapter_entity=SaveLoadAdapterEntity(
+                                         entity_registry=self.entity_registry,
+                                         source_file=source_file,
+                                         conflict_guard=self.conflict_guard),
                                      save_load_adapter_area=SaveLoadAdapterArea(area_registry=areas),
                                      save_load_adapter_sub_area=SaveLoadAdapterSubArea(source_file=source_file),
                                      save_load_adapter_category=SaveLoadAdapterCategory(source_file=source_file),
@@ -147,6 +155,25 @@ async def test_delete_only_own_devices(source_file: SourceFile) -> None:
     await setup.service.delete("own1")
     assert "own1" not in setup.registry.devices
     assert setup.stored("own1") is None
+
+
+async def test_delete_returns_entities_and_releases_merged(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    setup.entity_registry.entities["sensor.a"] = EntityEntryTest("r1", "sensor.a", device_id="own1")
+    setup.entity_registry.entities["sensor.b"] = EntityEntryTest("r2", "sensor.b", device_id="own1")
+    source_file.set_values(ENTITIES, "r1", {"device_pinned": True,
+                                            "device_id": {"value": "own1", "original": "hue1"}})
+    source_file.set_values(DEVICES, "plug1", {"merged_into_id": "own1"})
+    with pytest.raises(ErrorRelation) as info:
+        await setup.service.delete("own1")
+    assert info.value.code == "has_entities"
+    assert "own1" in setup.registry.devices
+    del setup.entity_registry.entities["sensor.b"]
+    await setup.service.delete("own1")
+    assert setup.entity_registry.entities["sensor.a"].device_id == "hue1"
+    assert source_file.entry(ENTITIES, "r1") == {"device_pinned": False}
+    assert setup.stored("plug1") == {"merged_into_id": None}
+    assert "own1" not in setup.registry.devices
 
 
 async def test_merge_moves_children_and_rejects_merged_target(source_file: SourceFile) -> None:
