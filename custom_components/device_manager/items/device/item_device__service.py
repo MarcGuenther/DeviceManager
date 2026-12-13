@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from datetime import datetime
 from typing import Final
 
 from ...framework.conflict_guard import ConflictGuard
@@ -16,11 +17,12 @@ from ..area.item_sub_area__member_key import SubAreaMemberKey
 from ..area.item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
 from ..category.item_category__save_load_adapter import SaveLoadAdapterCategory
 from ..info.info import Info
+from ..info.info_overridden import InfoOverridden
 from ..label.item_label__save_load_adapter import SaveLoadAdapterLabel
 from ..person.item_person__save_load_adapter import SaveLoadAdapterPerson
 from .item_device import ItemDevice
 from .item_device__member_key import DeviceMemberKey
-from .item_device__save_load_adapter import SaveLoadAdapterDevice
+from .item_device__save_load_adapter import SaveLoadAdapterDevice, conflict_key
 
 _KEY: Final = DeviceMemberKey
 _INFO_KEYS: Final[dict[str, MemberKey[Info]]] = {key.name: key for key in _KEY.INFOS}
@@ -45,10 +47,12 @@ class ServiceDevice(Service):
                  save_load_adapter_person: SaveLoadAdapterPerson,
                  save_load_adapter_label: SaveLoadAdapterLabel,
                  conflict_guard: ConflictGuard,
-                 notifier: Notifier) -> None:
+                 notifier: Notifier,
+                 now: Callable[[], datetime]) -> None:
         super().__init__(lock=lock,
                          syncs=syncs,
                          notify_updated=notify_updated)
+        self._now: Final[Callable[[], datetime]] = now
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_area: Final[SaveLoadAdapterArea] = save_load_adapter_area
         self._save_load_adapter_sub_area: Final[SaveLoadAdapterSubArea] = save_load_adapter_sub_area
@@ -211,6 +215,97 @@ class ServiceDevice(Service):
             device.set(_KEY.DESCRIPTION,
                        (description or "").strip() or None)
             self._save_load_adapter_device.save(device)
+        await self._run(work)
+
+    async def handle_removed(self, device_id: str) -> None:
+        """Gerät in HA gelöscht: mit unseren Daten ``DELETED_KEEP_DAYS`` Tage aufbewahren; ohne Daten nichts tun."""
+        async def work() -> None:
+            if not self._save_load_adapter_device.exists(device_id):
+                return
+            device = self._save_load_adapter_device.load(device_id)
+            if device.exists:
+                return
+            device.mark_deleted(self._now())
+            self._save_load_adapter_device.save(device)
+        await self._run(work)
+
+    async def handle_returned(self, device_id: str) -> None:
+        """Gerät mit derselben ID wieder in HA: Kategorie, Besitzer usw. gelten wieder."""
+        async def work() -> None:
+            device = self._save_load_adapter_device.load(device_id)
+            if device.get(_KEY.DELETED_AT) is not None:
+                device.restore()
+                self._save_load_adapter_device.save(device)
+        await self._run(work)
+
+    async def handle_info_changed(self,
+                                  device_id: str,
+                                  keys: list[MemberKey[Info]]) -> None:
+        """Die Integration hat Geräteinformationen in HA geändert.
+
+        Nur überschriebene Werte zählen, und nur wenn HA nicht schon unseren
+        Sollwert zeigt (unsere eigene Änderung als Event). Dann erst
+        ``ConflictGuard.register``: Bei ``True`` wird der neue Wert das
+        Original und der Sollwert geht zurück nach HA; ist das Gerät
+        aufgegeben, bleibt der fremde Wert stehen und beim ersten Mal kommt
+        eine Nachricht (3.14.2).
+        """
+        async def work() -> None:
+            device = self._save_load_adapter_device.load(device_id)
+            external: dict[MemberKey[Info], str | None] = {}
+            for key in keys:
+                info = device.get(key)
+                value = self._save_load_adapter_device.ha_info(device_id,
+                                                               key)
+                if isinstance(info, InfoOverridden) and value != info.value:
+                    external[key] = value
+            if not external:
+                return
+            target_key = conflict_key(device_id)
+            was_given_up = self._conflict_guard.is_given_up(target_key)
+            if not self._conflict_guard.register(target_key):
+                if not was_given_up:
+                    self._notifier.notify(f"device_manager_conflict_{target_key}",
+                                          "Device Manager: Gerät wird ständig zurückgesetzt",
+                                          f"Gerät „{device.display_name}“ wird ständig von außen zurückgesetzt – "
+                                          "steuert noch ein anderes Werkzeug diese Werte? Der Device Manager "
+                                          "überschreibt es bis zum nächsten Neustart nicht mehr.")
+                return
+            for key, value in external.items():
+                device.accept_external_info(key,
+                                            value)
+            self._save_load_adapter_device.save(device)
+        await self._run(work)
+
+    async def handle_area_changed(self, device_id: str) -> None:
+        """Bereich in HA geändert: ``SUB_AREA_ID`` an den neuen HA-Bereich anpassen.
+
+        HA-Bereich eines Unterbereichs → dieser; Hauptbereich des bisherigen
+        Unterbereichs → bleibt; sonst kein Unterbereich mehr.
+        """
+        async def work() -> None:
+            device = self._save_load_adapter_device.load(device_id)
+            area_id = device.get(_KEY.AREA_ID)
+            current_id = device.get(_KEY.SUB_AREA_ID)
+            sub_areas = {sub_area.id: sub_area for sub_area in self._save_load_adapter_sub_area.load_all()}
+            match = next((sub_area.id for sub_area in sub_areas.values()
+                          if area_id is not None and sub_area.get(SubAreaMemberKey.HA_AREA_ID) == area_id), None)
+            current = sub_areas.get(current_id) if current_id is not None else None
+            if match is None and current is not None and current.get(SubAreaMemberKey.PARENT_ID) == area_id:
+                match = current.id
+            if match != current_id:
+                device.set(_KEY.SUB_AREA_ID,
+                           match)
+                self._save_load_adapter_device.save(device)
+        await self._run(work)
+
+    async def purge_expired(self) -> None:
+        """Daten aller in HA gelöschten Geräte mit abgelaufener Frist endgültig entfernen."""
+        async def work() -> None:
+            now = self._now()
+            for device in self._save_load_adapter_device.load_all():
+                if not device.exists and device.is_expired(now):
+                    self._save_load_adapter_device.purge(device)
         await self._run(work)
 
     def _existing(self, device_ids: list[str]) -> list[ItemDevice]:

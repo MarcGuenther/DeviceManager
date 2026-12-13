@@ -1237,11 +1237,17 @@ in zwei Ziele zusammengefasst sein.
   Wert gleich dem Original heißt „nicht überschrieben“
   (`InfoIntegration`), wie heute
 - `handle_removed(id)` – Gerät wurde in HA gelöscht: `device.mark_deleted()`,
-  Daten bleiben erhalten
+  Daten bleiben erhalten; ohne Eintrag in unserer Datei passiert nichts.
+  Die Uhrzeit kommt per Injection (`now`, C#: `TimeProvider`), damit Tests
+  die Frist prüfen können
 - `handle_returned(id)` – Gerät ist mit derselben ID zurück:
   `device.restore()`, Kategorie, Besitzer usw. gelten wieder
-- `handle_info_changed(device_id, key, value)` – die Integration hat eine
-  Geräteinformation in HA geändert (HA-Event): `device.accept_external_info(key, value)`
+- `handle_info_changed(device_id, keys)` – die Integration hat
+  Geräteinformationen in HA geändert (HA-Event). Das Event nennt nur die
+  alten Werte; den neuen liest der Service über
+  `SaveLoadAdapterDevice.ha_info(device_id, key)`. Zeigt HA schon unseren
+  Sollwert (unsere eigene Änderung als Event), passiert nichts, auch kein
+  `register`. Sonst je Schlüssel `device.accept_external_info(key, value)`
   und speichern; bei einem überschriebenen Wert bleibt der Sollwert stehen.
   Vorher `ConflictGuard.register(…)`; ist das Gerät aufgegeben, bleibt der
   fremde Wert stehen (siehe 3.14.2)
@@ -3774,6 +3780,7 @@ ServiceDevice  : Service                           items/device/item_device__ser
                SaveLoadAdapterLabel                _save_load_adapter_label
                ConflictGuard                       _conflict_guard
                Notifier                            _notifier
+               Callable[[], datetime]              _now
     Methoden:  async None                          assign_category(list[str] device_ids, str | None category_id)
                async None                          assign_person(list[str] device_ids, str | None person_id)
                async None                          set_area(list[str] device_ids, str | None target)
@@ -3788,7 +3795,7 @@ ServiceDevice  : Service                           items/device/item_device__ser
                async None                          set_description(str device_id, str | None description)
                async None                          handle_removed(str device_id)
                async None                          handle_returned(str device_id)
-               async None                          handle_info_changed(str device_id, MemberKey[Info] key, str | None value)
+               async None                          handle_info_changed(str device_id, list[MemberKey[Info]] keys)
                async None                          handle_area_changed(str device_id)
                async None                          purge_expired()
 

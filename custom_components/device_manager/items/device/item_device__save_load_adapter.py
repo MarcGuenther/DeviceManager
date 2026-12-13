@@ -88,6 +88,13 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
         return self._load_where(_KEY.PERSON_ID,
                                 person_id)
 
+    def ha_info(self,
+                device_id: str,
+                key: MemberKey[Info]) -> str | None:
+        """Aktueller Wert einer Info im HA-Eintrag; bei ``InfoOverridden`` steht im Item nur Soll und Original."""
+        entry = self._device_registry.async_get(device_id)
+        return None if entry is None else _INFO_VALUE[key](entry)
+
     def create_own(self, *,
                    name: str,
                    manufacturer: str | None,

@@ -5,6 +5,10 @@ Test-Registries aus den Tests der anderen Items; Test-Verbindung aus
 """
 
 import asyncio
+from collections.abc import Coroutine
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -14,10 +18,10 @@ from custom_components.device_manager.framework.error import ErrorNotFound, Erro
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.area import SaveLoadAdapterArea, SaveLoadAdapterSubArea
 from custom_components.device_manager.items.category import SaveLoadAdapterCategory
-from custom_components.device_manager.items.device import DeviceMemberKey
+from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice
 from custom_components.device_manager.items.device.item_device__api import ApiDevice
+from custom_components.device_manager.items.device.item_device__listener import ListenerDevice
 from custom_components.device_manager.items.device.item_device__service import ServiceDevice
-from custom_components.device_manager.items.device import SaveLoadAdapterDevice
 from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden
 from custom_components.device_manager.items.label import SaveLoadAdapterLabel
 from custom_components.device_manager.items.person import SaveLoadAdapterPerson
@@ -28,13 +32,14 @@ from tests.items.device.test_item_device__save_load_adapter import (HUE,
                                                                     ConfigEntriesTest,
                                                                     DeviceEntryTest,
                                                                     DeviceRegistryTest)
-from tests.items.floor.test_item_floor__service import ConnectionTest
+from tests.items.floor.test_item_floor__service import ConnectionTest, EventBusTest
 from tests.items.label.test_item_label import LabelEntryTest, LabelRegistryTest
 from tests.items.person.test_item_person import StateMachineTest, StateTest
 
 KEY = DeviceMemberKey
 DEVICES = EnumSourceFileSection.DEVICES
 PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
+NOW = datetime(2026, 12, 13, tzinfo=UTC)
 
 
 class Setup:
@@ -49,6 +54,9 @@ class Setup:
         source_file.set_values(EnumSourceFileSection.MANAGED_LABELS, "marc",
                                {"managed_kind": "person", "managed_target_id": "p_marc", "created": True})
         self.registry = DeviceRegistryTest([HUE, PLUG, OWN])
+        self.conflict_guard = ConflictGuard(limit=2, window_seconds=30)
+        self.notifier = NotifierTest()
+        self.now = NOW
         self.devices = SaveLoadAdapterDevice(device_registry=self.registry,
                                              config_entries=ConfigEntriesTest(),
                                              config_entry_id="dm_entry",
@@ -69,8 +77,9 @@ class Setup:
                                      save_load_adapter_person=persons,
                                      save_load_adapter_label=SaveLoadAdapterLabel(label_registry=labels,
                                                                                   source_file=source_file),
-                                     conflict_guard=ConflictGuard(limit=5, window_seconds=30),
-                                     notifier=NotifierTest())
+                                     conflict_guard=self.conflict_guard,
+                                     notifier=self.notifier,
+                                     now=lambda: self.now)
 
     def stored(self, device_id: str) -> object:
         return self.source_file.entry(DEVICES, device_id)
@@ -210,3 +219,78 @@ def test_api_commands() -> None:
     assert sorted(name for name, _, _ in api_commands(ApiDevice)) == [
         "device/assign", "device/assign_person", "device/create", "device/delete", "device/merge",
         "device/set_area", "device/set_description", "device/set_labels", "device/unmerge", "device/update_info"]
+
+
+async def test_removed_keeps_data_returned_restores_expired_purges(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(DEVICES, "hue1", {"category_id": "licht"})
+    del setup.registry.devices["hue1"]
+    await setup.service.handle_removed("hue1")
+    await setup.service.handle_removed("plug1")
+    assert setup.stored("hue1") == {"category_id": "licht", "deleted_at": NOW.isoformat()}
+    assert setup.stored("plug1") is None
+    setup.registry.devices["hue1"] = HUE
+    await setup.service.handle_returned("hue1")
+    assert setup.devices.load("hue1").get(KEY.DELETED_AT) is None
+    del setup.registry.devices["hue1"]
+    await setup.service.handle_removed("hue1")
+    setup.now = NOW + timedelta(days=29)
+    await setup.service.purge_expired()
+    assert setup.stored("hue1") is not None
+    setup.now = NOW + timedelta(days=30)
+    await setup.service.purge_expired()
+    assert setup.stored("hue1") is None
+
+
+async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("hue1", "model", "Bloom", False)
+    await setup.service.handle_info_changed("hue1", [KEY.MODEL])
+    assert setup.devices.load("hue1").get(KEY.MODEL) == InfoOverridden("Bloom", original="LCT001")
+    for _ in range(3):
+        setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT002")
+        await setup.service.handle_info_changed("hue1", [KEY.MODEL])
+    assert setup.registry.devices["hue1"].model == "LCT002"
+    assert setup.devices.load("hue1").get(KEY.MODEL) == InfoOverridden("Bloom", original="LCT002")
+    assert list(setup.notifier.open) == ["device_manager_conflict_device:hue1"]
+
+
+@pytest.mark.parametrize(("area_id", "sub_area_id"), [("bett", "s1"),
+                                                      ("schlaf", "s1"),
+                                                      ("kueche", None)])
+async def test_area_changed_adjusts_sub_area(source_file: SourceFile,
+                                             area_id: str,
+                                             sub_area_id: str | None) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(DEVICES, "hue1", {"sub_area_id": "s1"})
+    setup.registry.devices["hue1"] = replace(HUE, area_id=area_id)
+    await setup.service.handle_area_changed("hue1")
+    assert setup.devices.load("hue1").get(KEY.SUB_AREA_ID) == sub_area_id
+
+
+async def test_listener_routes_events(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(DEVICES, "hue1", {"sub_area_id": "s1"})
+    bus = EventBusTest()
+    tasks: list[asyncio.Task[None]] = []
+
+    def create_task(coro: Coroutine[Any, Any, None]) -> object:
+        task = asyncio.create_task(coro)
+        tasks.append(task)
+        return task
+    listener = ListenerDevice(create_task=create_task,
+                              bus=bus,
+                              service_device=setup.service)
+    listener.start()
+    setup.registry.devices["hue1"] = replace(HUE, area_id="kueche")
+    bus.fire("device_registry_updated", {"action": "update", "device_id": "hue1", "changes": {"area_id": "schlaf"}})
+    bus.fire("device_registry_updated", {"action": "update", "device_id": "hue1", "changes": {"name": "x"}})
+    del setup.registry.devices["plug1"]
+    source_file.set_values(DEVICES, "plug1", {"category_id": "licht"})
+    bus.fire("device_registry_updated", {"action": "remove", "device_id": "plug1"})
+    await asyncio.gather(*tasks)
+    assert len(tasks) == 2
+    assert setup.devices.load("hue1").get(KEY.SUB_AREA_ID) is None
+    assert setup.devices.load("plug1").get(KEY.DELETED_AT) == NOW
+    listener.stop()
+    assert not bus.listeners
