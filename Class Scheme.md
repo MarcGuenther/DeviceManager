@@ -1736,10 +1736,11 @@ ServiceArea  : Service                             items/area/item_area__service
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterFloor                _save_load_adapter_floor
                SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
     Methoden:  async ItemArea                      create(str name, str | None icon, str | None floor_id)
                async None                          update(str area_id, dict[str, JsonValueType] values)
                async None                          delete(str area_id, bool delete_subs)
-               async None                          move(str id, str | None parent_id, str | None floor_id)
+               async None                          move(str id, str | None parent_id, dict[str, JsonValueType] values)
                async ItemSubArea                   create_sub(str parent_id, str name, str | None icon, str | None color)
                async None                          update_sub(str sub_area_id, dict[str, JsonValueType] values)
                async None                          delete_sub(str sub_area_id)
@@ -1763,7 +1764,8 @@ ApiArea  : Api                                     items/area/item_area__api.py
                async None                          delete_sub(Connection connection, Msg msg)
 
 ListenerArea  : Listener                           items/area/item_area__listener.py
-    Member:    ServiceArea                         _service_area
+    Member:    EventBus                            _bus
+               ServiceArea                         _service_area
     Methoden:  None                                _on_area_registry_updated(Event event)
 ```
 
@@ -1805,6 +1807,11 @@ ListenerArea  : Listener                           items/area/item_area__listene
 `SyncArea` vergleicht den Sollzustand aus `ItemSubArea` und den Settings mit
 dem Istzustand in HA und gleicht in dieser Reihenfolge an:
 
+0. **Aufräumen:** Fehlt der Hauptbereich oder der eigene HA-Bereich eines
+   Unterbereichs (in HA gelöscht, während der Device Manager nicht lief),
+   verschwindet der Unterbereich wie bei `handle_removed`; seine Geräte
+   verlieren `SUB_AREA_ID`. Sonst legte Schritt 1 einen gelöschten Bereich
+   wieder an.
 1. **HA-Bereich da oder nicht:** Verlangt der Modus eigene HA-Bereiche
    (`prefixed`, `own_name`), legt er für jeden Unterbereich ohne
    `HA_AREA_ID` einen an (`SaveLoadAdapterArea.create`); sonst löscht er
@@ -1813,7 +1820,9 @@ dem Istzustand in HA und gleicht in dieser Reihenfolge an:
    mode)` – `prefixed` → „Schlafzimmer · Bett links“, `own_name` → „Bett
    links“ –, bei Gleichheit mit anderen Bereichen mit Zähler; Icon des
    Unterbereichs; Etage des Hauptbereichs. Den geschriebenen Namen merkt er
-   sich in `HA_NAME`.
+   sich in `HA_NAME`. Tauschen zwei Unterbereiche ihre Namen, bekommt der
+   bisherige Inhaber erst einen vorläufigen Namen („~“), sonst lehnt HA den
+   Namen als vergeben ab (heute `rename_two_phase`).
 3. **Geräte:** Jedes Gerät mit `SUB_AREA_ID` kommt in den HA-Bereich des
    Unterbereichs, sonst (Label-Modus, ohne eigenen Bereich) in den
    Hauptbereich.
@@ -1832,7 +1841,8 @@ Neustart verloren.
 
 `ServiceArea.handle_changed(ha_area_id)` lädt den Unterbereich über
 `find_by_ha_area()`. Ist `is_renamed_in_ha(name)` wahr, hat jemand den
-Bereich in HA umbenannt:
+Bereich in HA umbenannt (den Modus liest `ServiceArea` über
+`SaveLoadAdapterSettings`):
 
 - `prefixed`: Beginnt der neue Name mit „Hauptbereich · “, wird der Rest der
   neue Kurzname (`rename`). Sonst wird der Unterbereich zu einem normalen
@@ -1849,9 +1859,14 @@ Bereich in HA umbenannt:
 - `update(area_id, values)` – Name, Icon, Etage eines Hauptbereichs.
 - `delete(area_id, delete_subs)` – Hauptbereich löschen; seine Unterbereiche
   werden gelöscht oder zu Hauptbereichen.
-- `move(id, parent_id, floor_id)` – vier Fälle wie heute: Hauptbereich wird
+- `move(id, parent_id, values)` – vier Fälle wie heute: Hauptbereich wird
   Unterbereich, Unterbereich bekommt einen anderen Hauptbereich, Unterbereich
-  wird Hauptbereich, Hauptbereich wechselt nur die Etage.
+  wird Hauptbereich, Hauptbereich wechselt nur die Etage. `values` kennt nur
+  `floor_id`; fehlt es, bleibt die Etage (ein Unterbereich, der Hauptbereich
+  wird, behält die seines bisherigen Hauptbereichs), `null` = keine Etage.
+  `id` ist ein Unterbereich, wenn es ihn gibt, sonst ein Hauptbereich. Wird
+  ein Hauptbereich Unterbereich, bekommen seine Geräte dessen `SUB_AREA_ID`
+  (sonst verlören sie im Label-Modus ihren Bereich).
 - `create_sub(…)`, `update_sub(sub_area_id, values)` – Unterbereich anlegen
   bzw. ändern; den HA-Bereich dazu legt `SyncArea` an.
 - `delete_sub(sub_area_id)` – Geräte mit diesem `SUB_AREA_ID` kommen in den
@@ -3888,10 +3903,11 @@ ServiceArea  : Service                             items/area/item_area__service
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                SaveLoadAdapterFloor                _save_load_adapter_floor
                SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterSettings             _save_load_adapter_settings
     Methoden:  async ItemArea                      create(str name, str | None icon, str | None floor_id)
                async None                          update(str area_id, dict[str, JsonValueType] values)
                async None                          delete(str area_id, bool delete_subs)
-               async None                          move(str id, str | None parent_id, str | None floor_id)
+               async None                          move(str id, str | None parent_id, dict[str, JsonValueType] values)
                async ItemSubArea                   create_sub(str parent_id, str name, str | None icon, str | None color)
                async None                          update_sub(str sub_area_id, dict[str, JsonValueType] values)
                async None                          delete_sub(str sub_area_id)
@@ -3915,7 +3931,8 @@ ApiArea  : Api                                     items/area/item_area__api.py
                async None                          delete_sub(Connection connection, Msg msg)
 
 ListenerArea  : Listener                           items/area/item_area__listener.py
-    Member:    ServiceArea                         _service_area
+    Member:    EventBus                            _bus
+               ServiceArea                         _service_area
     Methoden:  None                                _on_area_registry_updated(Event event)
 ```
 
