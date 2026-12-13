@@ -1960,7 +1960,9 @@ SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person_
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
-               None                                purge(ItemPerson person)
+               ItemPerson                          load_or_new(str person_id)
+               list[str]                           stored_ids()
+               None                                purge(str person_id)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
@@ -1972,13 +1974,15 @@ ServicePerson  : Service                           items/person/item_person__ser
 SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
+               bool                                _done
 
 ApiPerson  : Api                                   items/person/item_person__api.py
     Member:    ServicePerson                       _service_person
     Methoden:  async None                          update(Connection connection, Msg msg)
 
 ListenerPerson  : Listener                         items/person/item_person__listener.py
-    Member:    ServicePerson                       _service_person
+    Member:    EventBus                            _bus
+               ServicePerson                       _service_person
     Methoden:  None                                _on_state_changed(Event event)
 ```
 
@@ -2028,12 +2032,16 @@ ID, die alte kommt nie zurück.
 - `ServicePerson.handle_removed(id)` – `ListenerPerson` hat das Löschen
   bemerkt: `PERSON_ID` an allen Geräten der Person leeren
   (`SaveLoadAdapterDevice.load_by_person`), unseren Eintrag entfernen
-  (`purge`).
+  (`purge(person_id)` – nimmt die ID, weil sich eine gelöschte Person nicht
+  mehr als Item laden lässt).
 - `SyncPerson` – räumt auf, was gelöscht wurde, während der Device Manager
-  nicht lief: Geräte mit unbekannter `PERSON_ID` und Einträge ohne Person.
-  Nur wenn `ready` (HA fertig gestartet) und mindestens eine Person sichtbar
-  ist, sonst würden beim Start alle Zuordnungen verschwinden (heute
-  `_purge_removed_persons`).
+  nicht lief: Geräte mit unbekannter `PERSON_ID` und Einträge ohne Person
+  (`stored_ids()` liefert die IDs aus unserer Datei). Nur wenn `ready` (HA
+  fertig gestartet) und mindestens eine Person sichtbar ist, sonst würden
+  beim Start alle Zuordnungen verschwinden (heute `_purge_removed_persons`).
+  **Nur einmal je Start** (`_done`): Liefe er bei jedem `_run`, löschte er
+  die Farbe einer gerade angelegten Person, die HA noch nicht zeigt (2.7.3).
+  Spätere Löschungen meldet `ListenerPerson`.
 
 <br>
 
@@ -2041,7 +2049,15 @@ ID, die alte kommt nie zurück.
 
 - `update(person_id, values)` – Farbe und eigenes Icon setzen. Prüft nicht,
   ob die Person schon als Entität sichtbar ist: Direkt nach dem Anlegen in HA
-  fehlt sie dort eventuell noch.
+  fehlt sie dort eventuell noch. Deshalb `load_or_new(person_id)` statt
+  `load`: zeigt HA die Person noch nicht, ein Item mit Name = ID, ohne Bild
+  und HA-Icon. Sind Farbe und eigenes Icon beide leer, entfernt `save` den
+  Eintrag (2.7.1).
+- `ApiPerson` nimmt das heutige Format `{person_id, color?, icon?}` an
+  (`icon` = `own_icon`; fehlt = unverändert, `""`/`null` = keins).
+- `ListenerPerson` hört auf `state_changed`, nur `person.*`: gelöscht →
+  `handle_removed`, neu oder Name/Bild/Icon geändert → `handle_changed`; ein
+  reiner Ortswechsel bleibt unbeachtet.
 - `handle_changed(person_id)` – Person in HA geändert (Name, Bild); die Work
   ist leer, `SyncLabel` benennt das Personen-Label danach um, der Rahmen
   meldet dem Panel die Änderung.
@@ -2867,6 +2883,7 @@ Sync  (abstrakt)                                   framework/sync/sync.py
 SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
+               bool                                _done
 
 SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area
@@ -3961,7 +3978,9 @@ SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person_
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
-               None                                purge(ItemPerson person)
+               ItemPerson                          load_or_new(str person_id)
+               list[str]                           stored_ids()
+               None                                purge(str person_id)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
@@ -3973,13 +3992,15 @@ ServicePerson  : Service                           items/person/item_person__ser
 SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
+               bool                                _done
 
 ApiPerson  : Api                                   items/person/item_person__api.py
     Member:    ServicePerson                       _service_person
     Methoden:  async None                          update(Connection connection, Msg msg)
 
 ListenerPerson  : Listener                         items/person/item_person__listener.py
-    Member:    ServicePerson                       _service_person
+    Member:    EventBus                            _bus
+               ServicePerson                       _service_person
     Methoden:  None                                _on_state_changed(Event event)
 ```
 
@@ -4061,6 +4082,7 @@ SyncEntity  : Sync                                 items/entity/item_entity__syn
 SyncPerson  : Sync                                 items/person/item_person__sync.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterDevice               _save_load_adapter_device
+               bool                                _done
 
 SyncArea  : Sync                                   items/area/item_area__sync.py
     Member:    SaveLoadAdapterArea                 _save_load_adapter_area

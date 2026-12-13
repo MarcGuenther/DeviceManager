@@ -120,11 +120,32 @@ def test_save_writes_only_our_changes(source_file: SourceFile) -> None:
     assert not person.changes(EnumMemberSource.DM)
 
 
-def test_purge_removes_our_entry(source_file: SourceFile) -> None:
+def test_save_removes_entry_when_both_values_empty(source_file: SourceFile) -> None:
     source_file.set_values(PERSONS, "p_anna", {"color": "red"})
     adapter = _adapter(source_file, [ANNA])
-    adapter.purge(adapter.load("p_anna"))
+    person = adapter.load("p_anna")
+    person.set(PersonMemberKey.COLOR, None)
+    adapter.save(person)
     assert source_file.entry(PERSONS, "p_anna") is None
+
+
+def test_load_or_new_for_person_not_yet_shown(source_file: SourceFile) -> None:
+    source_file.set_values(PERSONS, "p_new", {"color": "red"})
+    adapter = _adapter(source_file, [ANNA])
+    person = adapter.load_or_new("p_new")
+    assert person.get(PersonMemberKey.NAME) == "p_new"
+    assert person.get(PersonMemberKey.PICTURE) is None
+    assert person.get(PersonMemberKey.COLOR) == "red"
+    assert adapter.load_or_new("p_anna").get(PersonMemberKey.NAME) == "Anna"
+
+
+def test_stored_ids_and_purge_by_id(source_file: SourceFile) -> None:
+    source_file.set_values(PERSONS, "p_anna", {"color": "red"})
+    source_file.set_values(PERSONS, "p_gone", {"own_icon": "mdi:star"})
+    adapter = _adapter(source_file, [ANNA])
+    assert adapter.stored_ids() == ["p_anna", "p_gone"]
+    adapter.purge("p_gone")
+    assert adapter.stored_ids() == ["p_anna"]
 
 
 @pytest.mark.parametrize("started", [True, False])

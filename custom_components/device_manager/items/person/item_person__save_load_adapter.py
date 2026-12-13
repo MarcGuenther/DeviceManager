@@ -41,10 +41,25 @@ class SaveLoadAdapterPerson(SaveLoadAdapter[ItemPerson]):
     def exists(self, id: str) -> bool:
         return id in self._persons()
 
-    def purge(self, person: ItemPerson) -> None:
-        """Unseren Eintrag endgültig entfernen (Person in HA gelöscht)."""
+    def load_or_new(self, person_id: str) -> ItemPerson:
+        """Wie ``load``; zeigt HA die Person noch nicht (gerade angelegt), Name = ID, ohne Bild und HA-Icon."""
+        state = self._persons().get(person_id)
+        if state is not None:
+            return self._from_state(person_id,
+                                    state)
+        return self._from_values(person_id,
+                                 name=person_id,
+                                 picture=None,
+                                 icon=None)
+
+    def stored_ids(self) -> list[str]:
+        """IDs aller Einträge in unserer Datei, auch solcher ohne Person in HA."""
+        return list(self._source_file.section(_SECTION))
+
+    def purge(self, person_id: str) -> None:
+        """Unseren Eintrag endgültig entfernen (Person in HA gelöscht, es gibt kein Item mehr)."""
         self._source_file.remove_entry(_SECTION,
-                                       person.id)
+                                       person_id)
 
     @override
     def _read(self, id: str) -> ItemPerson:
@@ -62,8 +77,14 @@ class SaveLoadAdapterPerson(SaveLoadAdapter[ItemPerson]):
 
     @override
     def _write(self, item: ItemPerson) -> None:
+        """Ein Eintrag nur mit Farbe oder eigenem Icon; sind beide leer, verschwindet er."""
         values = item.changes_json(EnumMemberSource.DM)
-        if values:
+        if not values:
+            return
+        if item.get(_KEY.COLOR) is None and item.get(_KEY.OWN_ICON) is None:
+            self._source_file.remove_entry(_SECTION,
+                                           item.id)
+        else:
             self._source_file.set_values(_SECTION,
                                          item.id,
                                          values)
@@ -76,12 +97,24 @@ class SaveLoadAdapterPerson(SaveLoadAdapter[ItemPerson]):
     def _from_state(self,
                     id: str,
                     state: State) -> ItemPerson:
-        entry = self._source_file.entry(_SECTION, id) or {}
         attributes = state.attributes
+        return self._from_values(id,
+                                 name=str(attributes.get("friendly_name") or state.entity_id),
+                                 picture=_str_or_none(attributes.get("entity_picture")),
+                                 icon=_str_or_none(attributes.get("icon")))
+
+    def _from_values(self,
+                     id: str,
+                     *,
+                     name: str,
+                     picture: str | None,
+                     icon: str | None) -> ItemPerson:
+        """HA-Werte wie übergeben, Farbe und eigenes Icon aus unserer Datei."""
+        entry = self._source_file.entry(_SECTION, id) or {}
         return ItemPerson(id=id,
-                          name=str(attributes.get("friendly_name") or state.entity_id),
-                          picture=_str_or_none(attributes.get("entity_picture")),
-                          icon=_str_or_none(attributes.get("icon")),
+                          name=name,
+                          picture=picture,
+                          icon=icon,
                           color=CONVERTER_JSON_STR_NULLABLE.from_json(entry.get(_KEY.COLOR.name)),
                           own_icon=CONVERTER_JSON_STR_NULLABLE.from_json(entry.get(_KEY.OWN_ICON.name)))
 
