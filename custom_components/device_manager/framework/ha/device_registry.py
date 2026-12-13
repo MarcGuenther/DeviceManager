@@ -1,6 +1,6 @@
 """Was wir von HAs ``DeviceRegistry`` brauchen (Class Scheme.md, 2.1, 3.2)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable
 from typing import Protocol
 
 from .device_entry import DeviceEntry
@@ -19,8 +19,8 @@ class DeviceRegistry(Protocol):
     """
 
     @property
-    def devices(self) -> Mapping[str, DeviceEntry]:
-        """Alle Geräte, ID → Eintrag."""
+    def devices(self) -> Iterable[DeviceEntry]:
+        """Alle Geräte; nur durchlaufen, nicht nachschlagen (in HA als Mapping veraltet, ab 2027.9 weg)."""
 
     def async_get(self, device_id: str) -> DeviceEntry | None:
         """Gerät oder ``None``."""

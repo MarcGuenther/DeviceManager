@@ -41,7 +41,7 @@ from tests.items.person.test_item_person import StateMachineTest, StateTest
 KEY = DeviceMemberKey
 DEVICES = EnumSourceFileSection.DEVICES
 ENTITIES = EnumSourceFileSection.ENTITIES
-PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
+PLUG = DeviceEntryTest("plug1", name="Stecker", config_entry_id="hue_entry")
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 
 
@@ -121,10 +121,10 @@ async def test_set_area(source_file: SourceFile,
 
 async def test_set_labels_protects_managed_labels(source_file: SourceFile) -> None:
     setup = Setup(source_file)
-    setup.registry.devices["hue1"] = DeviceEntryTest("hue1", name="Lampe", labels={"licht", "marc"},
-                                                     primary_config_entry="hue_entry")
+    setup.registry.entries["hue1"] = DeviceEntryTest("hue1", name="Lampe", labels={"licht", "marc"},
+                                                     config_entry_id="hue_entry")
     await setup.service.set_labels(["hue1"], frozenset({"urlaub"}), frozenset({"licht", "marc"}))
-    assert setup.registry.devices["hue1"].labels == {"urlaub", "marc"}
+    assert setup.registry.entries["hue1"].labels == {"urlaub", "marc"}
     with pytest.raises(ErrorNotFound):
         await setup.service.set_labels(["hue1"], frozenset({"marc"}), frozenset())
 
@@ -133,7 +133,7 @@ async def test_create_own_assigns_in_one_work(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     device = await setup.service.create_own(name=" Neu ", manufacturer=None, model=None, category_id="licht",
                                             area_id="s1", person_id=None, label_id="urlaub")
-    entry = setup.registry.devices[device.id]
+    entry = setup.registry.entries[device.id]
     assert (entry.name, entry.area_id, entry.labels) == ("Neu", "schlaf", {"urlaub"})
     assert setup.stored(device.id) == {"category_id": "licht", "sub_area_id": "s1"}
 
@@ -143,7 +143,7 @@ async def test_create_own_checks_targets_before_creating(source_file: SourceFile
     with pytest.raises(ErrorNotFound):
         await setup.service.create_own(name="Neu", manufacturer=None, model=None, category_id=None,
                                        area_id="keller", person_id=None, label_id=None)
-    assert len(setup.registry.devices) == 3
+    assert len(setup.registry.entries) == 3
 
 
 async def test_delete_only_own_devices(source_file: SourceFile) -> None:
@@ -153,7 +153,7 @@ async def test_delete_only_own_devices(source_file: SourceFile) -> None:
     assert info.value.code == "not_own"
     source_file.set_values(DEVICES, "own1", {"category_id": "licht"})
     await setup.service.delete("own1")
-    assert "own1" not in setup.registry.devices
+    assert "own1" not in setup.registry.entries
     assert setup.stored("own1") is None
 
 
@@ -167,13 +167,13 @@ async def test_delete_returns_entities_and_releases_merged(source_file: SourceFi
     with pytest.raises(ErrorRelation) as info:
         await setup.service.delete("own1")
     assert info.value.code == "has_entities"
-    assert "own1" in setup.registry.devices
+    assert "own1" in setup.registry.entries
     del setup.entity_registry.entities["sensor.b"]
     await setup.service.delete("own1")
     assert setup.entity_registry.entities["sensor.a"].device_id == "hue1"
     assert source_file.entry(ENTITIES, "r1") == {"device_pinned": False}
     assert setup.stored("plug1") == {"merged_into_id": None}
-    assert "own1" not in setup.registry.devices
+    assert "own1" not in setup.registry.entries
 
 
 async def test_merge_moves_children_and_rejects_merged_target(source_file: SourceFile) -> None:
@@ -197,17 +197,17 @@ async def test_update_info_name_of_foreign_device(source_file: SourceFile,
                                                   reset: bool,
                                                   name_by_user: str | None) -> None:
     setup = Setup(source_file)
-    setup.registry.devices["hue1"] = DeviceEntryTest("hue1", name="Lampe", name_by_user="Alt",
-                                                     primary_config_entry="hue_entry")
+    setup.registry.entries["hue1"] = DeviceEntryTest("hue1", name="Lampe", name_by_user="Alt",
+                                                     config_entry_id="hue_entry")
     await setup.service.update_info("hue1", "name", value, reset)
-    assert setup.registry.devices["hue1"].name_by_user == name_by_user
+    assert setup.registry.entries["hue1"].name_by_user == name_by_user
 
 
 async def test_update_info_name_of_own_device(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     await setup.service.update_info("own1", "name", "Mein Gerät", False)
     await setup.service.update_info("own1", "name", None, False)
-    assert setup.registry.devices["own1"].name == "Mein Gerät"
+    assert setup.registry.entries["own1"].name == "Mein Gerät"
 
 
 async def test_update_info_overrides_and_back_to_original(source_file: SourceFile) -> None:
@@ -251,15 +251,15 @@ def test_api_commands() -> None:
 async def test_removed_keeps_data_returned_restores_expired_purges(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     source_file.set_values(DEVICES, "hue1", {"category_id": "licht"})
-    del setup.registry.devices["hue1"]
+    del setup.registry.entries["hue1"]
     await setup.service.handle_removed("hue1")
     await setup.service.handle_removed("plug1")
     assert setup.stored("hue1") == {"category_id": "licht", "deleted_at": NOW.isoformat()}
     assert setup.stored("plug1") is None
-    setup.registry.devices["hue1"] = HUE
+    setup.registry.entries["hue1"] = HUE
     await setup.service.handle_returned("hue1")
     assert setup.devices.load("hue1").get(KEY.DELETED_AT) is None
-    del setup.registry.devices["hue1"]
+    del setup.registry.entries["hue1"]
     await setup.service.handle_removed("hue1")
     setup.now = NOW + timedelta(days=29)
     await setup.service.purge_expired()
@@ -275,9 +275,9 @@ async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_fi
     await setup.service.handle_info_changed("hue1", [KEY.MODEL])
     assert setup.devices.load("hue1").get(KEY.MODEL) == InfoOverridden("Bloom", original="LCT001")
     for _ in range(3):
-        setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT002")
+        setup.registry.entries["hue1"] = replace(setup.registry.entries["hue1"], model="LCT002")
         await setup.service.handle_info_changed("hue1", [KEY.MODEL])
-    assert setup.registry.devices["hue1"].model == "LCT002"
+    assert setup.registry.entries["hue1"].model == "LCT002"
     assert setup.devices.load("hue1").get(KEY.MODEL) == InfoOverridden("Bloom", original="LCT002")
     assert list(setup.notifier.open) == ["device_manager_conflict_device:hue1"]
 
@@ -287,13 +287,13 @@ async def test_start_and_reset_to_known_original_apply_target(source_file: Sourc
     setup = Setup(source_file)
     source_file.set_values(DEVICES, "hue1", {"model": {"value": "Bloom", "original": "LCT001"}})
     await setup.service.apply_all_overridden()
-    assert setup.registry.devices["hue1"].model == "Bloom"
-    setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT001")
+    assert setup.registry.entries["hue1"].model == "Bloom"
+    setup.registry.entries["hue1"] = replace(setup.registry.entries["hue1"], model="LCT001")
     await setup.service.handle_info_changed("hue1", [KEY.MODEL])
-    assert setup.registry.devices["hue1"].model == "Bloom"
-    setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT001")
+    assert setup.registry.entries["hue1"].model == "Bloom"
+    setup.registry.entries["hue1"] = replace(setup.registry.entries["hue1"], model="LCT001")
     await setup.service.handle_returned("hue1")
-    assert setup.registry.devices["hue1"].model == "Bloom"
+    assert setup.registry.entries["hue1"].model == "Bloom"
 
 
 @pytest.mark.parametrize(("area_id", "sub_area_id"), [("bett", "s1"),
@@ -304,7 +304,7 @@ async def test_area_changed_adjusts_sub_area(source_file: SourceFile,
                                              sub_area_id: str | None) -> None:
     setup = Setup(source_file)
     source_file.set_values(DEVICES, "hue1", {"sub_area_id": "s1"})
-    setup.registry.devices["hue1"] = replace(HUE, area_id=area_id)
+    setup.registry.entries["hue1"] = replace(HUE, area_id=area_id)
     await setup.service.handle_area_changed("hue1")
     assert setup.devices.load("hue1").get(KEY.SUB_AREA_ID) == sub_area_id
 
@@ -323,10 +323,10 @@ async def test_listener_routes_events(source_file: SourceFile) -> None:
                               bus=bus,
                               service_device=setup.service)
     listener.start()
-    setup.registry.devices["hue1"] = replace(HUE, area_id="kueche")
+    setup.registry.entries["hue1"] = replace(HUE, area_id="kueche")
     bus.fire("device_registry_updated", {"action": "update", "device_id": "hue1", "changes": {"area_id": "schlaf"}})
     bus.fire("device_registry_updated", {"action": "update", "device_id": "hue1", "changes": {"name": "x"}})
-    del setup.registry.devices["plug1"]
+    del setup.registry.entries["plug1"]
     source_file.set_values(DEVICES, "plug1", {"category_id": "licht"})
     bus.fire("device_registry_updated", {"action": "remove", "device_id": "plug1"})
     await asyncio.gather(*tasks)

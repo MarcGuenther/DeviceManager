@@ -164,12 +164,12 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
     @override
     def _read_all(self) -> list[ItemDevice]:
         """Alle Geräte aus HA, dazu die nur in unserer Datei (in HA gelöscht)."""
-        entries = self._device_registry.devices
         section = self._source_file.section(_SECTION)
-        devices = [self._from_sources(id, entry, section.get(id))
-                   for id, entry in entries.items()]
+        devices = [self._from_sources(entry.id, entry, section.get(entry.id))
+                   for entry in self._device_registry.devices]
+        in_ha = {device.id for device in devices}
         devices += [self._from_sources(id, None, data)
-                    for id, data in section.items() if id not in entries]
+                    for id, data in section.items() if id not in in_ha]
         return devices
 
     @override
@@ -251,9 +251,9 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
 
     def _integration_of(self, entry: DeviceEntry) -> str | None:
         """Name der Haupt-Integration (``domain`` ihres Integrationseintrags)."""
-        if entry.primary_config_entry is None:
+        if entry.config_entry_id is None:
             return None
-        config_entry = self._config_entries.async_get_entry(entry.primary_config_entry)
+        config_entry = self._config_entries.async_get_entry(entry.config_entry_id)
         return None if config_entry is None else config_entry.domain
 
 

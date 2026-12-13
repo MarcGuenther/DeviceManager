@@ -72,7 +72,7 @@ class Setup:
         return {area.name for area in self.areas.areas.values()}
 
     def hue_area(self) -> str | None:
-        return self.devices.devices["hue1"].area_id
+        return self.devices.entries["hue1"].area_id
 
     def hue_sub(self) -> str | None:
         return self.device_adapter.load("hue1").get(DeviceMemberKey.SUB_AREA_ID)
@@ -155,7 +155,7 @@ async def test_update_sub_renames_ha_area(source_file: SourceFile) -> None:
 
 async def test_move_main_into_sub_takes_its_devices(source_file: SourceFile) -> None:
     setup = Setup(source_file)
-    setup.devices.devices["hue1"] = replace(setup.devices.devices["hue1"], area_id="kueche")
+    setup.devices.entries["hue1"] = replace(setup.devices.entries["hue1"], area_id="kueche")
     await setup.service.move("kueche", "schlaf", {})
     [sub_area] = setup.sub_adapter.load_children("schlaf")
     assert sub_area.get(S.HA_AREA_ID) == "kueche"

@@ -44,8 +44,8 @@ class DeviceEntry(Protocol):
         """Wer deaktiviert hat; ``None`` = aktiv."""
 
     @property
-    def primary_config_entry(self) -> str | None:
-        """ID des Integrationseintrags der Haupt-Integration."""
+    def config_entry_id(self) -> str | None:
+        """ID des Integrationseintrags (``primary_config_entry`` ist in HA veraltet, ab 2027.10 weg)."""
 
     @property
     def manufacturer(self) -> str | None:

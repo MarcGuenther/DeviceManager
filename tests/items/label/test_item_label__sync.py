@@ -59,10 +59,10 @@ class Setup:
         self.source_file.set_values(EnumSourceFileSection.DEVICES, device_id, values)
 
     def device_labels(self, device_id: str) -> set[str]:
-        return set(self.devices.devices[device_id].labels)
+        return set(self.devices.entries[device_id].labels)
 
     def snapshot(self) -> tuple[object, ...]:
-        return (dict(self.labels.labels), dict(self.devices.devices), self.source_file.section(MANAGED))
+        return (dict(self.labels.labels), dict(self.devices.entries), self.source_file.section(MANAGED))
 
 
 def _with_marc(source_file: SourceFile, **settings: Any) -> Setup:
@@ -100,7 +100,7 @@ async def test_adopted_label_is_released_not_deleted(source_file: SourceFile) ->
     setup = Setup(source_file, [LabelEntryTest("marc", "Marcus", description="Device Manager: Personenlabel")])
     source_file.set_values(MANAGED, "marc", {"managed_kind": "person", "managed_target_id": "p_marc",
                                              "created": False})
-    setup.devices.devices["hue1"] = replace(setup.devices.devices["hue1"], labels={"marc"})
+    setup.devices.entries["hue1"] = replace(setup.devices.entries["hue1"], labels={"marc"})
     await setup.sync.run()
     assert setup.labels.labels["marc"] == LabelEntryTest("marc", "Marcus")
     assert source_file.entry(MANAGED, "marc") is None

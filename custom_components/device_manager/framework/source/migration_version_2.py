@@ -104,7 +104,7 @@ class MigrationVersion2:
             by_ha_area = {entry["ha_area_id"]: sub_id
                           for sub_id, entry in sub_areas.items()
                           if isinstance(entry["ha_area_id"], str)}
-            for device in self._device_registry.devices.values():
+            for device in self._device_registry.devices:
                 sub_id = None if device.area_id is None else by_ha_area.get(device.area_id)
                 if sub_id is not None:
                     devices.setdefault(device.id, {})["sub_area_id"] = sub_id

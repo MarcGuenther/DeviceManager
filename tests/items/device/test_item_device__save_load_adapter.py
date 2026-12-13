@@ -31,7 +31,7 @@ class DeviceEntryTest:
     configuration_url: str | None = None
     labels: set[str] = field(default_factory=set)
     disabled_by: str | None = None
-    primary_config_entry: str | None = None
+    config_entry_id: str | None = None
     manufacturer: str | None = None
     model: str | None = None
     model_id: str | None = None
@@ -58,12 +58,16 @@ class DeviceRegistryTest:
     """Geräte im Speicher; merkt sich die Aufrufe von ``async_update_device``."""
 
     def __init__(self, devices: list[DeviceEntryTest]) -> None:
-        self.devices = {device.id: device for device in devices}
+        self.entries = {device.id: device for device in devices}
         self.updates: list[tuple[str, dict[str, Any]]] = []
         self.reject = False
 
+    @property
+    def devices(self) -> list[DeviceEntryTest]:
+        return list(self.entries.values())
+
     def async_get(self, device_id: str) -> DeviceEntryTest | None:
-        return self.devices.get(device_id)
+        return self.entries.get(device_id)
 
     def async_get_or_create(self,
                             *,
@@ -72,12 +76,12 @@ class DeviceRegistryTest:
                             manufacturer: str | None = None,
                             model: str | None = None,
                             name: str | None = None) -> DeviceEntryTest:
-        entry = DeviceEntryTest(f"new{len(self.devices)}",
+        entry = DeviceEntryTest(f"new{len(self.entries)}",
                                 name=name,
-                                primary_config_entry=config_entry_id,
+                                config_entry_id=config_entry_id,
                                 manufacturer=manufacturer,
                                 model=model)
-        self.devices[entry.id] = entry
+        self.entries[entry.id] = entry
         return entry
 
     def async_update_device(self,
@@ -86,23 +90,23 @@ class DeviceRegistryTest:
         if self.reject:
             raise ValueError("ungültig")
         self.updates.append((device_id, values))
-        entry = replace(self.devices[device_id], **values)
-        self.devices[device_id] = entry
+        entry = replace(self.entries[device_id], **values)
+        self.entries[device_id] = entry
         return entry
 
     def async_remove_device(self, device_id: str) -> None:
-        del self.devices[device_id]
+        del self.entries[device_id]
 
 
 HUE = DeviceEntryTest("hue1",
                       name="Lampe",
                       labels={"licht"},
-                      primary_config_entry="hue_entry",
+                      config_entry_id="hue_entry",
                       manufacturer="Signify",
                       model="LCT001")
 OWN = DeviceEntryTest("own1",
                       name="Eigenes",
-                      primary_config_entry="dm_entry",
+                      config_entry_id="dm_entry",
                       manufacturer="Ich")
 
 
@@ -192,12 +196,12 @@ def test_save_overridden_info_goes_to_ha_and_file_reset_removes_it(setup: Setup)
     device = setup.adapter.load("hue1")
     device.set_info(KEY.MANUFACTURER, "Philips")
     setup.adapter.save(device)
-    assert setup.registry.devices["hue1"].manufacturer == "Philips"
+    assert setup.registry.entries["hue1"].manufacturer == "Philips"
     assert setup.source_file.entry(DEVICES, "hue1") == {"manufacturer": {"value": "Philips", "original": "Signify"}}
     device = setup.adapter.load("hue1")
     device.reset_info(KEY.MANUFACTURER)
     setup.adapter.save(device)
-    assert setup.registry.devices["hue1"].manufacturer == "Signify"
+    assert setup.registry.entries["hue1"].manufacturer == "Signify"
     assert setup.source_file.entry(DEVICES, "hue1") == {}
 
 
@@ -236,7 +240,7 @@ def test_create_own_remove_and_purge(setup: Setup) -> None:
     assert device.get(KEY.NAME) == "Sensor"
     assert device.get(KEY.MANUFACTURER) == InfoOwn("Ich")
     setup.adapter.remove(device)
-    assert device.id not in setup.registry.devices
+    assert device.id not in setup.registry.entries
     setup.source_file.set_values(DEVICES, "hue1", {"person_id": "marc"})
     setup.adapter.purge(setup.adapter.load("hue1"))
     assert setup.source_file.entry(DEVICES, "hue1") is None

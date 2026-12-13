@@ -33,7 +33,7 @@ from tests.items.label.test_item_label import LabelEntryTest, LabelRegistryTest
 KEY = EntityMemberKey
 DEVICES = EnumSourceFileSection.DEVICES
 ENTITIES = EnumSourceFileSection.ENTITIES
-PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
+PLUG = DeviceEntryTest("plug1", name="Stecker", config_entry_id="hue_entry")
 TEMP = EntityEntryTest("r1", "sensor.temp", original_name="Temperatur", labels={"marc"}, device_id="hue1")
 POWER = EntityEntryTest("r2", "sensor.power", device_id="plug1")
 NOW = datetime(2026, 12, 13, tzinfo=UTC)

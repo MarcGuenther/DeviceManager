@@ -53,9 +53,9 @@ def _service(source_file: SourceFile) -> ServicePanel:
     source_file.set_values(SECTION.ENTITIES, "r1", {"device_pinned": True,
                                                     "device_id": {"value": "hue1", "original": "plug1"}})
     guard = ConflictGuard(limit=5, window_seconds=30)
-    devices = DeviceRegistryTest([HUE, OWN, DeviceEntryTest("plug1", primary_config_entry="hue_entry")])
-    devices.devices["hue1"] = DeviceEntryTest("hue1", name="Lampe", area_id="schlaf", labels={"licht", "bett"},
-                                              primary_config_entry="hue_entry", model="Bloom")
+    devices = DeviceRegistryTest([HUE, OWN, DeviceEntryTest("plug1", config_entry_id="hue_entry")])
+    devices.entries["hue1"] = DeviceEntryTest("hue1", name="Lampe", area_id="schlaf", labels={"licht", "bett"},
+                                              config_entry_id="hue_entry", model="Bloom")
     entities = EntityRegistryTest([EntityEntryTest("r1", "sensor.temp", original_name="Temperatur",
                                                    labels={"bett"}, device_id="hue1"),
                                    EntityEntryTest("r2", "sensor.frei")])
