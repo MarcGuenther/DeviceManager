@@ -3363,9 +3363,10 @@ Objekte, verbindet sie per Injection und räumt beim Entladen auf.
 ```
 DeviceManager                                      device_manager.py
     Member:    HomeAssistant                       _hass
+               str                                 _config_entry_id
                SourceFile                          _source_file
                tuple[Api, ...]                     _apis
-               tuple[Listener, ...]                _listeners
+               ListenerSystem | None               _listener_system
     Getter:    T                                   api[T: Api](type[T] kind)
     Methoden:  async None                          start()
                async None                          stop()
@@ -3379,7 +3380,7 @@ async def async_setup(hass, config):
     …Frontend-Dateien bereitstellen, alle @command-Methoden bei HA anmelden (3.10)…
 
 async def async_setup_entry(hass, entry):
-    manager = DeviceManager(hass)
+    manager = DeviceManager(hass=hass, config_entry_id=entry.entry_id)   # für eigene Geräte (3.2)
     await manager.start()
     entry.runtime_data = manager          # statt hass.data, so empfiehlt es HA
     …Panel anmelden…
@@ -3404,7 +3405,16 @@ per Injection:
 ```
 
 - Lock und Liste der Syncs legt `DeviceManager` einmal an; alle Services
-  bekommen dieselben (1.9, 1.11).
+  bekommen dieselben (1.9, 1.11), zusammen mit `notify_updated`
+  (`hass.bus.async_fire(EVENT_UPDATED)`) als TypedDict `_Frame`.
+- Aus HA per Injection: `create_task` = `hass.async_create_task`, `now` =
+  `dt_util.utcnow`, `is_started` = `hass.state is CoreState.running`,
+  `listen_started` = `async_at_started`, `listen_daily` =
+  `async_track_time_interval` (1 Tag), `maintenance` = `purge_expired` von
+  Gerät und Entität, Versionsnummer aus `async_get_integration`,
+  Integrationsnamen aus `async_get_integrations`; `ConflictGuard(5, 30)`.
+- `api()` vor `start()` oder nach `stop()` → `KeyError`. `DeviceManager`
+  braucht HA und wird erst in Testebene 3 geprüft.
 - Behalten werden nur die Objekte, die später noch gebraucht werden: das
   Dateiobjekt, die Apis (für die Befehle, `api()`) und `ListenerSystem`
   (zum Abmelden; es hält die übrigen Listener). Alles andere hängt an ihnen.
@@ -4315,9 +4325,10 @@ ApiSettings  : Api                                 items/settings/item_settings_
 ```
 DeviceManager                                      device_manager.py
     Member:    HomeAssistant                       _hass
+               str                                 _config_entry_id
                SourceFile                          _source_file
                tuple[Api, ...]                     _apis
-               tuple[Listener, ...]                _listeners
+               ListenerSystem | None               _listener_system
     Getter:    T                                   api[T: Api](type[T] kind)
     Methoden:  async None                          start()
                async None                          stop()
