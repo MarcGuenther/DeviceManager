@@ -1877,7 +1877,8 @@ ApiFloor  : Api                                    items/floor/item_floor__api.p
                async None                          delete(Connection connection, Msg msg)
 
 ListenerFloor  : Listener                          items/floor/item_floor__listener.py
-    Member:    ServiceFloor                        _service_floor
+    Member:    EventBus                            _bus
+               ServiceFloor                        _service_floor
     Methoden:  None                                _on_floor_registry_updated(Event event)
 ```
 
@@ -1891,6 +1892,9 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 - **`handle_changed(floor_id)`:** Etage in HA geändert oder gelöscht. Die
   Work ist leer; der Rahmen lässt die Syncs laufen und meldet dem Panel die
   Änderung.
+- **`ListenerFloor`:** hört über `EventBus` (`hass.bus`, Protocol in
+  `framework/ha/`) auf `floor_registry_updated`; Events ohne `floor_id`
+  (`reorder`) bleiben unbeachtet.
 - **Panel:** Die Befehle `floor/create`, `floor/update`, `floor/delete` sind
   neu; wie das Panel Etagen bearbeitet, wird bei der Umsetzung festgelegt.
 
@@ -3862,7 +3866,8 @@ ApiFloor  : Api                                    items/floor/item_floor__api.p
                async None                          delete(Connection connection, Msg msg)
 
 ListenerFloor  : Listener                          items/floor/item_floor__listener.py
-    Member:    ServiceFloor                        _service_floor
+    Member:    EventBus                            _bus
+               ServiceFloor                        _service_floor
     Methoden:  None                                _on_floor_registry_updated(Event event)
 ```
 
