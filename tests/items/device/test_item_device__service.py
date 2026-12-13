@@ -1,0 +1,212 @@
+"""Tests für ServiceDevice und ApiDevice, Panel-Befehle (Class Scheme.md, 2.1.5).
+
+Test-Registries aus den Tests der anderen Items; Test-Verbindung aus
+``test_item_floor__service``, Test-Notifier aus ``test_notifier``.
+"""
+
+import asyncio
+
+import pytest
+
+from custom_components.device_manager.framework.api import api_commands
+from custom_components.device_manager.framework.conflict_guard import ConflictGuard
+from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRelation, ErrorRule
+from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
+from custom_components.device_manager.items.area import SaveLoadAdapterArea, SaveLoadAdapterSubArea
+from custom_components.device_manager.items.category import SaveLoadAdapterCategory
+from custom_components.device_manager.items.device import DeviceMemberKey
+from custom_components.device_manager.items.device.item_device__api import ApiDevice
+from custom_components.device_manager.items.device.item_device__service import ServiceDevice
+from custom_components.device_manager.items.device import SaveLoadAdapterDevice
+from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden
+from custom_components.device_manager.items.label import SaveLoadAdapterLabel
+from custom_components.device_manager.items.person import SaveLoadAdapterPerson
+from tests.framework.notifier.test_notifier import NotifierTest
+from tests.items.area.test_item_area import AreaEntryTest, AreaRegistryTest
+from tests.items.device.test_item_device__save_load_adapter import (HUE,
+                                                                    OWN,
+                                                                    ConfigEntriesTest,
+                                                                    DeviceEntryTest,
+                                                                    DeviceRegistryTest)
+from tests.items.floor.test_item_floor__service import ConnectionTest
+from tests.items.label.test_item_label import LabelEntryTest, LabelRegistryTest
+from tests.items.person.test_item_person import StateMachineTest, StateTest
+
+KEY = DeviceMemberKey
+DEVICES = EnumSourceFileSection.DEVICES
+PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
+
+
+class Setup:
+    """Geräte ``hue1``, ``plug1``, eigenes ``own1``; Schlafzimmer mit Unterbereich „Bett“ (HA-Bereich ``bett``)."""
+
+    def __init__(self, source_file: SourceFile) -> None:
+        self.source_file = source_file
+        source_file.set_values(EnumSourceFileSection.SUB_AREAS, "s1",
+                               {"parent_id": "schlaf", "name": "Bett", "ha_area_id": "bett"})
+        source_file.set_values(EnumSourceFileSection.CATEGORIES, "licht",
+                               {"name": "Licht", "icon": "mdi:lamp", "parent_id": None, "position": 0})
+        source_file.set_values(EnumSourceFileSection.MANAGED_LABELS, "marc",
+                               {"managed_kind": "person", "managed_target_id": "p_marc", "created": True})
+        self.registry = DeviceRegistryTest([HUE, PLUG, OWN])
+        self.devices = SaveLoadAdapterDevice(device_registry=self.registry,
+                                             config_entries=ConfigEntriesTest(),
+                                             config_entry_id="dm_entry",
+                                             source_file=source_file,
+                                             conflict_guard=ConflictGuard(limit=5, window_seconds=30))
+        areas = AreaRegistryTest([AreaEntryTest("schlaf", "Schlafzimmer"), AreaEntryTest("bett", "Bett")])
+        labels = LabelRegistryTest([LabelEntryTest("urlaub", "Urlaub"), LabelEntryTest("marc", "Marc")])
+        persons = SaveLoadAdapterPerson(states=StateMachineTest([StateTest("person.marc", {"id": "p_marc"})]),
+                                        is_started=lambda: True,
+                                        source_file=source_file)
+        self.service = ServiceDevice(lock=asyncio.Lock(),
+                                     syncs=(),
+                                     notify_updated=lambda: None,
+                                     save_load_adapter_device=self.devices,
+                                     save_load_adapter_area=SaveLoadAdapterArea(area_registry=areas),
+                                     save_load_adapter_sub_area=SaveLoadAdapterSubArea(source_file=source_file),
+                                     save_load_adapter_category=SaveLoadAdapterCategory(source_file=source_file),
+                                     save_load_adapter_person=persons,
+                                     save_load_adapter_label=SaveLoadAdapterLabel(label_registry=labels,
+                                                                                  source_file=source_file),
+                                     conflict_guard=ConflictGuard(limit=5, window_seconds=30),
+                                     notifier=NotifierTest())
+
+    def stored(self, device_id: str) -> object:
+        return self.source_file.entry(DEVICES, device_id)
+
+
+async def test_assign_category_and_person_for_several_devices(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.assign_category(["hue1", "plug1"], "licht")
+    await setup.service.assign_person(["hue1"], "p_marc")
+    assert setup.stored("hue1") == {"category_id": "licht", "person_id": "p_marc"}
+    assert setup.stored("plug1") == {"category_id": "licht"}
+    with pytest.raises(ErrorNotFound):
+        await setup.service.assign_person(["hue1"], "p_weg")
+    with pytest.raises(ErrorNotFound):
+        await setup.service.assign_category(["gibts_nicht"], None)
+
+
+@pytest.mark.parametrize(("target", "area_id", "sub_area_id"), [("schlaf", "schlaf", None),
+                                                                ("s1", "schlaf", "s1"),
+                                                                ("bett", "schlaf", "s1"),
+                                                                (None, None, None)])
+async def test_set_area(source_file: SourceFile,
+                        target: str | None,
+                        area_id: str | None,
+                        sub_area_id: str | None) -> None:
+    setup = Setup(source_file)
+    await setup.service.set_area(["hue1"], target)
+    device = setup.devices.load("hue1")
+    assert (device.get(KEY.AREA_ID), device.get(KEY.SUB_AREA_ID)) == (area_id, sub_area_id)
+
+
+async def test_set_labels_protects_managed_labels(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    setup.registry.devices["hue1"] = DeviceEntryTest("hue1", name="Lampe", labels={"licht", "marc"},
+                                                     primary_config_entry="hue_entry")
+    await setup.service.set_labels(["hue1"], frozenset({"urlaub"}), frozenset({"licht", "marc"}))
+    assert setup.registry.devices["hue1"].labels == {"urlaub", "marc"}
+    with pytest.raises(ErrorNotFound):
+        await setup.service.set_labels(["hue1"], frozenset({"marc"}), frozenset())
+
+
+async def test_create_own_assigns_in_one_work(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    device = await setup.service.create_own(name=" Neu ", manufacturer=None, model=None, category_id="licht",
+                                            area_id="s1", person_id=None, label_id="urlaub")
+    entry = setup.registry.devices[device.id]
+    assert (entry.name, entry.area_id, entry.labels) == ("Neu", "schlaf", {"urlaub"})
+    assert setup.stored(device.id) == {"category_id": "licht", "sub_area_id": "s1"}
+
+
+async def test_create_own_checks_targets_before_creating(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    with pytest.raises(ErrorNotFound):
+        await setup.service.create_own(name="Neu", manufacturer=None, model=None, category_id=None,
+                                       area_id="keller", person_id=None, label_id=None)
+    assert len(setup.registry.devices) == 3
+
+
+async def test_delete_only_own_devices(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    with pytest.raises(ErrorRule) as info:
+        await setup.service.delete("hue1")
+    assert info.value.code == "not_own"
+    source_file.set_values(DEVICES, "own1", {"category_id": "licht"})
+    await setup.service.delete("own1")
+    assert "own1" not in setup.registry.devices
+    assert setup.stored("own1") is None
+
+
+async def test_merge_moves_children_and_rejects_merged_target(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.merge("plug1", ["hue1"])
+    await setup.service.merge("own1", ["plug1", "own1"])
+    assert setup.stored("hue1") == {"merged_into_id": "own1"}
+    assert setup.stored("plug1") == {"merged_into_id": "own1"}
+    with pytest.raises(ErrorRelation):
+        await setup.service.merge("hue1", ["own1"])
+    await setup.service.unmerge("hue1")
+    assert setup.stored("hue1") == {"merged_into_id": None}
+
+
+@pytest.mark.parametrize(("value", "reset", "name_by_user"), [("Licht", False, "Licht"),
+                                                              ("Lampe", False, None),
+                                                              (None, False, None),
+                                                              ("Licht", True, None)])
+async def test_update_info_name_of_foreign_device(source_file: SourceFile,
+                                                  value: str | None,
+                                                  reset: bool,
+                                                  name_by_user: str | None) -> None:
+    setup = Setup(source_file)
+    setup.registry.devices["hue1"] = DeviceEntryTest("hue1", name="Lampe", name_by_user="Alt",
+                                                     primary_config_entry="hue_entry")
+    await setup.service.update_info("hue1", "name", value, reset)
+    assert setup.registry.devices["hue1"].name_by_user == name_by_user
+
+
+async def test_update_info_name_of_own_device(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("own1", "name", "Mein Gerät", False)
+    await setup.service.update_info("own1", "name", None, False)
+    assert setup.registry.devices["own1"].name == "Mein Gerät"
+
+
+async def test_update_info_overrides_and_back_to_original(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("hue1", "model", "Bloom", False)
+    assert setup.devices.load("hue1").get(KEY.MODEL) == InfoOverridden("Bloom", original="LCT001")
+    await setup.service.update_info("hue1", "model", "LCT001", False)
+    assert setup.devices.load("hue1").get(KEY.MODEL) == InfoIntegration("LCT001")
+    with pytest.raises(ErrorRule) as info:
+        await setup.service.update_info("hue1", "area_id", "x", False)
+    assert info.value.code == "key_invalid"
+
+
+async def test_set_description_strips_and_empty_removes(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.set_description("hue1", "  über dem Bett ")
+    assert setup.stored("hue1") == {"description": "über dem Bett"}
+    await setup.service.set_description("hue1", " ")
+    assert setup.devices.load("hue1").get(KEY.DESCRIPTION) is None
+
+
+async def test_api_translates_unassigned_and_answers(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    connection = ConnectionTest()
+    api = ApiDevice(service_device=setup.service)
+    await api.assign_category(connection, {"id": 1, "device_ids": ["hue1"], "category_id": "licht"})
+    await api.assign_category(connection, {"id": 2, "device_ids": ["hue1"], "category_id": "unassigned"})
+    await api.create(connection, {"id": 3, "name": "Neu", "manufacturer": " ", "person_id": "unassigned"})
+    await api.delete(connection, {"id": 4, "device_id": "hue1"})
+    assert connection.results == [(1, None), (2, None), (3, {"device_id": "new3"})]
+    assert [(msg_id, code) for msg_id, code, _ in connection.errors] == [(4, "not_own")]
+    assert setup.devices.load("hue1").get(KEY.CATEGORY_ID) is None
+
+
+def test_api_commands() -> None:
+    assert sorted(name for name, _, _ in api_commands(ApiDevice)) == [
+        "device/assign", "device/assign_person", "device/create", "device/delete", "device/merge",
+        "device/set_area", "device/set_description", "device/set_labels", "device/unmerge", "device/update_info"]

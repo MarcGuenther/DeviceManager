@@ -18,6 +18,9 @@ class InfoIntegration(Info):
 
     @override
     def set_value(self, value: str | None) -> Info:
+        """Gleich dem Wert der Integration → bleibt unverändert (wie heute)."""
+        if value == self.value:
+            return self
         return info_overridden.InfoOverridden(value,
                                               original=self.value)
 

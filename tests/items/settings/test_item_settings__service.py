@@ -16,11 +16,9 @@ from custom_components.device_manager.framework.source import EnumSourceFileSect
 from custom_components.device_manager.items.area import SaveLoadAdapterArea, SaveLoadAdapterSubArea
 from custom_components.device_manager.items.device import SaveLoadAdapterDevice
 from custom_components.device_manager.items.label import SaveLoadAdapterLabel
-from custom_components.device_manager.items.settings import (ApiSettings,
-                                                             EnumSubareaMode,
-                                                             SaveLoadAdapterSettings,
-                                                             ServiceSettings,
-                                                             SettingsMemberKey)
+from custom_components.device_manager.items.settings import EnumSubareaMode, SaveLoadAdapterSettings, SettingsMemberKey
+from custom_components.device_manager.items.settings.item_settings__api import ApiSettings
+from custom_components.device_manager.items.settings.item_settings__service import ServiceSettings
 from tests.items.area.test_item_area import AreaEntryTest, AreaRegistryTest
 from tests.items.device.test_item_device__save_load_adapter import HUE, ConfigEntriesTest, DeviceRegistryTest
 from tests.items.floor.test_item_floor__service import ConnectionTest

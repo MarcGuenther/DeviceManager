@@ -533,8 +533,14 @@ items/settings/
   das Paket: `from ..settings.item_settings__save_load_adapter import
   SaveLoadAdapterSettings` statt `from ..settings import …`. Sonst
   entstehen Importzyklen (`settings` braucht `area` und `label`, beide
-  brauchen `settings`). Innerhalb eines Ordners und von außen (Tests,
-  `device_manager.py`) bleibt der Import über das Paket.
+  brauchen `settings`).
+- **Das `__init__.py` eines Item-Ordners exportiert nur die Datenebene**
+  (Item, MemberKey, Enums, Konstanten, SaveLoadAdapter). Service, Sync,
+  Api und Listener importiert man über ihr Modul, z. B. `from
+  .items.device.item_device__service import ServiceDevice`. Grund: Jeder
+  Import eines Untermoduls führt erst das `__init__.py` des Pakets aus;
+  lüde es Services, schlösse sich der Kreis über die Services wieder. Die
+  Datenebene hat keine Zyklen.
 - **Bausteine, die zu keinem Item gehören**, bekommen einen eigenen Ordner
   neben `items/`, benannt nach der Sache, die sie bedienen, nicht nach ihrer
   Rolle (wie die Item-Ordner). `ServicePanel` und `ApiPanel` liefern dem
@@ -1216,8 +1222,20 @@ Koordinieren: laden, Zusammenhänge prüfen, Methoden aufrufen, speichern
 (`merged_into_id`), nicht als Liste beim Ziel – dieselbe Regel wie bei den
 Entitäten (Verweis auf der Seite der „vielen“). So kann ein Gerät gar nicht
 in zwei Ziele zusammengefasst sein.
-- `create_own(name, manufacturer, model)` – über `save_load_adapter.create_own()`
-- `delete(id)` – nur wenn `device.can_delete`, über `save_load_adapter.remove()`
+- `create_own(name, manufacturer, model, …)` – über `save_load_adapter.create_own()`;
+  Kategorie, Bereich, Person und Label (heutiger Befehl `device/create`)
+  werden vorher geprüft und in derselben Work gesetzt
+- `delete(id)` – nur wenn `device.can_delete` (sonst `not_own`), über
+  `save_load_adapter.remove()` und `purge()`
+- `set_labels(ids, add, remove)` – ein Befehl, eine Work (heute
+  `device/set_labels`); ersetzt `add_labels`/`remove_labels`
+- `assign_category`, `assign_person`, `update_info`, `set_description` –
+  für die heutigen Befehle `device/assign`, `device/assign_person`,
+  `device/update_info`, `device/set_description`. Name: bei eigenen
+  Geräten der Gerätename selbst (leer = unverändert), sonst
+  `name_by_user` (leer oder gleich dem Namen = zurücksetzen). Info: ein
+  Wert gleich dem Original heißt „nicht überschrieben“
+  (`InfoIntegration`), wie heute
 - `handle_removed(id)` – Gerät wurde in HA gelöscht: `device.mark_deleted()`,
   Daten bleiben erhalten
 - `handle_returned(id)` – Gerät ist mit derselben ID zurück:
@@ -3162,9 +3180,10 @@ Api  (abstrakt)                                    framework/api/api.py
 
 ApiDevice  : Api                                   items/device/item_device__api.py
     Member:    ServiceDevice                       _service_device
-    Methoden:  async None                          assign_person(Connection connection, Msg msg)
-               async None                          set_area(Connection connection, Msg msg)
-               async None                          merge(Connection connection, Msg msg)
+    Methoden:  je heutigem Befehl eine Methode (Connection connection, Msg msg):
+               device/assign, device/assign_person, device/set_area, device/set_labels,
+               device/create, device/delete, device/merge, device/unmerge,
+               device/update_info, device/set_description
 
 ApiPanel  : Api                                    panel/api_panel.py
     Member:    ServicePanel                        _service_panel
@@ -3748,17 +3767,25 @@ ItemDevice  : Item                                 items/device/item_device.py
 
 ServiceDevice  : Service                           items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
+               SaveLoadAdapterArea                 _save_load_adapter_area
                SaveLoadAdapterSubArea              _save_load_adapter_sub_area
+               SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterLabel                _save_load_adapter_label
                ConflictGuard                       _conflict_guard
                Notifier                            _notifier
-    Methoden:  async None                          set_area(list[str] device_ids, str target)
-               async None                          add_labels(list[str] device_ids, frozenset[str] label_ids)
-               async None                          remove_labels(list[str] device_ids, frozenset[str] label_ids)
+    Methoden:  async None                          assign_category(list[str] device_ids, str | None category_id)
+               async None                          assign_person(list[str] device_ids, str | None person_id)
+               async None                          set_area(list[str] device_ids, str | None target)
+               async None                          set_labels(list[str] device_ids, frozenset[str] add, frozenset[str] remove)
                async None                          merge(str target_id, list[str] source_ids)
                async None                          unmerge(str source_id)
-               async ItemDevice                    create_own(str name, str | None manufacturer, str | None model)
+               async ItemDevice                    create_own(str name, str | None manufacturer, str | None model,
+                                                              str | None category_id, str | None area_id,
+                                                              str | None person_id, str | None label_id)
                async None                          delete(str device_id)
+               async None                          update_info(str device_id, str key, str | None value, bool reset)
+               async None                          set_description(str device_id, str | None description)
                async None                          handle_removed(str device_id)
                async None                          handle_returned(str device_id)
                async None                          handle_info_changed(str device_id, MemberKey[Info] key, str | None value)
@@ -3767,9 +3794,10 @@ ServiceDevice  : Service                           items/device/item_device__ser
 
 ApiDevice  : Api                                   items/device/item_device__api.py
     Member:    ServiceDevice                       _service_device
-    Methoden:  async None                          assign_person(Connection connection, Msg msg)
-               async None                          set_area(Connection connection, Msg msg)
-               async None                          merge(Connection connection, Msg msg)
+    Methoden:  je heutigem Befehl eine Methode (Connection connection, Msg msg):
+               device/assign, device/assign_person, device/set_area, device/set_labels,
+               device/create, device/delete, device/merge, device/unmerge,
+               device/update_info, device/set_description
 
 ListenerDevice  : Listener                         items/device/item_device__listener.py
     Member:    ServiceDevice                       _service_device

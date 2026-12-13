@@ -20,6 +20,9 @@ class InfoOverridden(Info):
 
     @override
     def set_value(self, value: str | None) -> Info:
+        """Gleich dem Original → nicht mehr überschrieben (wie heute)."""
+        if value == self.original:
+            return self.reset()
         return InfoOverridden(value,
                               original=self.original)
 

@@ -15,13 +15,11 @@ from custom_components.device_manager.framework.api import api_commands
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRule
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
-from custom_components.device_manager.items.area import (ApiArea,
-                                                         ListenerArea,
-                                                         SaveLoadAdapterArea,
-                                                         SaveLoadAdapterSubArea,
-                                                         ServiceArea,
-                                                         SubAreaMemberKey,
-                                                         SyncArea)
+from custom_components.device_manager.items.area import SaveLoadAdapterArea, SaveLoadAdapterSubArea, SubAreaMemberKey
+from custom_components.device_manager.items.area.item_area__api import ApiArea
+from custom_components.device_manager.items.area.item_area__listener import ListenerArea
+from custom_components.device_manager.items.area.item_area__service import ServiceArea
+from custom_components.device_manager.items.area.item_area__sync import SyncArea
 from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice
 from custom_components.device_manager.items.floor import SaveLoadAdapterFloor
 from custom_components.device_manager.items.settings import SaveLoadAdapterSettings

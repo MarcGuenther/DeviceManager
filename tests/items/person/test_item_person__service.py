@@ -15,11 +15,11 @@ from custom_components.device_manager.framework.conflict_guard import ConflictGu
 from custom_components.device_manager.framework.error import ErrorRule
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice
-from custom_components.device_manager.items.person import (ApiPerson,
-                                                           ListenerPerson,
-                                                           SaveLoadAdapterPerson,
-                                                           ServicePerson,
-                                                           SyncPerson)
+from custom_components.device_manager.items.person import SaveLoadAdapterPerson
+from custom_components.device_manager.items.person.item_person__api import ApiPerson
+from custom_components.device_manager.items.person.item_person__listener import ListenerPerson
+from custom_components.device_manager.items.person.item_person__service import ServicePerson
+from custom_components.device_manager.items.person.item_person__sync import SyncPerson
 from tests.items.device.test_item_device__save_load_adapter import HUE, ConfigEntriesTest, DeviceRegistryTest
 from tests.items.floor.test_item_floor__service import ConnectionTest, EventBusTest
 from tests.items.person.test_item_person import ANNA, StateMachineTest, StateTest

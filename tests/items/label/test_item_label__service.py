@@ -17,11 +17,10 @@ from custom_components.device_manager.framework.error import ErrorNotFound, Erro
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.area import SaveLoadAdapterSubArea
 from custom_components.device_manager.items.category import SaveLoadAdapterCategory
-from custom_components.device_manager.items.label import (ApiLabel,
-                                                          LabelMemberKey,
-                                                          ListenerLabel,
-                                                          SaveLoadAdapterLabel,
-                                                          ServiceLabel)
+from custom_components.device_manager.items.label import LabelMemberKey, SaveLoadAdapterLabel
+from custom_components.device_manager.items.label.item_label__api import ApiLabel
+from custom_components.device_manager.items.label.item_label__listener import ListenerLabel
+from custom_components.device_manager.items.label.item_label__service import ServiceLabel
 from custom_components.device_manager.items.person import SaveLoadAdapterPerson
 from tests.framework.notifier.test_notifier import NotifierTest
 from tests.items.floor.test_item_floor__service import ConnectionTest, EventBusTest

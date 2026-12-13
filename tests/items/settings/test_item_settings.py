@@ -8,9 +8,7 @@ import pytest
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorSource
 from custom_components.device_manager.framework.item import EnumMemberSource
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
-from custom_components.device_manager.items.settings import (EnumSubareaMode,
-                                                             SaveLoadAdapterSettings,
-                                                             SettingsMemberKey)
+from custom_components.device_manager.items.settings import EnumSubareaMode, SaveLoadAdapterSettings, SettingsMemberKey
 
 SETTINGS = EnumSourceFileSection.SETTINGS
 

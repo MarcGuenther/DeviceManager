@@ -13,7 +13,8 @@ from custom_components.device_manager.framework.source import EnumSourceFileSect
 from custom_components.device_manager.items.area import SaveLoadAdapterSubArea
 from custom_components.device_manager.items.category import SaveLoadAdapterCategory
 from custom_components.device_manager.items.device import SaveLoadAdapterDevice
-from custom_components.device_manager.items.label import SaveLoadAdapterLabel, SyncLabel
+from custom_components.device_manager.items.label import SaveLoadAdapterLabel
+from custom_components.device_manager.items.label.item_label__sync import SyncLabel
 from custom_components.device_manager.items.person import SaveLoadAdapterPerson
 from custom_components.device_manager.items.settings import SaveLoadAdapterSettings
 from tests.items.device.test_item_device__save_load_adapter import HUE, ConfigEntriesTest, DeviceRegistryTest

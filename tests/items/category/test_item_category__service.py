@@ -11,10 +11,9 @@ from custom_components.device_manager.framework.api import api_commands
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRule
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
-from custom_components.device_manager.items.category import (ApiCategory,
-                                                             CategoryMemberKey,
-                                                             SaveLoadAdapterCategory,
-                                                             ServiceCategory)
+from custom_components.device_manager.items.category import CategoryMemberKey, SaveLoadAdapterCategory
+from custom_components.device_manager.items.category.item_category__api import ApiCategory
+from custom_components.device_manager.items.category.item_category__service import ServiceCategory
 from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice
 from tests.items.device.test_item_device__save_load_adapter import HUE, ConfigEntriesTest, DeviceRegistryTest
 from tests.items.floor.test_item_floor__service import ConnectionTest
