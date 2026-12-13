@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Final, TypedDict
 
-from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, EVENT_UPDATED
 from .framework.api import Api
 from .framework.conflict_guard import ConflictGuard
+from .framework.ha.event_bus_ha import EventBusHa
 from .framework.listener import ListenerSystem
 from .framework.notifier.notifier_ha import NotifierHa
 from .framework.source import MigrationVersion2, SourceFile
@@ -237,7 +238,7 @@ class DeviceManager:
                       ApiPerson(service_person=service_person),
                       ApiSettings(service_settings=service_settings),
                       ApiPanel(service_panel=service_panel))
-        bus = hass.bus
+        bus = EventBusHa(hass=hass)
         listeners = (ListenerDevice(create_task=create_task, bus=bus, service_device=service_device),
                      ListenerEntity(create_task=create_task, bus=bus, service_entity=service_entity),
                      ListenerArea(create_task=create_task, bus=bus, service_area=service_area),
@@ -245,10 +246,8 @@ class DeviceManager:
                      ListenerPerson(create_task=create_task, bus=bus, service_person=service_person),
                      ListenerLabel(create_task=create_task, bus=bus, service_label=service_label))
         self._listener_system = ListenerSystem(create_task=create_task,
-                                               listen_started=lambda call: async_at_started(hass, lambda _hass: call()),
-                                               listen_daily=lambda call: async_track_time_interval(hass,
-                                                                                                   lambda _now: call(),
-                                                                                                   _MAINTENANCE_INTERVAL),
+                                               listen_started=lambda call: _listen_started(hass, call),
+                                               listen_daily=lambda call: _listen_daily(hass, call),
                                                started=(service_device.apply_all_overridden,
                                                         service_entity.apply_all_overridden),
                                                maintenance=(service_device.purge_expired,
@@ -280,3 +279,29 @@ class DeviceManager:
         return {domain: integration.name
                 for domain, integration in integrations.items()
                 if isinstance(integration, Integration)}
+
+
+# HA ruft Rückrufe ohne @callback in einem fremden Thread auf; von dort darf
+# ListenerSystem keine Tasks anlegen. Deshalb laufen beide in der Event-Loop.
+
+def _listen_started(hass: HomeAssistant,
+                    call: Callable[[], None]) -> Callable[[], None]:
+    """``call`` sobald HA fertig gestartet ist (bei laufendem HA sofort)."""
+    @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
+    def started(_hass: HomeAssistant) -> None:
+        call()
+    unsubscribe: Callable[[], None] = async_at_started(hass,
+                                                       started)
+    return unsubscribe
+
+
+def _listen_daily(hass: HomeAssistant,
+                  call: Callable[[], None]) -> Callable[[], None]:
+    """``call`` einmal am Tag."""
+    @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
+    def daily(_now: object) -> None:
+        call()
+    unsubscribe: Callable[[], None] = async_track_time_interval(hass,
+                                                                daily,
+                                                                _MAINTENANCE_INTERVAL)
+    return unsubscribe
