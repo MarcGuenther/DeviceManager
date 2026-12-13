@@ -1,16 +1,13 @@
 """Eine Kategorie im Baum der Kategorien (Class Scheme.md, 2.4)."""
 
-from typing import Final
-
 from ...framework.converter import (CONVERTER_JSON_BOOL_NULLABLE,
                                     CONVERTER_JSON_INT,
                                     CONVERTER_JSON_STR,
                                     CONVERTER_JSON_STR_NULLABLE)
 from ...framework.error import ErrorRule
 from ...framework.item import Item, MemberKeySettable
+from ...framework.naming import checked_name
 from .item_category__member_key import CategoryMemberKey
-
-NAME_MAX_LENGTH: Final = 50
 
 
 class ItemCategory(Item):
@@ -98,15 +95,8 @@ class ItemCategory(Item):
         return False
 
     def rename(self, name: str) -> None:
-        """Name ohne Leerraum am Rand; nicht leer, höchstens ``NAME_MAX_LENGTH`` Zeichen."""
-        name = name.strip()
-        if not name:
-            raise ErrorRule(code="name_empty",
-                            message="Der Name darf nicht leer sein")
-        if len(name) > NAME_MAX_LENGTH:
-            raise ErrorRule(code="name_too_long",
-                            message=f"Der Name darf höchstens {NAME_MAX_LENGTH} Zeichen haben")
-        self._member(CategoryMemberKey.NAME).set(name)
+        """Neuer Name nach ``checked_name()``."""
+        self._member(CategoryMemberKey.NAME).set(checked_name(name))
 
     def move_to(self, *,
                 parent_id: str | None,

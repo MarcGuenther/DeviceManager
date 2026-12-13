@@ -5,6 +5,7 @@ from typing import Final, override
 from ...framework.error import ErrorNotFound, ErrorSource
 from ...framework.ha import FloorEntry, FloorRegistry
 from ...framework.item import EnumMemberSource
+from ...framework.naming import checked_name
 from ...framework.save_load_adapter import SaveLoadAdapter
 from .item_floor import ItemFloor
 from .item_floor__member_key import FloorMemberKey
@@ -31,8 +32,8 @@ class SaveLoadAdapterFloor(SaveLoadAdapter[ItemFloor]):
                name: str,
                icon: str | None,
                level: int | None) -> ItemFloor:
-        """Neue Etage in HA; Name nach ``ItemFloor.checked_name()``, HA vergibt die ID."""
-        name = ItemFloor.checked_name(name)
+        """Neue Etage in HA; Name nach ``checked_name()``, HA vergibt die ID."""
+        name = checked_name(name)
         try:
             entry = self._floor_registry.async_create(name,
                                                       icon=icon,

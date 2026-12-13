@@ -424,6 +424,7 @@ custom_components/device_manager/
 │   │   └── timestamp_history.py                    class TimestampHistory
 │   ├── naming/
 │   │   ├── __init__.py
+│   │   ├── checked_name.py                         def checked_name
 │   │   └── unique_name.py                          def unique_name
 │   ├── error/
 │   │   ├── __init__.py
@@ -1854,8 +1855,7 @@ FloorMemberKey                                     items/floor/item_floor__membe
                MemberKeySettable[int | None]       LEVEL
 
 ItemFloor  : Item                                  items/floor/item_floor.py
-    Methoden:  static str                          checked_name(str name)
-               None                                rename(str name)
+    Methoden:  None                                rename(str name)
 
 SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
     Member:    FloorRegistry                       _floor_registry
@@ -1883,9 +1883,9 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 ```
 
 - **`id`:** die ID der Etage in HA.
-- **Name** nicht leer, höchstens 50 Zeichen (Item, `rename`; `create()`
-  prüft vorher mit dem statischen `checked_name()`, weil HA die ID erst
-  beim Anlegen vergibt); unter allen
+- **Name** nicht leer, höchstens 50 Zeichen (`checked_name()` aus
+  `framework/naming/`, aufgerufen von `rename` und vorher von `create()`,
+  weil HA die ID erst beim Anlegen vergibt); unter allen
   Etagen nur einmal, sonst Zähler (`ServiceFloor`).
 - **Löschen:** HA setzt `floor_id` seiner Bereiche selbst auf `None`; die
   HA-Bereiche der Unterbereiche folgen ihrem Hauptbereich über `SyncArea`.
@@ -3518,6 +3518,12 @@ NotifierHa                                         framework/notifier/notifier_h
     Methoden:  None                                notify(str notification_id, str title, str message)
                None                                dismiss(str notification_id)
 
+checked_name  (Funktion)                           framework/naming/checked_name.py
+               str                                 checked_name(str name)
+               Name ohne Leerraum am Rand; leer → ErrorRule("name_empty"),
+               mehr als NAME_MAX_LENGTH (50) Zeichen → ErrorRule("name_too_long").
+               Für alle Items mit Namen; Funktion, weil manche Namen vor dem Item geprüft werden.
+
 unique_name  (Funktion)                            framework/naming/unique_name.py
                str                                 unique_name(str name, Iterable[str] taken)
 
@@ -3843,8 +3849,7 @@ FloorMemberKey                                     items/floor/item_floor__membe
                MemberKeySettable[int | None]       LEVEL
 
 ItemFloor  : Item                                  items/floor/item_floor.py
-    Methoden:  static str                          checked_name(str name)
-               None                                rename(str name)
+    Methoden:  None                                rename(str name)
 
 SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
     Member:    FloorRegistry                       _floor_registry

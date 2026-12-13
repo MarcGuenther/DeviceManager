@@ -9,7 +9,7 @@ from ...framework.converter import (CONVERTER_JSON_INT_NULLABLE,
                                     CONVERTER_JSON_STR_NULLABLE,
                                     JsonValueType)
 from ...framework.error import ErrorRule
-from ...framework.naming import unique_name
+from ...framework.naming import checked_name, unique_name
 from ...framework.service import Service
 from ...framework.sync import Sync
 from .item_floor import ItemFloor
@@ -38,7 +38,7 @@ class ServiceFloor(Service):
                      level: int | None) -> ItemFloor:
         """Neue Etage in HA; bei gleichem Namen mit Zähler."""
         async def work() -> ItemFloor:
-            free = self._free_name(ItemFloor.checked_name(name),
+            free = self._free_name(checked_name(name),
                                    own_id=None)
             return self._save_load_adapter_floor.create(name=free,
                                                         icon=icon,
@@ -53,7 +53,7 @@ class ServiceFloor(Service):
             floor = self._save_load_adapter_floor.load(floor_id)
             for key, value in values.items():
                 if key == _KEY.NAME.name:
-                    name = ItemFloor.checked_name(CONVERTER_JSON_STR.from_json(value))
+                    name = checked_name(CONVERTER_JSON_STR.from_json(value))
                     floor.rename(self._free_name(name,
                                                  own_id=floor_id))
                 elif key == _KEY.ICON.name:
