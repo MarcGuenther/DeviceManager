@@ -1851,7 +1851,8 @@ FloorMemberKey                                     items/floor/item_floor__membe
                MemberKeySettable[int | None]       LEVEL
 
 ItemFloor  : Item                                  items/floor/item_floor.py
-    Methoden:  None                                rename(str name)
+    Methoden:  static str                          checked_name(str name)
+               None                                rename(str name)
 
 SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
     Member:    FloorRegistry                       _floor_registry
@@ -1878,7 +1879,9 @@ ListenerFloor  : Listener                          items/floor/item_floor__liste
 ```
 
 - **`id`:** die ID der Etage in HA.
-- **Name** nicht leer, höchstens 50 Zeichen (Item, `rename`); unter allen
+- **Name** nicht leer, höchstens 50 Zeichen (Item, `rename`; `create()`
+  prüft vorher mit dem statischen `checked_name()`, weil HA die ID erst
+  beim Anlegen vergibt); unter allen
   Etagen nur einmal, sonst Zähler (`ServiceFloor`).
 - **Löschen:** HA setzt `floor_id` seiner Bereiche selbst auf `None`; die
   HA-Bereiche der Unterbereiche folgen ihrem Hauptbereich über `SyncArea`.
@@ -3826,7 +3829,8 @@ FloorMemberKey                                     items/floor/item_floor__membe
                MemberKeySettable[int | None]       LEVEL
 
 ItemFloor  : Item                                  items/floor/item_floor.py
-    Methoden:  None                                rename(str name)
+    Methoden:  static str                          checked_name(str name)
+               None                                rename(str name)
 
 SaveLoadAdapterFloor  : SaveLoadAdapter[ItemFloor]   items/floor/item_floor__save_load_adapter.py
     Member:    FloorRegistry                       _floor_registry
