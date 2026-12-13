@@ -2222,11 +2222,15 @@ Geräten, Personen, Kategorien und Unterbereichen; die Items liefern nur ihre
 Getter. Dann vergleicht `SyncLabel` mit den vorhandenen gepflegten Labels
 (`load_managed()`) und gleicht an wie heute:
 
+0. Aufräumen: Einträge in `managed_labels` ohne Label in HA (gelöscht,
+   während der Device Manager nicht lief) still entfernen (`stored_ids()`,
+   `purge`); das Label wird in Schritt 3 neu angelegt.
 1. Nicht mehr gewünschte Labels von den Geräten nehmen; selbst angelegte
    löschen, übernommene freigeben (`release()`, eigene Beschreibung
    entfernen).
 2. Namen vergeben, bei Gleichheit mit anderen Labels mit Zähler; nur selbst
-   angelegte werden umbenannt.
+   angelegte werden umbenannt, ein Namenstausch in zwei Schritten (wie
+   `SyncArea`). Reihenfolge für die Zähler: Art, Name, ID.
 3. Fehlende Labels anlegen (`create`, dann `manage(…, created=True)`).
 4. Farbe, Icon und Beschreibung angleichen.
 5. Jedes Gerät trägt genau seine gepflegten Labels; normale Labels bleiben

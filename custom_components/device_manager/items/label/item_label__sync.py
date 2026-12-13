@@ -1,0 +1,281 @@
+"""Gleicht die gepflegten Labels in HA an Einstellungen und Zuordnungen an (Class Scheme.md, 2.8.2, 3.8)."""
+
+from collections.abc import Callable, Sequence
+from typing import Final, override
+
+from ...framework.naming import unique_name
+from ...framework.sync import Sync
+from ..area import SaveLoadAdapterSubArea, SubAreaMemberKey
+from ..category import CategoryMemberKey, ItemCategory, SaveLoadAdapterCategory
+from ..device import DeviceMemberKey, ItemDevice, SaveLoadAdapterDevice
+from ..person import PersonMemberKey, SaveLoadAdapterPerson
+from ..settings import EnumSubareaMode, SaveLoadAdapterSettings, SettingsMemberKey
+from .item_label import DESCRIPTION_MARK, ItemLabel
+from .item_label__enum_managed_label_kind import EnumManagedLabelKind
+from .item_label__member_key import LabelMemberKey
+from .item_label__save_load_adapter import SaveLoadAdapterLabel
+from .item_label__wanted import LabelWanted
+
+_KEY: Final = LabelMemberKey
+_SET: Final = SettingsMemberKey
+_TEMP_NAME: Final = "~"
+_PERSON_ICON: Final = "mdi:account"
+_SUB_AREA_ICON: Final = "mdi:texture-box"
+_DESCRIPTION: Final = {EnumManagedLabelKind.PERSON: f"{DESCRIPTION_MARK} Personenlabel",
+                       EnumManagedLabelKind.CATEGORY: f"{DESCRIPTION_MARK} Kategorielabel",
+                       EnumManagedLabelKind.SUB_AREA: f"{DESCRIPTION_MARK} Unterbereichslabel"}
+
+type _Target = tuple[EnumManagedLabelKind, str]
+
+
+class SyncLabel(Sync):
+    """Reihenfolge: aufräumen, Ungewünschte weg, Namen, Fehlende anlegen, Aussehen, Geräte.
+
+    Aufräumen (Schritt 0): Einträge ohne Label in HA (gelöscht, während der
+    Device Manager nicht lief) verschwinden still; das Label wird danach neu
+    angelegt. Übernommene Labels (``CREATED`` falsch) behalten ihren Namen
+    und werden nie gelöscht, nur freigegeben.
+    """
+
+    def __init__(self, *,
+                 save_load_adapter_label: SaveLoadAdapterLabel,
+                 save_load_adapter_device: SaveLoadAdapterDevice,
+                 save_load_adapter_person: SaveLoadAdapterPerson,
+                 save_load_adapter_category: SaveLoadAdapterCategory,
+                 save_load_adapter_sub_area: SaveLoadAdapterSubArea,
+                 save_load_adapter_settings: SaveLoadAdapterSettings) -> None:
+        self._save_load_adapter_label: Final[SaveLoadAdapterLabel] = save_load_adapter_label
+        self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
+        self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
+        self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
+        self._save_load_adapter_sub_area: Final[SaveLoadAdapterSubArea] = save_load_adapter_sub_area
+        self._save_load_adapter_settings: Final[SaveLoadAdapterSettings] = save_load_adapter_settings
+
+    @override
+    async def run(self) -> None:
+        wanted = {(item.kind, item.target_id): item for item in self._wanted()}
+        labels = {label.id: label for label in self._save_load_adapter_label.load_all()}
+        for label_id in self._save_load_adapter_label.stored_ids():
+            if label_id not in labels:
+                self._save_load_adapter_label.purge(label_id)
+        managed = {_target(label): label for label in labels.values() if label.is_managed}
+        for target in [target for target in managed if target not in wanted]:
+            self._drop(managed.pop(target),
+                       labels)
+        names = self._names(wanted,
+                            managed,
+                            labels)
+        self._rename(names,
+                     managed,
+                     labels)
+        for target, name in names.items():
+            if target not in managed:
+                managed[target] = self._create(wanted[target],
+                                               name)
+        for target, item in wanted.items():
+            self._look(managed[target],
+                       item)
+        self._place_devices(wanted,
+                            managed)
+
+    def _wanted(self) -> list[LabelWanted]:
+        """Soll aus Settings, Geräten, Personen, Kategorien und Unterbereichen; feste Reihenfolge für die Zähler."""
+        settings = self._save_load_adapter_settings.load_main()
+        devices = [device for device in self._save_load_adapter_device.load_all() if device.exists]
+        result: list[LabelWanted] = []
+        if settings.get(_SET.PERSON_LABELS):
+            result += self._wanted_persons(devices)
+        if settings.get(_SET.CATEGORY_LABELS):
+            result += self._wanted_categories(devices,
+                                              default_color=settings.get(_SET.CATEGORY_COLOR))
+        if settings.get(_SET.SUBAREA_MODE) is EnumSubareaMode.LABEL:
+            result += self._wanted_sub_areas(devices,
+                                             default_color=settings.get(_SET.SUBAREA_COLOR))
+        kinds = list(EnumManagedLabelKind)
+        return sorted(result,
+                      key=lambda item: (kinds.index(item.kind), item.base_name.casefold(), item.target_id))
+
+    def _wanted_persons(self, devices: list[ItemDevice]) -> list[LabelWanted]:
+        persons = {person.id: person for person in self._save_load_adapter_person.load_all()}
+        carriers = _carriers(devices,
+                             lambda device: [device.get(DeviceMemberKey.PERSON_ID)])
+        return [LabelWanted(kind=EnumManagedLabelKind.PERSON,
+                            target_id=person_id,
+                            base_name=person.get(PersonMemberKey.NAME),
+                            icon=person.display_icon or _PERSON_ICON,
+                            color=person.get(PersonMemberKey.COLOR),
+                            device_ids=device_ids)
+                for person_id, device_ids in carriers.items()
+                if (person := persons.get(person_id)) is not None]
+
+    def _wanted_categories(self,
+                           devices: list[ItemDevice],
+                           *,
+                           default_color: str | None) -> list[LabelWanted]:
+        """Die ganze Kette hängt am Gerät: Kategorie und alle Elternkategorien, die als Label gelten."""
+        categories = {category.id: category for category in self._save_load_adapter_category.load_all()}
+        carriers = _carriers(devices,
+                             lambda device: [category.id for category in _chain(device.get(DeviceMemberKey.CATEGORY_ID),
+                                                                                categories)])
+        result: list[LabelWanted] = []
+        for category_id, device_ids in carriers.items():
+            category = categories[category_id]
+            ancestors = _chain(category.get(CategoryMemberKey.PARENT_ID),
+                               categories)
+            if category.effective_ha_label(ancestors=ancestors):
+                result.append(LabelWanted(kind=EnumManagedLabelKind.CATEGORY,
+                                          target_id=category_id,
+                                          base_name=category.get(CategoryMemberKey.NAME),
+                                          icon=category.get(CategoryMemberKey.ICON),
+                                          color=category.effective_color(ancestors=ancestors,
+                                                                         default=default_color),
+                                          device_ids=device_ids))
+        return result
+
+    def _wanted_sub_areas(self,
+                          devices: list[ItemDevice],
+                          *,
+                          default_color: str | None) -> list[LabelWanted]:
+        sub_areas = {sub_area.id: sub_area for sub_area in self._save_load_adapter_sub_area.load_all()}
+        carriers = _carriers(devices,
+                             lambda device: [device.get(DeviceMemberKey.SUB_AREA_ID)])
+        return [LabelWanted(kind=EnumManagedLabelKind.SUB_AREA,
+                            target_id=sub_area_id,
+                            base_name=sub_area.get(SubAreaMemberKey.NAME),
+                            icon=sub_area.get(SubAreaMemberKey.ICON) or _SUB_AREA_ICON,
+                            color=sub_area.get(SubAreaMemberKey.COLOR) or default_color,
+                            device_ids=device_ids)
+                for sub_area_id, device_ids in carriers.items()
+                if (sub_area := sub_areas.get(sub_area_id)) is not None]
+
+    def _drop(self,
+              label: ItemLabel,
+              labels: dict[str, ItemLabel]) -> None:
+        """Schritt 1: selbst angelegte löschen (HA nimmt sie von den Geräten), übernommene freigeben."""
+        if label.get(_KEY.CREATED):
+            self._save_load_adapter_label.remove(label)
+            del labels[label.id]
+            return
+        for device in self._save_load_adapter_device.load_all():
+            if label.id in device.get(DeviceMemberKey.LABEL_IDS):
+                device.remove_labels(frozenset({label.id}))
+                self._save_load_adapter_device.save(device)
+        label.release()
+        if label.has_own_description:
+            label.set(_KEY.DESCRIPTION,
+                      None)
+        self._save_load_adapter_label.save(label)
+
+    @staticmethod
+    def _names(wanted: dict[_Target, LabelWanted],
+               managed: dict[_Target, ItemLabel],
+               labels: dict[str, ItemLabel]) -> dict[_Target, str]:
+        """Schritt 2: Namen mit Zähler; andere Labels und übernommene blockieren, übernommene behalten ihren."""
+        own = {label.id for label in managed.values() if label.get(_KEY.CREATED)}
+        taken = [label.get(_KEY.NAME) for label in labels.values() if label.id not in own]
+        names: dict[_Target, str] = {}
+        for target, item in wanted.items():
+            label = managed.get(target)
+            if label is not None and not label.get(_KEY.CREATED):
+                continue
+            names[target] = unique_name(item.base_name,
+                                        taken)
+            taken.append(names[target])
+        return names
+
+    def _rename(self,
+                names: dict[_Target, str],
+                managed: dict[_Target, ItemLabel],
+                labels: dict[str, ItemLabel]) -> None:
+        """Selbst angelegte umbenennen; hält ein anderes unserer Labels den Namen, erst dieses auf einen Platzhalter."""
+        own = {target: managed[target] for target in names if target in managed}
+        for target, name in names.items():
+            label = own.get(target)
+            if label is None or label.get(_KEY.NAME) == name:
+                continue
+            holder = next((other for other in own.values()
+                           if other is not label and other.get(_KEY.NAME).casefold() == name.casefold()), None)
+            if holder is not None:
+                holder.rename(unique_name(_TEMP_NAME,
+                                          [other.get(_KEY.NAME) for other in labels.values()]))
+                self._save_load_adapter_label.save(holder)
+        for target, label in own.items():
+            if label.get(_KEY.NAME) != names[target]:
+                label.rename(names[target])
+                self._save_load_adapter_label.save(label)
+
+    def _create(self,
+                item: LabelWanted,
+                name: str) -> ItemLabel:
+        """Schritt 3: anlegen und als selbst angelegt pflegen."""
+        label = self._save_load_adapter_label.create(name=name,
+                                                     icon=item.icon,
+                                                     color=item.color,
+                                                     description=_DESCRIPTION[item.kind])
+        label.manage(item.kind,
+                     item.target_id,
+                     True)
+        self._save_load_adapter_label.save(label)
+        return label
+
+    def _look(self,
+              label: ItemLabel,
+              item: LabelWanted) -> None:
+        """Schritt 4: Farbe, Icon, Beschreibung; bei übernommenen nie eine Beschreibung des Nutzers überschreiben."""
+        created = label.get(_KEY.CREATED)
+        if item.color is not None or created:
+            label.set(_KEY.COLOR,
+                      item.color)
+        if item.icon is not None:
+            label.set(_KEY.ICON,
+                      item.icon)
+        if created or label.get(_KEY.DESCRIPTION) is None or label.has_own_description:
+            label.set(_KEY.DESCRIPTION,
+                      _DESCRIPTION[item.kind])
+        self._save_load_adapter_label.save(label)
+
+    def _place_devices(self,
+                       wanted: dict[_Target, LabelWanted],
+                       managed: dict[_Target, ItemLabel]) -> None:
+        """Schritt 5: Jedes Gerät trägt genau seine gepflegten Labels; normale bleiben unberührt."""
+        managed_ids = frozenset(label.id for label in managed.values())
+        for device in self._save_load_adapter_device.load_all():
+            if not device.exists:
+                continue
+            should = frozenset(managed[target].id for target, item in wanted.items() if device.id in item.device_ids)
+            current = device.get(DeviceMemberKey.LABEL_IDS) & managed_ids
+            if current != should:
+                device.remove_labels(current - should)
+                device.add_labels(should - current)
+                self._save_load_adapter_device.save(device)
+
+
+def _target(label: ItemLabel) -> _Target:
+    kind = label.get(_KEY.MANAGED_KIND)
+    target_id = label.get(_KEY.MANAGED_TARGET_ID)
+    if kind is None or target_id is None:
+        raise RuntimeError(f"Label {label.id} ist nicht gepflegt")
+    return kind, target_id
+
+
+def _carriers(devices: list[ItemDevice],
+              targets_of: Callable[[ItemDevice], Sequence[str | None]]) -> dict[str, frozenset[str]]:
+    """Ziel-ID → IDs der Geräte, die es tragen; ``None`` übergehen."""
+    result: dict[str, set[str]] = {}
+    for device in devices:
+        for target_id in targets_of(device):
+            if target_id is not None:
+                result.setdefault(target_id, set()).add(device.id)
+    return {target_id: frozenset(device_ids) for target_id, device_ids in result.items()}
+
+
+def _chain(category_id: str | None,
+           categories: dict[str, ItemCategory]) -> tuple[ItemCategory, ...]:
+    """Kategorie und ihre Elternkategorien, nächste zuerst; fehlende beenden die Kette."""
+    chain: list[ItemCategory] = []
+    while category_id is not None and category_id in categories and len(chain) < len(categories):
+        category = categories[category_id]
+        chain.append(category)
+        category_id = category.get(CategoryMemberKey.PARENT_ID)
+    return tuple(chain)
+
