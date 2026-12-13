@@ -26,7 +26,7 @@ gezielt über ihre Überschrift lesen, nicht die ganze Datei):
 | Framework | 3.1–3.14 (Basisklassen, `SourceFile`, Api, Listener, `DeviceManager`, `Notifier`, `ConflictGuard`) |
 | Category (erstes Item, mit Tests nach 1.14): erst Item und `SaveLoadAdapterCategory`; `ServiceCategory` und `ApiCategory` nach Device | 3.4, 3.4.1, 2.4 |
 | Settings: erst Item und `SaveLoadAdapterSettings`; Service und Api nach SubArea und Label | 2.2 |
-| Person | 2.7 |
+| Person: erst Item und `SaveLoadAdapterPerson`; Service, Sync, Api, Listener nach Device | 2.7 |
 | Floor | 2.6 |
 | Area mit SubArea | 2.5, 3.8 |
 | Device | 2.1, 3.2, 3.5, 3.14 |
@@ -422,13 +422,17 @@ custom_components/device_manager/
 │   ├── timestamp_history/
 │   │   ├── __init__.py
 │   │   └── timestamp_history.py                    class TimestampHistory
-│   └── error/
+│   ├── error/
+│   │   ├── __init__.py
+│   │   ├── error.py                                class Error
+│   │   ├── error_not_found.py                      class ErrorNotFound
+│   │   ├── error_rule.py                           class ErrorRule
+│   │   ├── error_relation.py                       class ErrorRelation
+│   │   └── error_source.py                         class ErrorSource
+│   └── ha/                                         Protocols für genutzte Teile von HA
 │       ├── __init__.py
-│       ├── error.py                                class Error
-│       ├── error_not_found.py                      class ErrorNotFound
-│       ├── error_rule.py                           class ErrorRule
-│       ├── error_relation.py                       class ErrorRelation
-│       └── error_source.py                         class ErrorSource
+│       ├── state.py                                class State          (Protocol)
+│       └── state_machine.py                        class StateMachine   (Protocol)
 │
 ├── items/                                          ein Ordner je Item
 │   ├── __init__.py
@@ -1906,7 +1910,8 @@ ItemPerson  : Item                                 items/person/item_person.py
     Getter:    str | None                          display_icon
 
 SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
-    Member:    HomeAssistant                       _hass
+    Member:    StateMachine                        _states
+               Callable[[], bool]                  _is_started
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
@@ -1944,6 +1949,18 @@ ListenerPerson  : Listener                         items/person/item_person__lis
   Teil der Schnittstelle für Integrationen, deshalb schreibt der Device
   Manager dort nichts. `ready` sagt, ob HA fertig gestartet ist und die
   Personen geladen sind.
+- **Kein `hass` im SaveLoadAdapter:** Er bekommt `hass.states` als Protocol
+  `StateMachine` (mit `State`, beide in `framework/ha/`; HA erfüllt sie
+  strukturell) und `is_started` als Funktion (`DeviceManager` übergibt
+  `lambda: hass.state is CoreState.running`). So ist er ohne HA testbar;
+  beim Veröffentlichen können die Protocols wie `JsonValueType` (3.7) durch
+  HAs Typen ersetzt werden. Weitere HA-Teile (z. B. Registries) kommen
+  ebenso als Protocol nach `framework/ha/`.
+- **ID und Name wie heute:** ID ist das Attribut `id`, sonst die Entitäts-ID;
+  Name ist `friendly_name`, sonst die Entitäts-ID. `icon` und
+  `entity_picture` gelten nur als nicht leere Strings.
+- **Reihenfolge (Variante B, 9):** `ServicePerson`, `SyncPerson`,
+  `ApiPerson` und `ListenerPerson` erst nach Device.
 - **HA-Member nur lesbar:** `NAME`, `PICTURE`, `ICON` – keine Methoden, keine
   `MemberKeySettable`.
 - **Zwei Icons:** `ICON` kommt aus HA, `OWN_ICON` ist unser eigenes.
@@ -3851,7 +3868,8 @@ ItemPerson  : Item                                 items/person/item_person.py
     Getter:    str | None                          display_icon
 
 SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person__save_load_adapter.py
-    Member:    HomeAssistant                       _hass
+    Member:    StateMachine                        _states
+               Callable[[], bool]                  _is_started
                SourceFile                          _source_file
     Getter:    bool                                ready
     Methoden:  bool                                exists(str person_id)
