@@ -2136,9 +2136,13 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
                None                                remove(ItemLabel label)
                None                                purge(str label_id)
                list[str]                           stored_ids()
+               tuple[EnumManagedLabelKind, str] | None  stored_target(str label_id)
 
 ServiceLabel  : Service                            items/label/item_label__service.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                Notifier                            _notifier
     Methoden:  async ItemLabel                     create(str name, str | None icon, str | None color, str | None description)
                async None                          update(str label_id, dict[str, JsonValueType] values)
@@ -2247,7 +2251,11 @@ Device Manager stellt den Sollzustand wieder her und sagt es dem Nutzer.
    Der Hinweis nennt je nach Art die passende Stelle (Einstellung
    `person_labels`, Häkchen „Als Label in HA“ an der Kategorie,
    Unterbereichs-Modus). Feste ID je Label (`device_manager_label_<id>`):
-   eine neue Nachricht ersetzt die alte.
+   eine neue Nachricht ersetzt die alte. Da das Label in HA schon weg ist,
+   liest `ServiceLabel` Art und Ziel mit `stored_target(label_id)` aus
+   unserem Eintrag und den Namen über `SaveLoadAdapterPerson`,
+   `…Category` bzw. `…SubArea`; gibt es das Ziel nicht mehr, steht dessen
+   ID in der Nachricht.
 3. Im Rahmen legt `SyncLabel` das Label neu an und hängt es wieder an die
    Geräte. Es hat danach eine neue ID in HA.
 
@@ -4064,9 +4072,13 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
                None                                remove(ItemLabel label)
                None                                purge(str label_id)
                list[str]                           stored_ids()
+               tuple[EnumManagedLabelKind, str] | None  stored_target(str label_id)
 
 ServiceLabel  : Service                            items/label/item_label__service.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
+               SaveLoadAdapterPerson               _save_load_adapter_person
+               SaveLoadAdapterCategory             _save_load_adapter_category
+               SaveLoadAdapterSubArea              _save_load_adapter_sub_area
                Notifier                            _notifier
     Methoden:  async ItemLabel                     create(str name, str | None icon, str | None color, str | None description)
                async None                          update(str label_id, dict[str, JsonValueType] values)

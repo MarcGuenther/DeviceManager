@@ -44,6 +44,17 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
         """IDs aller Einträge in unserer Datei, auch solcher ohne Label in HA."""
         return list(self._source_file.section(_SECTION))
 
+    def stored_target(self, label_id: str) -> tuple[EnumManagedLabelKind, str] | None:
+        """Art und Ziel aus unserem Eintrag, auch wenn das Label in HA fehlt; ``None`` ohne Eintrag."""
+        stored = self._source_file.entry(_SECTION, label_id)
+        if stored is None:
+            return None
+        try:
+            return (CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.from_json(stored.get(_KEY.MANAGED_KIND.name)),
+                    CONVERTER_JSON_STR.from_json(stored.get(_KEY.MANAGED_TARGET_ID.name)))
+        except TypeError as err:
+            raise self._data_invalid(err) from err
+
     def create(self, *,
                name: str,
                icon: str | None,
