@@ -43,13 +43,14 @@ class ApiSettings(Api):
                      msg: Msg) -> None:
         """Antwort: alle Einstellungen nach dem Speichern."""
         async def call() -> JsonValueType:
-            return _settings_json(await self._service_settings.update(msg["settings"]))
+            return settings_json(await self._service_settings.update(msg["settings"]))
         await self._answer(connection,
                            msg,
                            call)
 
 
-def _settings_json(settings: ItemSettings) -> JsonValueType:
+def settings_json(settings: ItemSettings) -> JsonValueType:
+    """Alle Einstellungen im heutigen Format (auch für ``ServicePanel``)."""
     return {_KEY.SUBAREA_MODE.name: CONVERTER_JSON_ENUM_SUBAREA_MODE.to_json(settings.get(_KEY.SUBAREA_MODE)),
             _KEY.SUBAREA_COLOR.name: CONVERTER_JSON_STR_NULLABLE.to_json(settings.get(_KEY.SUBAREA_COLOR)),
             _KEY.PERSON_LABELS.name: CONVERTER_JSON_BOOL.to_json(settings.get(_KEY.PERSON_LABELS)),

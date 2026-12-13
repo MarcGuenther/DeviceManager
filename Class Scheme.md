@@ -1405,6 +1405,9 @@ Die bisherige Ausnahme entfällt:
   `unassigned_collapsed`.
 - Die Befehle `category/collapse` und `category/collapse_all` entfallen.
 - Folge: Jeder Browser hat seinen eigenen Klappzustand.
+- **Zeitpunkt** (Festgelegt): beim Umschalten (9). Das Frontend wird an
+  dieser einen Stelle angepasst – Ausnahme von „Frontend unverändert“, damit
+  keine Darstellungszustände in unseren Daten bleiben.
 
 <br>
 
@@ -2592,8 +2595,18 @@ ServicePanel  : Service                            panel/service_panel.py
                SaveLoadAdapterPerson               _save_load_adapter_person
                SaveLoadAdapterSettings             _save_load_adapter_settings
                ConflictGuard                       _conflict_guard
+               str                                 _version
+               Callable[[set[str]], Awaitable[dict[str, str]]]   _integration_names
     Methoden:  async dict[str, JsonValueType]      build()
 ```
+
+`_version` (Versionsnummer der Integration) und `_integration_names`
+(domain → Anzeigename, in HA `async_get_integrations`) kommen per Injection.
+`build()` liefert die Struktur von `panel_data.py`, nur ohne Klappzustände
+(`collapsed`, `unassigned_collapsed`, siehe 2.2.3). Die Label-Optik
+(`as_label`, `label_color`) folgt denselben Regeln wie `SyncLabel`
+(`effective_ha_label`, `effective_color`, Standardfarben aus den
+Einstellungen).
 
 <br>
 
@@ -4378,6 +4391,8 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
   4. Das Frontend bleibt dabei unverändert: gleiche Namen der WebSocket-Befehle,
      `ServicePanel.build()` liefert dieselbe Datenstruktur wie heute
      `panel_data.py`. Neue Befehle (z. B. `floor/*`) kommen danach.
+     Einzige Ausnahme: Klappzustand der Kategorien ins `localStorage`
+     (2.2.3).
   Schrittweise ginge nicht sauber, weil die Datei auf einmal von Version 1
   auf 2 umgestellt wird und `ha_sync.py` / `managed_labels.py` über alle
   Items greifen.
