@@ -11,6 +11,8 @@ from .config_entries import ConfigEntries
 from .config_entry import ConfigEntry
 from .device_entry import DeviceEntry
 from .device_registry import DeviceRegistry
+from .entity_entry import EntityEntry
+from .entity_registry import EntityRegistry
 from .event import Event
 from .event_bus import EventBus
 from .floor_entry import FloorEntry
@@ -26,6 +28,8 @@ __all__ = ["AreaEntry",
            "ConfigEntry",
            "DeviceEntry",
            "DeviceRegistry",
+           "EntityEntry",
+           "EntityRegistry",
            "Event",
            "EventBus",
            "FloorEntry",
