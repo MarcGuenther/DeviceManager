@@ -4,14 +4,28 @@ HA verlangt die Anmeldung der Befehle beim Laden (``async_setup``), die
 Api-Objekte entstehen erst beim Einrichten. Der Decorator merkt sich deshalb
 nur Name und Schema an der Methode (C#: Route-Attribut); ``api_commands()``
 liefert sie später für die Anmeldung.
+
+Schema: Schlüssel → Typ, z. B. ``{"category_id": str, Optional("name"): str,
+Optional("icon"): str | None}``. Ein einfacher Schlüssel ist Pflicht, ein mit
+``Optional`` markierter darf fehlen; ``| None`` erlaubt ``null``. Bei der
+Anmeldung in HA wird daraus ``vol.Required``/``vol.Optional``.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, Final
 
 _ATTRIBUTE: Final = "_api_command"
 
-type Schema = dict[Any, Any]
+
+@dataclass(frozen=True)
+class Optional:
+    """Schlüssel, der in der Nachricht fehlen darf (C#: optionaler Parameter)."""
+
+    key: str
+
+
+type Schema = dict[str | Optional, Any]
 
 
 def command[F: Callable[..., Any]](name: str,

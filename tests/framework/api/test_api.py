@@ -2,7 +2,7 @@
 
 import pytest
 
-from custom_components.device_manager.framework.api import Api, Msg, api_commands, command
+from custom_components.device_manager.framework.api import Api, Msg, Optional, api_commands, command
 from custom_components.device_manager.framework.converter import JsonValueType
 from custom_components.device_manager.framework.error import ErrorNotFound
 
@@ -66,3 +66,9 @@ async def test_answer_does_not_catch_program_errors() -> None:
 
 def test_command_marks_method_with_name_and_schema() -> None:
     assert api_commands(ApiSample) == [("sample/echo", {"text": str}, "echo")]
+
+
+def test_optional_keys_compare_by_name() -> None:
+    schema = {"id": str, Optional("text"): str | None}
+    assert Optional("text") in schema
+    assert "text" not in schema

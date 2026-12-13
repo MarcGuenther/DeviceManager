@@ -3,7 +3,7 @@
 from typing import Final
 
 from ...const import UNASSIGNED_ID
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_device__service import ServiceDevice
 
@@ -57,7 +57,7 @@ class ApiDevice(Api):
                            msg,
                            call)
 
-    @command("device/set_labels", {"device_ids": list, "add": list, "remove": list})
+    @command("device/set_labels", {"device_ids": list, Optional("add"): list, Optional("remove"): list})
     async def set_labels(self,
                          connection: Connection,
                          msg: Msg) -> None:
@@ -70,9 +70,9 @@ class ApiDevice(Api):
                            msg,
                            call)
 
-    @command("device/create", {"name": str, "manufacturer": str | None, "model": str | None,
-                               "category_id": str | None, "area_id": str | None,
-                               "person_id": str | None, "label_id": str | None})
+    @command("device/create", {"name": str, Optional("manufacturer"): str | None, Optional("model"): str | None,
+                               Optional("category_id"): str | None, Optional("area_id"): str | None,
+                               Optional("person_id"): str | None, Optional("label_id"): str | None})
     async def create(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -124,7 +124,8 @@ class ApiDevice(Api):
                            msg,
                            call)
 
-    @command("device/update_info", {"device_id": str, "key": str, "value": str | None, "reset": bool})
+    @command("device/update_info", {"device_id": str, "key": str, Optional("value"): str | None,
+                                    Optional("reset"): bool})
     async def update_info(self,
                           connection: Connection,
                           msg: Msg) -> None:
@@ -138,7 +139,7 @@ class ApiDevice(Api):
                            msg,
                            call)
 
-    @command("device/set_description", {"device_id": str, "description": str | None})
+    @command("device/set_description", {"device_id": str, Optional("description"): str | None})
     async def set_description(self,
                               connection: Connection,
                               msg: Msg) -> None:

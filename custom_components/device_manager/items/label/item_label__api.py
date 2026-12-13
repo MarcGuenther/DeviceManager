@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_label__service import ServiceLabel
 
@@ -24,7 +24,8 @@ class ApiLabel(Api):
                  service_label: ServiceLabel) -> None:
         self._service_label: Final[ServiceLabel] = service_label
 
-    @command("label/create", {"name": str, "icon": str | None, "color": str | None, "description": str | None})
+    @command("label/create", {"name": str, Optional("icon"): str | None, Optional("color"): str | None,
+                              Optional("description"): str | None})
     async def create(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -39,8 +40,8 @@ class ApiLabel(Api):
                            msg,
                            call)
 
-    @command("label/update", {"label_id": str, "name": str, "icon": str | None, "color": str | None,
-                              "description": str | None})
+    @command("label/update", {"label_id": str, Optional("name"): str, Optional("icon"): str | None,
+                              Optional("color"): str | None, Optional("description"): str | None})
     async def update(self,
                      connection: Connection,
                      msg: Msg) -> None:

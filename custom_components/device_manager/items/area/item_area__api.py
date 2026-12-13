@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_area__service import ServiceArea
 
@@ -25,7 +25,7 @@ class ApiArea(Api):
                  service_area: ServiceArea) -> None:
         self._service_area: Final[ServiceArea] = service_area
 
-    @command("area/create", {"name": str, "icon": str | None, "floor_id": str | None})
+    @command("area/create", {"name": str, Optional("icon"): str | None, Optional("floor_id"): str | None})
     async def create(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -39,7 +39,8 @@ class ApiArea(Api):
                            msg,
                            call)
 
-    @command("area/update", {"area_id": str, "name": str, "icon": str | None, "floor_id": str | None})
+    @command("area/update", {"area_id": str, Optional("name"): str, Optional("icon"): str | None,
+                             Optional("floor_id"): str | None})
     async def update(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -52,7 +53,7 @@ class ApiArea(Api):
                            msg,
                            call)
 
-    @command("area/delete", {"area_id": str, "delete_subs": bool})
+    @command("area/delete", {"area_id": str, Optional("delete_subs"): bool})
     async def delete(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -65,7 +66,7 @@ class ApiArea(Api):
                            msg,
                            call)
 
-    @command("area/move", {"area_id": str, "parent_id": str | None, "floor_id": str | None})
+    @command("area/move", {"area_id": str, "parent_id": str | None, Optional("floor_id"): str | None})
     async def move(self,
                    connection: Connection,
                    msg: Msg) -> None:
@@ -80,7 +81,8 @@ class ApiArea(Api):
                            msg,
                            call)
 
-    @command("area/create_sub", {"parent_id": str, "name": str, "icon": str | None, "color": str | None})
+    @command("area/create_sub", {"parent_id": str, "name": str, Optional("icon"): str | None,
+                                 Optional("color"): str | None})
     async def create_sub(self,
                          connection: Connection,
                          msg: Msg) -> None:
@@ -95,7 +97,8 @@ class ApiArea(Api):
                            msg,
                            call)
 
-    @command("area/update_sub", {"area_id": str, "name": str, "icon": str | None, "color": str | None})
+    @command("area/update_sub", {"area_id": str, Optional("name"): str, Optional("icon"): str | None,
+                                 Optional("color"): str | None})
     async def update_sub(self,
                          connection: Connection,
                          msg: Msg) -> None:

@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_person__member_key import PersonMemberKey
 from .item_person__service import ServicePerson
@@ -23,7 +23,7 @@ class ApiPerson(Api):
                  service_person: ServicePerson) -> None:
         self._service_person: Final[ServicePerson] = service_person
 
-    @command("person/update", {"person_id": str, "color": str | None, "icon": str | None})
+    @command("person/update", {"person_id": str, Optional("color"): str | None, Optional("icon"): str | None})
     async def update(self,
                      connection: Connection,
                      msg: Msg) -> None:

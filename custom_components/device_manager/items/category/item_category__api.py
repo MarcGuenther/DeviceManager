@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_category__service import ServiceCategory
 
@@ -15,16 +15,17 @@ class ApiCategory(Api):
 
     Nimmt das heutige Format des Frontends an (flache Nachricht, ``offer`` als
     ``{"areas": …}``) und übersetzt es in ``values`` des Service. Die Schemas
-    sind vorerst einfache Dictionaries; bei der Anmeldung in HA werden sie zu
-    ``vol.Required``/``vol.Optional``.
+    sind einfache Dictionaries (``Optional`` = darf fehlen); bei der Anmeldung
+    in HA werden sie zu ``vol.Required``/``vol.Optional``.
     """
 
     def __init__(self, *,
                  service_category: ServiceCategory) -> None:
         self._service_category: Final[ServiceCategory] = service_category
 
-    @command("category/create", {"name": str, "icon": str | None, "parent_id": str | None,
-                                 "offer": dict, "ha_label": bool | None, "color": str | None})
+    @command("category/create", {"name": str, Optional("icon"): str | None, Optional("parent_id"): str | None,
+                                 Optional("offer"): dict, Optional("ha_label"): bool | None,
+                                 Optional("color"): str | None})
     async def create(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -42,8 +43,9 @@ class ApiCategory(Api):
                            msg,
                            call)
 
-    @command("category/update", {"category_id": str, "name": str, "icon": str | None, "parent_id": str | None,
-                                 "offer": dict, "ha_label": bool | None, "color": str | None})
+    @command("category/update", {"category_id": str, Optional("name"): str, Optional("icon"): str | None,
+                                 Optional("parent_id"): str | None, Optional("offer"): dict,
+                                 Optional("ha_label"): bool | None, Optional("color"): str | None})
     async def update(self,
                      connection: Connection,
                      msg: Msg) -> None:
@@ -56,7 +58,7 @@ class ApiCategory(Api):
                            msg,
                            call)
 
-    @command("category/move", {"category_id": str, "parent_id": str | None, "index": int | None})
+    @command("category/move", {"category_id": str, "parent_id": str | None, Optional("index"): int | None})
     async def move(self,
                    connection: Connection,
                    msg: Msg) -> None:

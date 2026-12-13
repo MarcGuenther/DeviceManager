@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_floor__service import ServiceFloor
 
@@ -18,7 +18,7 @@ class ApiFloor(Api):
                  service_floor: ServiceFloor) -> None:
         self._service_floor: Final[ServiceFloor] = service_floor
 
-    @command("floor/create", {"name": str, "icon": str | None, "level": int | None})
+    @command("floor/create", {"name": str, Optional("icon"): str | None, Optional("level"): int | None})
     async def create(self,
                      connection: Connection,
                      msg: Msg) -> None:

@@ -2,7 +2,7 @@
 
 from typing import Final
 
-from ...framework.api import Api, Connection, Msg, command
+from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_entity__service import ServiceEntity
 
@@ -30,7 +30,7 @@ class ApiEntity(Api):
                            msg,
                            call)
 
-    @command("entity/set_labels", {"entity_ids": list, "add": list, "remove": list})
+    @command("entity/set_labels", {"entity_ids": list, Optional("add"): list, Optional("remove"): list})
     async def set_labels(self,
                          connection: Connection,
                          msg: Msg) -> None:

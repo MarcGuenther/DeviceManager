@@ -3266,9 +3266,14 @@ vollständige Liste entsteht bei der Umsetzung.
 
 ```python
 class ApiDevice(Api):
-    @command("device/assign_person", {vol.Required("device_ids"): [str], …})
-    async def assign_person(self, connection, msg): …
+    @command("device/set_labels", {"device_ids": list, Optional("add"): list, …})
+    async def set_labels(self, connection, msg): …
 ```
+
+Das Schema bleibt ohne HA: Schlüssel → Typ, ein einfacher Schlüssel ist
+Pflicht, `Optional("…")` (eigener Marker in `api_command.py`) darf fehlen,
+`| None` erlaubt `null`. Bei der Anmeldung wird daraus `vol.Required` bzw.
+`vol.Optional`; fehlt ein Pflichtfeld, antwortet HA mit `invalid_format`.
 
 `async_setup()` meldet alle so markierten Methoden aller Api-Klassen bei HA
 an. Kommt ein Befehl an, holt er das laufende Objekt über
