@@ -61,15 +61,28 @@ class SyncLabel(Sync):
 
     @override
     async def run(self) -> None:
-        wanted = {(item.kind, item.target_id): item for item in self._wanted()}
+        """Lädt die Geräte einmal und reicht sie an alle Schritte weiter.
+
+        Die Schritte ändern und speichern genau diese Objekte, deshalb sehen
+        spätere Schritte den neuen Stand. Einzige Ausnahme: Löscht Schritt 1
+        ein selbst angelegtes Label, nimmt HA es selbst von den Geräten; dann
+        werden die Geräte neu geladen, sonst schriebe Schritt 5 die gelöschte
+        ID mit zurück.
+        """
+        devices = self._load_devices()
+        wanted = {(item.kind, item.target_id): item for item in self._wanted(devices)}
         labels = {label.id: label for label in self._save_load_adapter_label.load_all()}
         for label_id in self._save_load_adapter_label.stored_ids():
             if label_id not in labels:
                 self._save_load_adapter_label.purge(label_id)
         managed = {_target(label): label for label in labels.values() if label.is_managed}
+        removed_in_ha = False
         for target in [target for target in managed if target not in wanted]:
-            self._drop(managed.pop(target),
-                       labels)
+            removed_in_ha |= self._drop(managed.pop(target),
+                                        labels,
+                                        devices)
+        if removed_in_ha:
+            devices = self._load_devices()
         names = self._names(wanted,
                             managed,
                             labels)
@@ -84,12 +97,12 @@ class SyncLabel(Sync):
             self._look(managed[target],
                        item)
         self._place_devices(wanted,
-                            managed)
+                            managed,
+                            devices)
 
-    def _wanted(self) -> list[LabelWanted]:
+    def _wanted(self, devices: list[ItemDevice]) -> list[LabelWanted]:
         """Soll aus Settings, Geräten, Personen, Kategorien und Unterbereichen; feste Reihenfolge für die Zähler."""
         settings = self._save_load_adapter_settings.load_main()
-        devices = [device for device in self._save_load_adapter_device.load_all() if device.exists]
         result: list[LabelWanted] = []
         if settings.get(_SET.PERSON_LABELS):
             result += self._wanted_persons(devices)
@@ -158,13 +171,18 @@ class SyncLabel(Sync):
 
     def _drop(self,
               label: ItemLabel,
-              labels: dict[str, ItemLabel]) -> None:
-        """Schritt 1: selbst angelegte löschen (HA nimmt sie von den Geräten), übernommene freigeben."""
+              labels: dict[str, ItemLabel],
+              devices: list[ItemDevice]) -> bool:
+        """Schritt 1: selbst angelegte löschen, übernommene freigeben.
+
+        Liefert ``True``, wenn HA das Label gelöscht und dabei selbst von den
+        Geräten genommen hat (``devices`` ist dann veraltet).
+        """
         if label.get(_KEY.CREATED):
             self._save_load_adapter_label.remove(label)
             del labels[label.id]
-            return
-        for device in self._save_load_adapter_device.load_all():
+            return True
+        for device in devices:
             if label.id in device.get(DeviceMemberKey.LABEL_IDS):
                 device.remove_labels(frozenset({label.id}))
                 self._save_load_adapter_device.save(device)
@@ -173,6 +191,11 @@ class SyncLabel(Sync):
             label.set(_KEY.DESCRIPTION,
                       None)
         self._save_load_adapter_label.save(label)
+        return False
+
+    def _load_devices(self) -> list[ItemDevice]:
+        """Nur Geräte, die es in HA gibt; gelöschte tragen keine Labels."""
+        return [device for device in self._save_load_adapter_device.load_all() if device.exists]
 
     @staticmethod
     def _names(wanted: dict[_Target, LabelWanted],
@@ -244,12 +267,11 @@ class SyncLabel(Sync):
 
     def _place_devices(self,
                        wanted: dict[_Target, LabelWanted],
-                       managed: dict[_Target, ItemLabel]) -> None:
+                       managed: dict[_Target, ItemLabel],
+                       devices: list[ItemDevice]) -> None:
         """Schritt 5: Jedes Gerät trägt genau seine gepflegten Labels; normale bleiben unberührt."""
         managed_ids = frozenset(label.id for label in managed.values())
-        for device in self._save_load_adapter_device.load_all():
-            if not device.exists:
-                continue
+        for device in devices:
             should = frozenset(managed[target].id for target, item in wanted.items() if device.id in item.device_ids)
             current = device.get(DeviceMemberKey.LABEL_IDS) & managed_ids
             if current != should:

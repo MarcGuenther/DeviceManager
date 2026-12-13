@@ -174,3 +174,32 @@ async def test_sub_area_label_only_in_label_mode(source_file: SourceFile) -> Non
     setup.settings(subarea_mode="prefixed")
     await setup.sync.run()
     assert "insel" not in setup.labels.labels
+
+
+async def test_released_label_and_new_label_on_same_device_in_one_run(source_file: SourceFile) -> None:
+    """Schritt 1 und 5 ändern dasselbe Geräteobjekt; Schritt 5 sieht die Freigabe."""
+    setup = Setup(source_file, [LabelEntryTest("marc", "Marcus")])
+    source_file.set_values(MANAGED, "marc", {"managed_kind": "person", "managed_target_id": "p_marc",
+                                             "created": False})
+    setup.devices.entries["hue1"] = replace(setup.devices.entries["hue1"], labels={"marc"})
+    setup.settings(person_labels=True)
+    setup.device("hue1", person_id="p_anna")
+    await setup.sync.run()
+    assert setup.device_labels("hue1") == {"anna"}
+
+
+async def test_deleted_label_is_not_written_back_with_new_label(source_file: SourceFile) -> None:
+    """Wie HA nimmt die Test-Registry ein gelöschtes Label von den Geräten; Schritt 5 lädt danach neu."""
+    setup = _with_marc(source_file)
+    await setup.sync.run()
+    delete = setup.labels.async_delete
+
+    def delete_like_ha(label_id: str) -> None:
+        delete(label_id)
+        for device_id, entry in setup.devices.entries.items():
+            setup.devices.entries[device_id] = replace(entry, labels=entry.labels - {label_id})
+
+    setup.labels.async_delete = delete_like_ha  # type: ignore[method-assign]
+    setup.device("hue1", person_id="p_anna")
+    await setup.sync.run()
+    assert setup.device_labels("hue1") == {"urlaub", "anna"}

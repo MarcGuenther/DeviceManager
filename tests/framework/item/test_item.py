@@ -152,3 +152,11 @@ def test_settable_key_differs_from_plain_key() -> None:
     plain = MemberKey[str | None](source=EnumMemberSource.HA,
                                   name="area_id")
     assert plain != SampleMemberKey.AREA_ID
+
+
+def test_member_keys_with_same_source_and_name_are_equal_and_hash_alike() -> None:
+    key = MemberKeySettable[str | None](source=EnumMemberSource.HA, name="area_id")
+    assert key == SampleMemberKey.AREA_ID
+    assert hash(key) == hash(SampleMemberKey.AREA_ID)
+    assert {SampleMemberKey.AREA_ID: 1}[key] == 1
+    assert MemberKey[str](source=EnumMemberSource.DM, name="name") != SampleMemberKey.NAME
