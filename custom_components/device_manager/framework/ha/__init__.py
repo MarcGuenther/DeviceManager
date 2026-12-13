@@ -1,4 +1,4 @@
-"""Protocols für die Teile von Home Assistant, die wir nutzen (Class Scheme.md, 2.1, 2.5, 2.6, 2.7, 3.11).
+"""Protocols für die Teile von Home Assistant, die wir nutzen (Class Scheme.md, 2.1, 2.5–2.8, 3.11).
 
 HA lässt sich unter Windows nicht installieren; HAs Klassen erfüllen diese
 Protocols strukturell. Beim Veröffentlichen können sie durch HAs Typen
@@ -15,6 +15,8 @@ from .event import Event
 from .event_bus import EventBus
 from .floor_entry import FloorEntry
 from .floor_registry import FloorRegistry
+from .label_entry import LabelEntry
+from .label_registry import LabelRegistry
 from .state import State
 from .state_machine import StateMachine
 
@@ -28,5 +30,7 @@ __all__ = ["AreaEntry",
            "EventBus",
            "FloorEntry",
            "FloorRegistry",
+           "LabelEntry",
+           "LabelRegistry",
            "State",
            "StateMachine"]

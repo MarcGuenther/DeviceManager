@@ -2134,7 +2134,8 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
     Methoden:  list[ItemLabel]                     load_managed()
                ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
                None                                remove(ItemLabel label)
-               None                                purge(ItemLabel label)
+               None                                purge(str label_id)
+               list[str]                           stored_ids()
 
 ServiceLabel  : Service                            items/label/item_label__service.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
@@ -2180,7 +2181,12 @@ ListenerLabel  : Listener                          items/label/item_label__liste
 - **Unser Dateiabschnitt** hat die Label-ID als Schlüssel:
   `"managed_labels": { "<label_id>": { "managed_kind": "person",
   "managed_target_id": "marc", "created": true } }` (heute Schlüssel
-  `"person:<id>"`, Wert die Label-ID).
+  `"person:<id>"`, Wert die Label-ID). Der Eintrag wird immer als Ganzes
+  geschrieben oder entfernt; die DM-Member brauchen deshalb keinen
+  Converter. `purge(label_id)` bekommt die ID, weil das Label in HA schon
+  weg sein kann; `stored_ids()` liefert alle Einträge, auch verwaiste
+  (Aufräumschritt 0 in `SyncLabel`). `create` entfernt einen alten Eintrag
+  mit derselben ID.
 - **Beschreibung:** Gepflegte Labels tragen „Device Manager: Personenlabel“
   usw. `has_own_description` erkennt den Anfang „Device Manager:“; nur
   solche Beschreibungen überschreibt `SyncLabel`, nie deine eigenen.
@@ -4056,7 +4062,8 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
     Methoden:  list[ItemLabel]                     load_managed()
                ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
                None                                remove(ItemLabel label)
-               None                                purge(ItemLabel label)
+               None                                purge(str label_id)
+               list[str]                           stored_ids()
 
 ServiceLabel  : Service                            items/label/item_label__service.py
     Member:    SaveLoadAdapterLabel                _save_load_adapter_label
