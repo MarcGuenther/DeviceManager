@@ -6,7 +6,7 @@ from typing import Protocol
 class Notifier(Protocol):
     """Strukturelles Interface (C#: ``interface INotifier``).
 
-    ``NotifierHa`` (kommt mit der Umstellung) zeigt die Nachricht als
+    ``NotifierHa`` (eigenes Modul, nicht im Paket exportiert, weil es HA braucht) zeigt die Nachricht als
     HA-Benachrichtigung; Tests übergeben einen Test-Notifier. Eine feste
     ``notification_id`` je Anlass ersetzt die alte Nachricht, statt zu stapeln.
     """
