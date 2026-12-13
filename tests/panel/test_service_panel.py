@@ -113,10 +113,31 @@ async def test_build_has_todays_structure(source_file: SourceFile) -> None:
     assert data["settings"]["subarea_mode"] == "label"
 
 
+async def test_overview_lists_overrides_merges_and_pinned(source_file: SourceFile) -> None:
+    service = _service(source_file)
+    source_file.set_values(SECTION.DEVICES, "plug1", {"merged_into_id": "own1"})
+    source_file.set_values(SECTION.ENTITIES, "r2", {"entity_category": {"value": "config", "original": None}})
+    data: Any = await service.overview()
+    assert data["status"] == {"active": True, "devices": 2, "entities": 2, "merges": 1, "originals": 3,
+                              "given_up": []}
+    assert [row["device_id"] for row in data["devices"]] == ["own1", "hue1"]
+    own, hue = data["devices"]
+    assert hue["changes"] == [{"attr": "model", "desired": "Bloom", "current": "Bloom", "original": "LCT001",
+                               "original_known": True, "applied": True}]
+    assert [(row["entity_id"], row["original"], row["applied"]) for row in hue["entities"]] == [
+        ("sensor.temp", "plug1", True)]
+    assert (own["sources"], own["own"]) == (["plug1"], True)
+    assert data["empty"] == [{"device_id": "plug1", "target_id": "own1"}]
+    assert [row["registry_id"] for row in data["entities"]] == ["r2"]
+    assert data["names"]["plug1"] == {"name": "(ohne Namen)", "exists": True}
+
+
 async def test_api_answers_with_data(source_file: SourceFile) -> None:
     connection = ConnectionTest()
-    await ApiPanel(service_panel=_service(source_file)).data(connection, {"id": 1})
-    [(msg_id, data)] = connection.results
-    assert msg_id == 1
+    api = ApiPanel(service_panel=_service(source_file))
+    await api.data(connection, {"id": 1})
+    await api.overview(connection, {"id": 2})
+    [(msg_id, data), (overview_id, _)] = connection.results
+    assert (msg_id, overview_id) == (1, 2)
     assert isinstance(data, dict) and data["version"] == "0.17.31"
-    assert [name for name, _, _ in api_commands(ApiPanel)] == ["data"]
+    assert sorted(name for name, _, _ in api_commands(ApiPanel)) == ["data", "overrides/overview"]

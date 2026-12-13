@@ -8,7 +8,7 @@ from .service_panel import ServicePanel
 
 
 class ApiPanel(Api):
-    """``data`` liefert alles, was das Panel anzeigt (heute ``device_manager/data``)."""
+    """``data`` liefert alles, was das Panel anzeigt; ``overrides/overview`` die ⇄-Übersicht."""
 
     def __init__(self, *,
                  service_panel: ServicePanel) -> None:
@@ -20,6 +20,17 @@ class ApiPanel(Api):
                    msg: Msg) -> None:
         async def call() -> JsonValueType:
             return await self._service_panel.build()
+        await self._answer(connection,
+                           msg,
+                           call)
+
+    @command("overrides/overview", {})
+    async def overview(self,
+                       connection: Connection,
+                       msg: Msg) -> None:
+        """⇄-Übersicht; ``overrides/set_active`` gibt es nicht mehr (Überschreiben ist immer an, 3.14.3)."""
+        async def call() -> JsonValueType:
+            return await self._service_panel.overview()
         await self._answer(connection,
                            msg,
                            call)

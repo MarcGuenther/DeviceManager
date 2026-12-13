@@ -2602,6 +2602,9 @@ ServicePanel  : Service                            panel/service_panel.py
 
 `_version` (Versionsnummer der Integration) und `_integration_names`
 (domain → Anzeigename, in HA `async_get_integrations`) kommen per Injection.
+`overview()` liefert die ⇄-Übersicht (`overrides/overview`) im heutigen
+Format, gebildet aus `InfoOverridden`, `MERGED_INTO_ID` und `DEVICE_PINNED`;
+`status.active` ist immer `True`. `overrides/set_active` gibt es nicht mehr.
 `build()` liefert die Struktur von `panel_data.py`, nur ohne Klappzustände
 (`collapsed`, `unassigned_collapsed`, siehe 2.2.3). Die Label-Optik
 (`as_label`, `label_color`) folgt denselben Regeln wie `SyncLabel`
@@ -4391,8 +4394,11 @@ Daten dazu bewahrt der Abschnitt `device_tools` (3.9.1).
   4. Das Frontend bleibt dabei unverändert: gleiche Namen der WebSocket-Befehle,
      `ServicePanel.build()` liefert dieselbe Datenstruktur wie heute
      `panel_data.py`. Neue Befehle (z. B. `floor/*`) kommen danach.
-     Einzige Ausnahme: Klappzustand der Kategorien ins `localStorage`
-     (2.2.3).
+     Ausnahmen: Klappzustand der Kategorien ins `localStorage` (2.2.3).
+     Ohne Gegenstück im neuen Code und deshalb beim Umschalten im Frontend
+     auszublenden: Schalter „Überschreiben ein/aus“ der ⇄-Übersicht
+     (`overrides/set_active`) und Import-Assistent (`device_tools/*`), weil
+     der Import vorerst nicht angeboten wird (siehe oben).
   Schrittweise ginge nicht sauber, weil die Datei auf einmal von Version 1
   auf 2 umgestellt wird und `ha_sync.py` / `managed_labels.py` über alle
   Items greifen.
