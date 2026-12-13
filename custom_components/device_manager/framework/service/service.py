@@ -1,11 +1,15 @@
 """Basis aller Services (Class Scheme.md, 1.11, 3.3)."""
 
 import asyncio
+import logging
+import time
 from abc import ABC
 from collections.abc import Awaitable, Callable
 from typing import Final
 
 from ..sync import Sync
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitungen liefern nur die Work
@@ -32,8 +36,16 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
         Event; der Fehler geht an den Eingang, der Lock wird freigegeben.
         """
         async with self._lock:
+            start = time.monotonic()
             result = await work()
+            durations = [f"work {time.monotonic() - start:.3f}s"]
             for sync in self._syncs:
+                sync_start = time.monotonic()
                 await sync.run()
+                durations.append(f"{type(sync).__name__} {time.monotonic() - sync_start:.3f}s")
             self._notify_updated()
+            _LOGGER.debug("Durchlauf %s: %s, gesamt %.3fs",
+                          work.__qualname__.removesuffix(".<locals>.work"),
+                          ", ".join(durations),
+                          time.monotonic() - start)
             return result

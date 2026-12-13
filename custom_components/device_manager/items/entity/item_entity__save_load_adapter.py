@@ -1,5 +1,6 @@
 """Lädt und speichert Entitäten aus HAs EntityRegistry und unserer Datei (Class Scheme.md, 2.3, 3.2)."""
 
+import logging
 from collections.abc import Callable
 from typing import Any, Final, override
 
@@ -17,6 +18,7 @@ from ..info.info_overridden import InfoOverridden
 from .item_entity import ItemEntity
 from .item_entity__member_key import EntityMemberKey
 
+_LOGGER: Final = logging.getLogger(__name__)
 _SECTION: Final = EnumSourceFileSection.ENTITIES
 _KEY: Final = EntityMemberKey
 
@@ -89,6 +91,9 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
                                      and _INFO_VALUE[key](entry) != info.value}
         if not ha_values:
             return
+        _LOGGER.debug("Soll gegen Ist Entität %s: %s",
+                      entry.entity_id,
+                      ha_values)
         try:
             self._entity_registry.async_update_entity(entry.entity_id,
                                                       **ha_values)

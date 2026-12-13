@@ -1,9 +1,13 @@
 """Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1)."""
 
+import logging
 from abc import ABC, abstractmethod
+from typing import Final
 
 from ..error import ErrorSource
-from ..item import Item
+from ..item import EnumMemberSource, Item
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class SaveLoadAdapter[T: Item](ABC):
@@ -42,6 +46,15 @@ class SaveLoadAdapter[T: Item](ABC):
 
         Wirft ``_write()``, bleiben die Änderungen offen.
         """
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            changed = [f"{key.name}={value!r}"
+                       for source in EnumMemberSource
+                       for key, value in item.changes(source).items()]
+            if changed:
+                _LOGGER.debug("Speichern %s %s: %s",
+                              type(item).__name__,
+                              item.id,
+                              ", ".join(changed))
         self._write(item)
         item.accept_changes()
 

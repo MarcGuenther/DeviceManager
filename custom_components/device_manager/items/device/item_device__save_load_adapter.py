@@ -1,5 +1,6 @@
 """Lädt und speichert Geräte aus HAs DeviceRegistry und unserer Datei (Class Scheme.md, 2.1, 3.2)."""
 
+import logging
 from collections.abc import Callable
 from typing import Any, Final, override
 from uuid import uuid4
@@ -21,6 +22,7 @@ from ..info.info_own import InfoOwn
 from .item_device import ItemDevice
 from .item_device__member_key import DeviceMemberKey
 
+_LOGGER: Final = logging.getLogger(__name__)
 _SECTION: Final = EnumSourceFileSection.DEVICES
 _KEY: Final = DeviceMemberKey
 
@@ -111,6 +113,9 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
                                      and _INFO_VALUE[key](entry) != info.value}
         if not ha_values:
             return
+        _LOGGER.debug("Soll gegen Ist Gerät %s: %s",
+                      device.id,
+                      ha_values)
         try:
             self._device_registry.async_update_device(device.id,
                                                       **ha_values)
