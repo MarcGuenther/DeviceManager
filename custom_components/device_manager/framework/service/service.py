@@ -23,15 +23,17 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
         self._syncs: Final[tuple[Sync, ...]] = syncs
         self._notify_updated: Final[Callable[[], None]] = notify_updated
 
-    async def _run(self,
-                   work: Callable[[], Awaitable[None]]) -> None:
+    async def _run[R](self,
+                      work: Callable[[], Awaitable[R]]) -> R:
         """Lock holen → Work → alle Syncs der Reihe nach → Event → Lock freigeben.
 
+        Liefert das Ergebnis der Work (z. B. das angelegte Item; meist ``None``).
         Wirft die Work oder ein Sync, laufen weder die übrigen Syncs noch das
         Event; der Fehler geht an den Eingang, der Lock wird freigegeben.
         """
         async with self._lock:
-            await work()
+            result = await work()
             for sync in self._syncs:
                 await sync.run()
             self._notify_updated()
+            return result

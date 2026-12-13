@@ -10,6 +10,7 @@ from custom_components.device_manager.framework.converter import (CONVERTER_JSON
                                                                   CONVERTER_JSON_DATETIME_NULLABLE,
                                                                   CONVERTER_JSON_FROZENSET,
                                                                   CONVERTER_JSON_INT,
+                                                                  CONVERTER_JSON_INT_NULLABLE,
                                                                   CONVERTER_JSON_STR,
                                                                   CONVERTER_JSON_STR_NULLABLE,
                                                                   ConverterJsonEnum,
@@ -46,6 +47,17 @@ def test_int_round_trip(value: int) -> None:
 def test_int_rejects_wrong_type(data: JsonValueType) -> None:
     with pytest.raises(TypeError):
         CONVERTER_JSON_INT.from_json(data)
+
+
+@pytest.mark.parametrize("value", [0, -1, None])
+def test_int_nullable_round_trip(value: int | None) -> None:
+    assert CONVERTER_JSON_INT_NULLABLE.from_json(CONVERTER_JSON_INT_NULLABLE.to_json(value)) == value
+
+
+@pytest.mark.parametrize("data", [True, 1.5, "1"])
+def test_int_nullable_rejects_wrong_type(data: JsonValueType) -> None:
+    with pytest.raises(TypeError):
+        CONVERTER_JSON_INT_NULLABLE.from_json(data)
 
 
 @pytest.mark.parametrize("value", [True, False])

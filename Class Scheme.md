@@ -289,7 +289,7 @@ um ein weiteres Wort am Ende. Die Vererbungsgeschichte steht so im Namen.
 | `MemberKey` | `MemberKeySettable` |
 | `Store` (HA) | `StoreSourceFile` |
 | `Error` | `ErrorNotFound`, `ErrorRule`, `ErrorRelation`, `ErrorSource` |
-| `ConverterJson` | `ConverterJsonStr`, `ConverterJsonStrNullable`, `ConverterJsonInt`, `ConverterJsonBoolNullable`, `ConverterJsonDatetimeNullable`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
+| `ConverterJson` | `ConverterJsonStr`, `ConverterJsonStrNullable`, `ConverterJsonInt`, `ConverterJsonIntNullable`, `ConverterJsonBoolNullable`, `ConverterJsonDatetimeNullable`, `ConverterJsonFrozenset`, `ConverterJsonInfo` |
 | Enum (`StrEnum`) | `EnumMemberSource`, `EnumSourceFileSection`, `EnumSubareaMode` |
 
 **Schlüssel der Member** (keine Ableitung): Die Klasse, die nur die
@@ -422,6 +422,9 @@ custom_components/device_manager/
 │   ├── timestamp_history/
 │   │   ├── __init__.py
 │   │   └── timestamp_history.py                    class TimestampHistory
+│   ├── naming/
+│   │   ├── __init__.py
+│   │   └── unique_name.py                          def unique_name
 │   ├── error/
 │   │   ├── __init__.py
 │   │   ├── error.py                                class Error
@@ -2367,7 +2370,7 @@ Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
                Callable[[], None]                  _notify_updated
-    Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
+    Methoden:  async R                             _run[R](Callable[[], Awaitable[R]] work)
 ```
 
 - `_lock` – einer für alle Services, per Injection (siehe 1.9)
@@ -2379,7 +2382,9 @@ Service  (abstrakt)                                framework/service/service.py
   zählende Funktion. So bleibt das Framework ohne HA testbar.
 - `_run(work)` – der Rahmen: Lock holen → Work → alle Syncs → Event
   „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
-  darüber, kein Getter.
+  darüber, kein Getter. `_run` liefert das Ergebnis der Work (meist `None`,
+  bei `create` das neue Item; C#: `Task<T> RunAsync<T>(Func<Task<T>> work)`).
+  Zähler bei gleichem Namen: `unique_name()` (`framework/naming/`).
 - **Kein `SourceFile`:** Der Service kennt nur SaveLoadAdapter, Lock und
   Syncs. Mit der Datei arbeiten nur die SaveLoadAdapter; auf die Platte
   schreibt sie sich selbst (siehe 3.9).
@@ -2744,6 +2749,7 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 ├─ ConverterJsonStr                                framework/converter/converter_json_str.py
 ├─ ConverterJsonStrNullable                        framework/converter/converter_json_str_nullable.py
 ├─ ConverterJsonInt                                framework/converter/converter_json_int.py
+├─ ConverterJsonIntNullable                        framework/converter/converter_json_int_nullable.py
 ├─ ConverterJsonBool                               framework/converter/converter_json_bool.py
 ├─ ConverterJsonEnum[E: StrEnum]                   framework/converter/converter_json_enum.py
 ├─ ConverterJsonBoolNullable                       framework/converter/converter_json_bool_nullable.py
@@ -2757,6 +2763,7 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 | `ConverterJsonStr` | `str` | String |
 | `ConverterJsonStrNullable` | `str \| None` | String oder `null` |
 | `ConverterJsonInt` | `int` | Ganzzahl (`true`/`false` ungültig, `bool` erbt in Python von `int`) |
+| `ConverterJsonIntNullable` | `int \| None` | Ganzzahl oder `null` |
 | `ConverterJsonBool` | `bool` | `true`/`false` |
 | `ConverterJsonEnum[E]` | ein `StrEnum` | sein String-Wert, z. B. `"prefixed"`; unbekannter Wert ungültig |
 | `ConverterJsonBoolNullable` | `bool \| None` | `true`/`false` oder `null` |
@@ -3435,7 +3442,7 @@ Service  (abstrakt)                                framework/service/service.py
     Member:    asyncio.Lock                        _lock
                tuple[Sync, ...]                    _syncs
                Callable[[], None]                  _notify_updated
-    Methoden:  async None                          _run(Callable[[], Awaitable[None]] work)
+    Methoden:  async R                             _run[R](Callable[[], Awaitable[R]] work)
 
 Sync  (abstrakt)                                   framework/sync/sync.py
     Methoden:  async None                          run()
@@ -3506,6 +3513,9 @@ NotifierHa                                         framework/notifier/notifier_h
     Member:    HomeAssistant                       _hass
     Methoden:  None                                notify(str notification_id, str title, str message)
                None                                dismiss(str notification_id)
+
+unique_name  (Funktion)                            framework/naming/unique_name.py
+               str                                 unique_name(str name, Iterable[str] taken)
 
 TimestampHistory                                   framework/timestamp_history/timestamp_history.py
     Member:    int                                 _limit

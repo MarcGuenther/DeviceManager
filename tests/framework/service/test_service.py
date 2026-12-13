@@ -38,6 +38,12 @@ class ServiceTest(Service):
             log.append(f"{name} end")
         await self._run(work)
 
+    async def create(self, log: list[str]) -> str:
+        async def work() -> str:
+            log.append("create")
+            return "new_id"
+        return await self._run(work)
+
 
 def make_service(log: list[str]) -> ServiceTest:
     return ServiceTest(lock=asyncio.Lock(),
@@ -50,6 +56,12 @@ async def test_run_calls_work_then_syncs_in_order_then_event() -> None:
     log: list[str] = []
     await make_service(log).change(log, "work")
     assert log == ["work start", "work end", "sync_a", "sync_b", "event"]
+
+
+async def test_run_returns_result_of_work_after_syncs() -> None:
+    log: list[str] = []
+    assert await make_service(log).create(log) == "new_id"
+    assert log == ["create", "sync_a", "sync_b", "event"]
 
 
 async def test_error_in_work_skips_syncs_and_event_and_releases_lock() -> None:
