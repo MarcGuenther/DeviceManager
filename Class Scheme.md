@@ -1557,7 +1557,7 @@ SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/item_c
 ServiceCategory  : Service                         items/category/item_category__service.py
     Member:    SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterDevice               _save_load_adapter_device
-    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
+    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id, dict[str, JsonValueType] values)
                async ItemCategory                  update(str category_id, dict[str, JsonValueType] values)
                async None                          move(str category_id, str | None parent_id, int | None index)
                async None                          delete(str category_id)
@@ -1575,8 +1575,9 @@ ApiCategory  : Api                                 items/category/item_category_
 
 #### 2.4.1 Allgemein
 
-- **`id`:** eigene ID (`uuid4().hex`); die Standardkategorien haben feste
-  IDs (`devices`, `helpers`, `integrations`).
+- **`id`:** eigene ID (`uuid4().hex`), auch für die Standardkategorien:
+  Nach dem Anlegen sind sie ganz normale Kategorien und von selbst
+  angelegten nicht zu unterscheiden (keine festen IDs).
 - **Standardwerte in der Datei weggelassen:** `parent_id` `None`
   (Hauptkategorie), `color`, `ha_label` und `offer_…` `None` (geerbt).
 - **Standardkategorien** („Geräte“, „Hilfsgeräte“, „Integrationen“) legt
@@ -1592,8 +1593,13 @@ ApiCategory  : Api                                 items/category/item_category_
   im SaveLoadAdapter) und schreibt nur `name`, `icon`, `position` und, falls
   gesetzt, `parent_id`. `load_ancestors()` endet bei einem unbekannten
   Elternteil; eine Sperre gegen Kreise schützt nur vor beschädigten Dateien.
-- **Offen für `ServiceCategory`:** `create_defaults()` braucht feste IDs,
-  `create()` vergibt immer `uuid4().hex` – beim Service klären.
+- **Heutiges Format des Frontends** (Festgelegt in der Umsetzung, Variante
+  A): Das Frontend schickt flache Nachrichten (`offer: {"areas": …}`,
+  `parent_id` auch bei `category/update`). `ApiCategory` übersetzt sie in
+  `values` (`offer_areas` …). `create()` nimmt `values` mit, `update()` auch
+  `parent_id` (verschiebt ans Ende) – so bleibt jeder Befehl eine Work.
+  Doppelter Name auf einer Ebene → `ErrorRule("duplicate_name")`, Kreis →
+  `ErrorRule("move_into_self")`; Zähler „(2)“ nur beim Löschen.
 - **Geräte zuordnen** bleibt bei `ServiceDevice` / `ApiDevice`
   (`set(DeviceMemberKey.CATEGORY_ID, …)`), weil es das Gerät ändert.
 
@@ -3807,7 +3813,7 @@ SaveLoadAdapterCategory  : SaveLoadAdapter[ItemCategory]   items/category/item_c
 ServiceCategory  : Service                         items/category/item_category__service.py
     Member:    SaveLoadAdapterCategory             _save_load_adapter_category
                SaveLoadAdapterDevice               _save_load_adapter_device
-    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id)
+    Methoden:  async ItemCategory                  create(str name, str | None icon, str | None parent_id, dict[str, JsonValueType] values)
                async ItemCategory                  update(str category_id, dict[str, JsonValueType] values)
                async None                          move(str category_id, str | None parent_id, int | None index)
                async None                          delete(str category_id)
