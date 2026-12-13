@@ -2702,8 +2702,12 @@ Integration hat den Wert geändert; liefert `InfoOverridden(value, original=new)
 Ist `new` gleich dem Sollwert (z. B. unsere eigene Änderung, von HA als Event
 gemeldet), liefert es sich selbst – es ändert sich nichts.
 
-**Erzeugen:** Die passende Klasse wählt beim Laden `ConverterJsonInfo`
-(siehe 3.7) bzw. der SaveLoadAdapter aus (Factory-Muster, keine Injection).
+**Erzeugen:** Die passende Klasse wählt beim Laden der SaveLoadAdapter aus
+(Factory-Muster, keine Injection, siehe 3.2): Er liest erst den Eintrag in
+HA (Integration und Wert), dann unsere Datei. `InfoOwn` und
+`InfoIntegration` entstehen direkt aus dem Wert in HA; nur für
+`InfoOverridden` gibt es einen Eintrag in unserer Datei, den
+`ConverterJsonInfo` (siehe 3.7) umwandelt.
 **Speichern:** Der SaveLoadAdapter
 schreibt je nach Klasse – `value` immer nach HA, Sollwert und Original nur
 bei `InfoOverridden` zusätzlich in unsere Datei.
@@ -2787,7 +2791,7 @@ ConverterJson[T]  (abstrakt)                       framework/converter/converter
 | `ConverterJsonBoolNullable` | `bool \| None` | `true`/`false` oder `null` |
 | `ConverterJsonDatetimeNullable` | `datetime \| None` | ISO-String, z. B. `"2026-12-10T14:00:00"`, oder `null` |
 | `ConverterJsonFrozenset` | `frozenset[str]` | sortierte Liste |
-| `ConverterJsonInfo` | `Info` | z. B. `{"value": "Signify", "original": "Philips"}`; beim Laden wieder die passende Info-Klasse |
+| `ConverterJsonInfo` | `Info` | nur `InfoOverridden`, z. B. `{"value": "Signify", "original": "Philips"}`; andere Info-Klassen ungültig (stehen nicht in unserer Datei, siehe 3.5) |
 
 - **Namen:** Der Name nennt genau den Typ; `T | None` bekommt das Suffix
   `Nullable` (C#: `Nullable<T>`, `T?`). Ein Converter je Typ, weil
