@@ -3290,14 +3290,23 @@ ListenerDevice  : Listener                         items/device/item_device__lis
     Methoden:  None                                _on_device_registry_updated(Event event)
 
 ListenerSystem  : Listener                         framework/listener/listener_system.py
-    Member:    ServiceDevice                       _service_device
-               ServiceEntity                       _service_entity
+    Member:    Listen                              _listen_started
+               Listen                              _listen_daily
+               tuple[Callable[[], Awaitable[None]], ...]   _maintenance
                tuple[Listener, ...]                _listeners
     Methoden:  None                                start()
                None                                stop()
-               async None                          _on_started()
-               async None                          _on_daily()
+               None                                _on_started()
+               None                                _on_daily()
 ```
+
+`Listen` = `Callable[[Callable[[], None]], Callable[[], None]]` (Rückruf
+anmelden, Abmelde-Funktion zurück). `_listen_started` (`async_at_started`),
+`_listen_daily` (täglicher Zeitgeber) und `_maintenance`
+(`ServiceDevice.purge_expired`, `ServiceEntity.purge_expired`) kommen per
+Injection; so hängt das Framework weder von HA noch von `items/` ab. Jeder
+Wartungsaufruf läuft als eigener Task, ein Fehler im einen hält den anderen
+nicht auf.
 
 - `start()` (abstrakt) meldet die Events an, `stop()` meldet sie ab (beim Entladen)
   und verwirft wartende verzögerte Aufrufe; dafür hält `_unsubscribes` die
