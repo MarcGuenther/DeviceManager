@@ -1008,7 +1008,11 @@ DeviceMemberKey                                    items/device/item_device__mem
                MemberKey[Info]                     SW_VERSION
                MemberKey[Info]                     HW_VERSION
                MemberKey[Info]                     SERIAL_NUMBER
+               tuple[MemberKey[Info], ...]         INFOS
 ```
+
+`INFOS` fasst die sechs Info-Schlüssel zusammen (für `can_set_info()` und
+das Laden/Speichern der Infos im `SaveLoadAdapterDevice`).
 
 In den Tabellen unten steht je Member der Name in Kleinbuchstaben; das ist
 der Name im Schlüssel (`key.name`) und in Datei bzw. HA-Registry.
@@ -1084,8 +1088,8 @@ user_labels = device.get(DeviceMemberKey.LABEL_IDS) - managed
 |---|---|
 | `display_name` | Angezeigter Name: `name_by_user`, sonst `name` |
 | `disabled` | In HA deaktiviert (`disabled_by` ist gesetzt) |
-| `exists` | Gibt es das Gerät gerade in HA? |
-| `is_own` | Vom Device Manager selbst angelegt: `integration_id` ist `device_manager` |
+| `exists` | Gibt es das Gerät gerade in HA? Kein Member: der `SaveLoadAdapterDevice` übergibt es im Konstruktor, je nachdem, ob er einen HA-Eintrag findet |
+| `is_own` | Vom Device Manager selbst angelegt: `integration_id` ist `device_manager` (`DOMAIN` aus `const.py`) |
 | `can_delete` | Darf gelöscht werden? Nur eigene Geräte |
 | `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `config_entry`); dann muss erst die Integration in HA aktiviert werden |
 
@@ -1099,7 +1103,10 @@ das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
   Geräten den Namen selbst
 - `add_labels(label_ids)` / `remove_labels(label_ids)` – ändert `label_ids`
 - `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `user`);
-  `enable()` nur, wenn `can_enable`, sonst `ErrorRule` (siehe 1.10)
+  `enable()` nur, wenn `can_enable`, sonst `ErrorRule("enable_blocked")`
+  (siehe 1.10). `disable()` lässt einen vorhandenen Grund stehen (z. B.
+  `config_entry`), sonst ginge verloren, dass erst die Integration
+  aktiviert werden muss
 
 <br>
 
@@ -1131,7 +1138,9 @@ Unterbereich existiert, prüft der Service.
 
 - `merge_into(target_id)` / `unmerge()` – setzt bzw. löscht `merged_into_id`;
   nicht in sich selbst (sonst `ErrorRule`)
-- `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben)
+- `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben);
+  ist es schon gesetzt, bleibt der erste Zeitpunkt, die Frist verlängert
+  sich nicht
 - `restore()` – setzt `deleted_at` zurück (Gerät ist mit derselben ID wieder da)
 
 <br>
@@ -1149,7 +1158,7 @@ Unterbereich existiert, prüft der Service.
 | Getter | Bedeutung |
 |---|---|
 | `get(key)` | *(aus `Item`)* Das `Info`-Objekt zu einem Info-Schlüssel, z. B. `get(DeviceMemberKey.MANUFACTURER)` (Wert, bei `InfoOverridden` auch Original) |
-| `can_set_info(key)` | Darf diese Geräteinformation gesetzt werden? Nur die Info-Schlüssel aus `DeviceMemberKey` |
+| `can_set_info(key)` | Darf diese Geräteinformation gesetzt werden? Nur die Info-Schlüssel aus `DeviceMemberKey.INFOS`; die Info-Methoden werfen sonst `ErrorRule("key_invalid")` |
 
 **Methoden**
 
@@ -1161,7 +1170,9 @@ Unterbereich existiert, prüft der Service.
 - `accept_external_info(key, value)` – die Integration hat einen
   überschriebenen Wert geändert („Wache“): ersetzt das Objekt durch
   `info.accept_external(value)`; der neue Wert wird zum Original, angezeigt
-  bleibt der Sollwert.
+  bleibt der Sollwert. Nur bei `InfoOverridden`; bei den anderen Infos
+  steht der Wert schon in HA und von uns wird nichts gespeichert, es ändert
+  sich nichts.
 
 <br>
 
@@ -3610,8 +3621,13 @@ DeviceMemberKey                                    items/device/item_device__mem
                MemberKey[Info]                     SW_VERSION
                MemberKey[Info]                     HW_VERSION
                MemberKey[Info]                     SERIAL_NUMBER
+               tuple[MemberKey[Info], ...]         INFOS
 
 ItemDevice  : Item                                 items/device/item_device.py
+    Konstanten: int                                DELETED_KEEP_DAYS = 30
+               str                                 DISABLED_BY_USER = "user"
+               str                                 DISABLED_BY_CONFIG_ENTRY = "config_entry"
+    Konstruktor: bool                              exists (kein Member)
     Getter:    str | None                          effective_area
                str                                 display_name
                bool                                disabled
