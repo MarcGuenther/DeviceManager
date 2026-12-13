@@ -60,14 +60,6 @@ export const ViewActionsMixin = (Base) => class extends Base {
    * immer zugeklappt.
    */
   _applyViewDefaults() {
-    if (this._view === "categories") {
-      // Kategorien merken sich den Zustand im Backend
-      if (this._data && !this._data.unassigned_collapsed) {
-        this._data.unassigned_collapsed = true;
-        this._call({ type: "device_manager/category/collapse", category_id: UNASSIGNED, collapsed: true });
-      }
-      return;
-    }
     const set = this._localCollapsed[this._view];
     if (set && !set.has(UNASSIGNED)) {
       set.add(UNASSIGNED);
@@ -173,33 +165,17 @@ export const ViewActionsMixin = (Base) => class extends Base {
   // ------------------------------------------------------------ Aktionen
 
   _toggle(id) {
-    if (this._view !== "categories") {
-      // Bereiche/Labels: Zustand nur im Browser merken
-      const set = this._localCollapsed[this._view];
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
-      this._saveLocalCollapsed();
-      this._renderTree();
-      return;
-    }
-    let collapsed;
-    if (id === UNASSIGNED) {
-      collapsed = this._data.unassigned_collapsed = !this._data.unassigned_collapsed;
-    } else {
-      const cat = this._cat(id);
-      if (!cat) return;
-      collapsed = cat.collapsed = !cat.collapsed;
-    }
+    // Zustand nur im Browser merken (alle Ansichten)
+    const set = this._localCollapsed[this._view];
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    this._saveLocalCollapsed();
     this._renderTree();
-    this._call({ type: "device_manager/category/collapse", category_id: id, collapsed });
   }
 
   /** Ist in der aktuellen Ansicht irgendein Abschnitt aufgeklappt? */
   _anyExpanded() {
     if (!this._data) return false;
-    if (this._view === "categories") {
-      return !this._data.unassigned_collapsed || this._data.categories.some((c) => !c.collapsed);
-    }
     const set = this._localCollapsed[this._view];
     return !set.has(UNASSIGNED) || this._nodes().some((n) => !set.has(n.id));
   }
@@ -231,14 +207,7 @@ export const ViewActionsMixin = (Base) => class extends Base {
       this._inactiveOpen.clear();
       this._lsSet(LS_TREE_OPEN, []);
     }
-    if (this._view === "categories") {
-      this._data.categories.forEach((c) => (c.collapsed = collapsed));
-      if (collapsed) this._data.unassigned_collapsed = true;
-      this._renderTree();
-      this._call({ type: "device_manager/category/collapse_all", collapsed });
-      return;
-    }
-    // Bereiche/Labels/Personen: nur im Browser gemerkt
+    // Nur im Browser gemerkt (alle Ansichten)
     const set = this._localCollapsed[this._view];
     const noneCollapsed = set.has(UNASSIGNED);
     set.clear();
@@ -252,7 +221,7 @@ export const ViewActionsMixin = (Base) => class extends Base {
     this._renderTree();
   }
 
-  /** Zugeklappte Gruppen der Ansichten außer Kategorien im Browser merken. */
+  /** Zugeklappte Gruppen aller Ansichten im Browser merken. */
   _saveLocalCollapsed() {
     const out = {};
     for (const [key, set] of Object.entries(this._localCollapsed)) out[key] = [...set];
@@ -477,7 +446,8 @@ export const ViewActionsMixin = (Base) => class extends Base {
       if (!target) return;
       if (mode === "into") {
         parentId = target.id;
-        target.collapsed = false;
+        this._localCollapsed.categories.delete(target.id); // Ziel aufklappen
+        this._saveLocalCollapsed();
       } else {
         parentId = target.parent_id ?? null;
         const siblings = this._children(parentId).filter((c) => c.id !== id);

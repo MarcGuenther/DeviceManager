@@ -131,6 +131,9 @@ export const DT_ATTR_LABELS = {
  */
 export const LS_TREE_OPEN = "device_manager.device_tree"; // alle Knoten starten zugeklappt
 export const LS_OV_COLLAPSED = "device_manager.overview_collapsed"; // zugeklappte Gruppen der ⇄-Übersicht
+// Umstieg von Device Tools vorerst nicht angeboten (Class Scheme.md, 9): Import-Assistent
+// und Schalter „Überschreiben ein/aus“ sind ausgeblendet, das Backend hat keine Befehle dafür.
+export const DT_MIGRATION_OFFERED = false;
 // Geräteinformation (eigene Geräteseite: Karte und Dialog „bearbeiten“)
 export const INFO_FIELDS = [
   ["name", "Name"],

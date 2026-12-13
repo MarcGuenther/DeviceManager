@@ -28,6 +28,7 @@ import {
   DT_ATTR_LABELS,
   LS_TREE_OPEN,
   LS_OV_COLLAPSED,
+  DT_MIGRATION_OFFERED,
   INFO_FIELDS,
   ENTITY_GROUPS,
   SENSOR_DOMAINS,
@@ -201,9 +202,11 @@ export const MainAreaMixin = (Base) => class extends Base {
           }
         </div>
         ${
-          st.active
-            ? `<button class="dt-btn dt-btn-plain" data-dt="deactivate">Ausschalten</button>`
-            : `<button class="dt-btn" data-dt="activate" ${blockReason ? "disabled" : ""}>Einschalten</button>`
+          !DT_MIGRATION_OFFERED
+            ? ""
+            : st.active
+              ? `<button class="dt-btn dt-btn-plain" data-dt="deactivate">Ausschalten</button>`
+              : `<button class="dt-btn" data-dt="activate" ${blockReason ? "disabled" : ""}>Einschalten</button>`
         }
       </div>`;
   }
@@ -353,7 +356,7 @@ export const MainAreaMixin = (Base) => class extends Base {
     const e = (s) => this._escape(s);
     const set = this._set;
     const dtInstalled = !!(this._wiz && this._wiz.installed);
-    if (set.page === "import-dt" && this._wiz && !dtInstalled) set.page = "general";
+    if (set.page === "import-dt" && !dtInstalled) set.page = "general";
     const node = (page, icon, label, sub) => `
       <button class="set-node${sub ? " sub" : ""}${set.page === page ? " current" : ""}" data-set="page" data-page="${page}">
         <ha-icon icon="${icon}"></ha-icon><span>${e(label)}</span>
@@ -451,6 +454,7 @@ export const MainAreaMixin = (Base) => class extends Base {
   // ---------------------------------------------- Assistent „Import › Device Tools“
 
   async _loadWizard() {
+    if (!DT_MIGRATION_OFFERED) return; // ohne Stand bleibt der Menüpunkt „Import“ weg
     try {
       this._wiz = await this._hass.callWS({ type: "device_manager/import/device_tools/status" });
       this._wizError = null;

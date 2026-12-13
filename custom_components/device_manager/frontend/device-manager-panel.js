@@ -129,11 +129,11 @@ class DeviceManagerPanel extends PanelBase {
     this._markedCls = null;
     this._view = this._lsGet(LS_VIEW, "categories");
     if (!VIEWS[this._view]) this._view = "categories";
-    // { areas: [ids], labels: [ids] } → je Ansicht ein Set zugeklappter Gruppen
+    // { categories: [ids], areas: [ids], … } → je Ansicht ein Set zugeklappter Gruppen
     const stored = this._lsGet(LS_COLLAPSED, {});
     this._localCollapsed = {};
     for (const key of Object.keys(VIEWS)) {
-      if (key !== "categories") this._localCollapsed[key] = new Set(Array.isArray(stored[key]) ? stored[key] : []);
+      this._localCollapsed[key] = new Set(Array.isArray(stored[key]) ? stored[key] : []);
     }
     this._applyViewDefaults(); // gilt auch, wenn das Panel in dieser Ansicht startet
     // Unterebenen der Geräte (siehe LS_TREE_OPEN): aufgeklappte Knoten
@@ -442,8 +442,10 @@ class DeviceManagerPanel extends PanelBase {
    */
   _nodes() {
     if (!this._data) return [];
-    if (this._view === "categories") return this._data.categories;
     const collapsed = this._localCollapsed[this._view];
+    if (this._view === "categories") {
+      return this._data.categories.map((c) => ({ ...c, collapsed: collapsed.has(c.id) }));
+    }
     const floors = this._view === "areas" ? this._data.floors || [] : [];
     const useFloors = floors.length > 0; // ohne Etagen in HA keine Etagen-Ebene
 

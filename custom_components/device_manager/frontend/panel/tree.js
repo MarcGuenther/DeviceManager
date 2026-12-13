@@ -326,10 +326,7 @@ export const TreeMixin = (Base) => class extends Base {
     const html = emptyLast(this._children(null, nodes).map((n) => branch(n, 0)))
       .map((p) => p.html)
       .join("");
-    const noneCollapsed =
-      this._view === "categories"
-        ? this._data.unassigned_collapsed
-        : this._localCollapsed[this._view].has(UNASSIGNED);
+    const noneCollapsed = this._localCollapsed[this._view].has(UNASSIGNED);
     const empty =
       nodes.length || this._view === "categories"
         ? ""
