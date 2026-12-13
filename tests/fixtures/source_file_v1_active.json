@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "device_manager",
+  "data": {
+    "categories": [
+      {"id": "devices", "name": "Geräte", "icon": "mdi:devices", "parent_id": null, "collapsed": false,
+       "offer": {"areas": null, "labels": true, "persons": null}, "ha_label": null, "color": null},
+      {"id": "lampen", "name": "Lampen", "icon": "mdi:lightbulb", "parent_id": null, "collapsed": true,
+       "offer": {"areas": true, "labels": null, "persons": false}, "ha_label": true, "color": "amber"},
+      {"id": "decke", "name": "Decke", "icon": "mdi:ceiling-light", "parent_id": "lampen", "collapsed": false,
+       "offer": {"areas": null, "labels": null, "persons": null}, "ha_label": null, "color": null},
+      {"id": "waise", "name": "Waise", "icon": "mdi:help", "parent_id": "geloescht", "collapsed": false,
+       "offer": {"areas": null, "labels": null, "persons": null}, "ha_label": null, "color": null}
+    ],
+    "assignments": {"lamp": "decke", "tv": "devices", "alt": "geloescht"},
+    "person_assignments": {"lamp": "marc"},
+    "person_colors": {"marc": "blue", "anna": ""},
+    "person_icons": {"marc": "mdi:account"},
+    "device_descriptions": {"tv": "Wohnzimmer, links"},
+    "sub_areas": {
+      "bett_links": {"parent_id": "schlaf", "name": "Bett links", "icon": null, "color": null, "ha_area_id": "schlaf_bett"}
+    },
+    "sub_area_members": {"tv": "bett_links"},
+    "managed_labels": {
+      "person:marc": {"label_id": "marc", "created": true},
+      "cat:lampen": {"label_id": "lampen", "created": false}
+    },
+    "settings": {"subarea_mode": "prefixed", "subarea_color": null, "person_labels": true,
+                 "category_labels": true, "category_color": null, "show_counts": true},
+    "unassigned_collapsed": true,
+    "overrides": {
+      "active": true,
+      "devices": {
+        "tv": {"name": "SONY TV", "custom": false,
+               "attrs": {"manufacturer": "SONY", "model": "Bravia", "configuration_url": "http://tv.local"},
+               "merge_from": ["tv_remote"], "source": "device_tools:abc"}
+      },
+      "entities": {
+        "e1": {"entity_id": "sensor.tv_power", "device_id": "tv", "source": "device_tools:abc"},
+        "e2": {"entity_id": "sensor.lamp", "entity_category": null}
+      },
+      "originals": {
+        "devices": {"tv": {"manufacturer": "Sony Corp.", "configuration_url": null}},
+        "entities": {"e1": {"device_id": "tv_remote"}, "e2": {"entity_category": "diagnostic"}}
+      },
+      "imported": {"abc": {"title": "Device Tools", "at": "2026-11-01T10:00:00+00:00"}},
+      "replaced": {},
+      "dt_removed_at": null
+    }
+  }
+}

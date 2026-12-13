@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "device_manager",
+  "data": {
+    "categories": [
+      {"id": "devices", "name": "Geräte", "icon": "mdi:devices", "parent_id": null, "collapsed": false}
+    ],
+    "assignments": {},
+    "sub_areas": {
+      "schlaf_alt": {"parent_id": "schlaf", "name": "Alt"},
+      "kaputt": {"name": "Ohne Hauptbereich"},
+      "bett": {"parent_id": "schlaf", "name": "Bett", "ha_area_id": null, "color": "red"}
+    },
+    "sub_area_members": {"lamp": "bett", "tv": "geloescht"},
+    "person_labels": {"anna": {"label_id": "anna_label", "created": true}},
+    "managed_labels": {"sub:bett": {"label_id": "bett", "created": true}},
+    "settings": {"subarea_mode": "label"},
+    "overrides": {
+      "active": false,
+      "devices": {"tv": {"name": "TV", "custom": false, "attrs": {"manufacturer": "SONY"}, "merge_from": []}},
+      "entities": {},
+      "originals": {"devices": {}, "entities": {}},
+      "imported": {},
+      "replaced": {},
+      "dt_removed_at": null
+    }
+  }
+}

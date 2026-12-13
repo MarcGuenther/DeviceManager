@@ -1,0 +1,55 @@
+{
+  "devices": {
+    "lamp": {"category_id": "decke", "person_id": "marc", "sub_area_id": "bett_links"},
+    "tv": {"category_id": "devices", "description": "Wohnzimmer, links",
+           "manufacturer": {"value": "SONY", "original": "Sony Corp."},
+           "model": {"value": "Bravia", "original": "Bravia"}},
+    "tv_remote": {"merged_into_id": "tv"}
+  },
+  "entities": {
+    "e1": {"device_id": {"value": "tv", "original": "tv_remote"}, "device_pinned": true},
+    "e2": {"entity_category": {"value": null, "original": "diagnostic"}}
+  },
+  "categories": {
+    "devices": {"name": "Geräte", "icon": "mdi:devices", "position": 0, "offer_labels": true},
+    "lampen": {"name": "Lampen", "icon": "mdi:lightbulb", "position": 1, "color": "amber", "ha_label": true,
+               "offer_areas": true, "offer_persons": false},
+    "decke": {"name": "Decke", "icon": "mdi:ceiling-light", "position": 0, "parent_id": "lampen"},
+    "waise": {"name": "Waise", "icon": "mdi:help", "position": 2}
+  },
+  "persons": {
+    "marc": {"color": "blue", "own_icon": "mdi:account"}
+  },
+  "sub_areas": {
+    "bett_links": {"parent_id": "schlaf", "name": "Bett links", "icon": null, "color": null,
+                   "ha_area_id": "schlaf_bett", "ha_name": "Schlafzimmer · Bett links"}
+  },
+  "managed_labels": {
+    "marc": {"managed_kind": "person", "managed_target_id": "marc", "created": true},
+    "lampen": {"managed_kind": "category", "managed_target_id": "lampen", "created": false}
+  },
+  "settings": {
+    "main": {"subarea_mode": "prefixed", "subarea_color": null, "person_labels": true,
+             "category_labels": true, "category_color": null, "show_counts": true}
+  },
+  "device_tools": {
+    "overrides": {
+      "active": true,
+      "imported": {"abc": {"title": "Device Tools", "at": "2026-11-01T10:00:00+00:00"}},
+      "replaced": {},
+      "dt_removed_at": null,
+      "devices": {
+        "tv": {"name": "SONY TV", "custom": false, "source": "device_tools:abc",
+               "attrs": {"configuration_url": "http://tv.local"}}
+      },
+      "entities": {
+        "e1": {"entity_id": "sensor.tv_power", "source": "device_tools:abc"},
+        "e2": {"entity_id": "sensor.lamp"}
+      },
+      "originals": {
+        "devices": {"tv": {"configuration_url": null}},
+        "entities": {}
+      }
+    }
+  }
+}

@@ -3119,10 +3119,10 @@ SourceFile                                         framework/source/source_file.
     "a1b2c3": {
       "category_id": "lampen", "person_id": "marc", "sub_area_id": "bett_links",
       "description": "Flur, über der Tür", "merged_into_id": null, "deleted_at": null,
-      "info": { "manufacturer": { "value": "Signify", "original": "Philips" } }
+      "manufacturer": { "value": "Signify", "original": "Philips" }
     }
   },
-  "entities":       { "7f3e…": { "device_pinned": true, "info": { "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } } },
+  "entities":       { "7f3e…": { "device_pinned": true, "device_id": { "value": "a1b2c3", "original": "d4e5f6" } } },
   "categories":     { "lampen": { "name": "Lampen", "icon": "mdi:lightbulb", "position": 2, "offer_areas": true } },
   "persons":        { "marc": { "color": "blue", "own_icon": "mdi:account" } },
   "sub_areas":      { "bett_links": { "parent_id": "schlafzimmer", "name": "Bett links", "ha_area_id": "schlafzimmer_bett_links", "ha_name": "Schlafzimmer · Bett links", … } },
@@ -3156,6 +3156,7 @@ Fachlogik des heutigen `DeviceManagerStore` (`category_chain`,
 ```
 StoreSourceFile  : Store                           framework/source/store_source_file.py
     Member:    HomeAssistant                       _hass
+               MigrationVersion2                   _migration
     Methoden:  async dict[str, JsonValueType]      _async_migrate_func(int old_major_version, int old_minor_version, dict[str, JsonValueType] old_data)
 
 MigrationVersion2                                  framework/source/migration_version_2.py
@@ -3166,7 +3167,11 @@ MigrationVersion2                                  framework/source/migration_ve
 
 **Ablauf**
 
-1. **Versionsnummer:** `STORAGE_VERSION` steigt von 1 auf 2.
+1. **Versionsnummer:** `StoreSourceFile` arbeitet mit Version 2 (Konstante
+   in seinem Modul). `const.STORAGE_VERSION` bleibt bis zum Umschalten 1,
+   sonst könnte der alte Code die Datei nicht mehr laden; danach entfällt es.
+   `StoreSourceFile` braucht HA und wird nicht im Paket-`__init__`
+   exportiert; `MigrationVersion2` bekommt es übergeben (1.13).
 2. **Eingebauter Weg von HA:** Lädt `Store` eine Datei mit kleinerer
    Version, ruft er `_async_migrate_func` auf. Dafür gibt es die Ableitung
    `StoreSourceFile` (erbt von HAs `Store`, Name nach 1.6). `SourceFile`
@@ -3187,23 +3192,26 @@ MigrationVersion2                                  framework/source/migration_ve
 | `assignments[device]` | `devices[id].category_id` | |
 | `person_assignments[device]` | `devices[id].person_id` | |
 | `device_descriptions[device]` | `devices[id].description` | |
-| `sub_area_members[device]` (nur Label-Modus) | `devices[id].sub_area_id` | |
+| `assignments` auf eine nicht mehr vorhandene Kategorie | entfällt | wie heute `async_cleanup` |
+| `sub_area_members[device]` (Modi `label` und `none`) | `devices[id].sub_area_id` | in den Bereichs-Modi nicht gelesen (veraltete Einträge) |
 | Gerät steht in HA im Bereich eines Unterbereichs (Bereichs-Modi) | `devices[id].sub_area_id` | aus der Geräte-Registry nachschlagen, sonst verschiebt `SyncArea` beim ersten Lauf alle Geräte zurück in den Hauptbereich |
-| `overrides.devices[id].attrs` + `originals.devices` | `devices[id].info` mit Wert und Original | nur wenn `overrides.active` |
+| `overrides.devices[id].attrs` (die sechs Infos) + `originals.devices` | `devices[id].manufacturer` … als `{value, original}` (flach, je Info ein Schlüssel) | nur wenn `overrides.active`; fehlt das Original, gilt `original` = `value` (heute wird es nur gemerkt, wenn der Wert in HA abwich) |
 | `overrides.devices[ziel].merge_from` (Liste am Ziel) | `devices[quelle].merged_into_id` | umgedreht: Verweis am Quellgerät; nur wenn `overrides.active` |
-| `overrides.entities` + `originals.entities` | `entities[id].info` | eigener Eintrag mit `device_id` → `device_pinned: true`; nur wenn `overrides.active` |
+| `overrides.entities` + `originals.entities` | `entities[id].device_id` / `entity_category` als `{value, original}` | eigener Eintrag mit `device_id` → `device_pinned: true`; nur wenn `overrides.active` |
+| `categories[].parent_id` unbekannt oder im Kreis | Hauptkategorie | wie heute `_repair_tree` |
 | `categories` (Liste) | `categories` (nach ID) | `position` = Platz unter den Geschwistern, `offer` → `offer_areas` / `offer_labels` / `offer_persons` |
 | `categories[].collapsed`, `unassigned_collapsed` | entfällt | Ansichtszustand, künftig nur im Browser (2.2) |
 | `person_colors` + `person_icons` | `persons[id].color` / `own_icon` | |
 | `sub_areas` | `sub_areas` | `ha_name` = aktueller Name des HA-Bereichs aus der Registry; alte Einträge ohne `ha_area_id`: `ha_area_id` = Schlüssel |
-| `managed_labels["person:marc"] = {label_id, created}` | `managed_labels[label_id] = {managed_kind, managed_target_id, created}` | `person` → `person`, `cat` → `category`, `sub` → `sub_area` |
+| `managed_labels["person:marc"] = {label_id, created}` | `managed_labels[label_id] = {managed_kind, managed_target_id, created}` | `person` → `person`, `cat` → `category`, `sub` → `sub_area`; ältere Dateien: auch `person_labels` |
 | `settings` | `settings.main` | |
 | ganzer Block `overrides`, wenn nicht aktiv | `device_tools` | unverändert, siehe unten |
-| `overrides.imported`, `replaced`, `dt_removed_at`, `active`, `devices[].custom` / `source`, `entities[].source` | `device_tools` | unverändert, siehe unten |
+| alles Übrige aus `overrides`: `imported`, `replaced`, `dt_removed_at`, `active`, `devices[].name` / `custom` / `source`, `entities[].entity_id` / `source`, Sollwerte und Originale von `via_device_id`, `configuration_url`, `entry_type` | `device_tools` | unverändert, siehe unten; diese drei Werte bleiben in HA stehen, werden aber nicht mehr gesteuert |
 
 **Abschnitt `device_tools`:** Der Import aus Device Tools wird den Nutzern
 vorerst nicht angeboten (siehe 9). Alles, was nur dazu gehört, wandert
-unverändert in den Abschnitt `DEVICE_TOOLS`:
+unverändert in den Abschnitt `DEVICE_TOOLS`, als ein Eintrag mit der ID
+`overrides` (jeder Abschnitt ist ID → Objekt):
 
 - Ist `overrides.active` = `false`, sind die Überschreibungen noch nicht in
   Kraft (Device Tools steuert diese Werte). Würde man sie umwandeln, wäre
@@ -3697,6 +3705,7 @@ SourceFile                                         framework/source/source_file.
 
 StoreSourceFile  : Store                           framework/source/store_source_file.py
     Member:    HomeAssistant                       _hass
+               MigrationVersion2                   _migration
     Methoden:  async dict[str, JsonValueType]      _async_migrate_func(int old_major_version, int old_minor_version, dict[str, JsonValueType] old_data)
 
 MigrationVersion2                                  framework/source/migration_version_2.py

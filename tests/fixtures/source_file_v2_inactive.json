@@ -1,0 +1,34 @@
+{
+  "devices": {
+    "lamp": {"sub_area_id": "bett"}
+  },
+  "entities": {},
+  "categories": {
+    "devices": {"name": "Geräte", "icon": "mdi:devices", "position": 0}
+  },
+  "persons": {},
+  "sub_areas": {
+    "schlaf_alt": {"parent_id": "schlaf", "name": "Alt", "icon": null, "color": null,
+                   "ha_area_id": "schlaf_alt", "ha_name": "Altes Bett"},
+    "bett": {"parent_id": "schlaf", "name": "Bett", "icon": null, "color": "red",
+             "ha_area_id": null, "ha_name": null}
+  },
+  "managed_labels": {
+    "bett": {"managed_kind": "sub_area", "managed_target_id": "bett", "created": true},
+    "anna_label": {"managed_kind": "person", "managed_target_id": "anna", "created": true}
+  },
+  "settings": {
+    "main": {"subarea_mode": "label"}
+  },
+  "device_tools": {
+    "overrides": {
+      "active": false,
+      "devices": {"tv": {"name": "TV", "custom": false, "attrs": {"manufacturer": "SONY"}, "merge_from": []}},
+      "entities": {},
+      "originals": {"devices": {}, "entities": {}},
+      "imported": {},
+      "replaced": {},
+      "dt_removed_at": null
+    }
+  }
+}
