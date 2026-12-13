@@ -244,15 +244,16 @@ class ServiceDevice(Service):
 
     async def handle_removed(self, device_id: str) -> None:
         """Gerät in HA gelöscht: mit unseren Daten ``DELETED_KEEP_DAYS`` Tage aufbewahren; ohne Daten nichts tun."""
-        async def work() -> None:
+        async def work() -> bool:
             if not self._save_load_adapter_device.exists(device_id):
-                return
+                return False
             device = self._save_load_adapter_device.load(device_id)
             if device.exists:
-                return
+                return False
             device.mark_deleted(self._now())
             self._save_load_adapter_device.save(device)
-        await self._run(work)
+            return True
+        await self._run_if_changed(work)
 
     async def handle_returned(self, device_id: str) -> None:
         """Gerät mit derselben ID wieder in HA: Kategorie, Besitzer usw. gelten wieder.
@@ -278,9 +279,10 @@ class ServiceDevice(Service):
         Original und der Sollwert geht zurück nach HA, auch wenn das Original
         gleich bleibt (Soll gegen Ist, 3.14.3); ist das Gerät aufgegeben,
         bleibt der fremde Wert stehen und beim ersten Mal kommt eine
-        Nachricht (3.14.2).
+        Nachricht (3.14.2). Ohne Änderung (meist das Echo unseres eigenen
+        Schreibens) keine Syncs.
         """
-        async def work() -> None:
+        async def work() -> bool:
             device = self._save_load_adapter_device.load(device_id)
             external: dict[MemberKey[Info], str | None] = {}
             for key in keys:
@@ -290,7 +292,7 @@ class ServiceDevice(Service):
                 if isinstance(info, InfoOverridden) and value != info.value:
                     external[key] = value
             if not external:
-                return
+                return False
             target_key = conflict_key(device_id)
             was_given_up = self._conflict_guard.is_given_up(target_key)
             if not self._conflict_guard.register(target_key):
@@ -300,13 +302,14 @@ class ServiceDevice(Service):
                                           f"Gerät „{device.display_name}“ wird ständig von außen zurückgesetzt – "
                                           "steuert noch ein anderes Werkzeug diese Werte? Der Device Manager "
                                           "überschreibt es bis zum nächsten Neustart nicht mehr.")
-                return
+                return False
             for key, value in external.items():
                 device.accept_external_info(key,
                                             value)
             self._save_load_adapter_device.save(device)
             self._save_load_adapter_device.apply_overridden(device)
-        await self._run(work)
+            return True
+        await self._run_if_changed(work)
 
     async def apply_all_overridden(self) -> None:
         """Nach dem Start einmal Soll gegen Ist für alle Geräte (3.14.3).
@@ -322,9 +325,10 @@ class ServiceDevice(Service):
         """Bereich in HA geändert: ``SUB_AREA_ID`` an den neuen HA-Bereich anpassen.
 
         HA-Bereich eines Unterbereichs → dieser; Hauptbereich des bisherigen
-        Unterbereichs → bleibt; sonst kein Unterbereich mehr.
+        Unterbereichs → bleibt; sonst kein Unterbereich mehr. Ohne Änderung
+        (z. B. Echo von ``SyncArea``) keine Syncs.
         """
-        async def work() -> None:
+        async def work() -> bool:
             device = self._save_load_adapter_device.load(device_id)
             area_id = device.get(_KEY.AREA_ID)
             current_id = device.get(_KEY.SUB_AREA_ID)
@@ -334,11 +338,13 @@ class ServiceDevice(Service):
             current = sub_areas.get(current_id) if current_id is not None else None
             if match is None and current is not None and current.get(SubAreaMemberKey.PARENT_ID) == area_id:
                 match = current.id
-            if match != current_id:
-                device.set(_KEY.SUB_AREA_ID,
-                           match)
-                self._save_load_adapter_device.save(device)
-        await self._run(work)
+            if match == current_id:
+                return False
+            device.set(_KEY.SUB_AREA_ID,
+                       match)
+            self._save_load_adapter_device.save(device)
+            return True
+        await self._run_if_changed(work)
 
     async def purge_expired(self) -> None:
         """Daten aller in HA gelöschten Geräte mit abgelaufener Frist endgültig entfernen."""

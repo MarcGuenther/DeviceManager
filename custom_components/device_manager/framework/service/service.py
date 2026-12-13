@@ -38,14 +38,33 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
         async with self._lock:
             start = time.monotonic()
             result = await work()
-            durations = [f"work {time.monotonic() - start:.3f}s"]
-            for sync in self._syncs:
-                sync_start = time.monotonic()
-                await sync.run()
-                durations.append(f"{type(sync).__name__} {time.monotonic() - sync_start:.3f}s")
-            self._notify_updated()
-            _LOGGER.debug("Durchlauf %s: %s, gesamt %.3fs",
-                          work.__qualname__.removesuffix(".<locals>.work"),
-                          ", ".join(durations),
-                          time.monotonic() - start)
+            await self._finish(work.__qualname__,
+                               start)
             return result
+
+    async def _run_if_changed(self, work: Callable[[], Awaitable[bool]]) -> None:
+        """Wie ``_run``, aber Syncs und Event nur, wenn die Work etwas geändert hat (``True``).
+
+        Für Eingänge aus HA, deren Ereignis oft nur das Echo unserer eigenen
+        Änderung ist: Dann tut die Work nichts, und alle Syncs wären umsonst (1.11).
+        """
+        async with self._lock:
+            start = time.monotonic()
+            if await work():
+                await self._finish(work.__qualname__,
+                                   start)
+
+    async def _finish(self,
+                      name: str,
+                      start: float) -> None:
+        """Alle Syncs der Reihe nach, dann das Event; Dauer auf Debug-Stufe ins Log."""
+        durations = [f"work {time.monotonic() - start:.3f}s"]
+        for sync in self._syncs:
+            sync_start = time.monotonic()
+            await sync.run()
+            durations.append(f"{type(sync).__name__} {time.monotonic() - sync_start:.3f}s")
+        self._notify_updated()
+        _LOGGER.debug("Durchlauf %s: %s, gesamt %.3fs",
+                      name.removesuffix(".<locals>.work"),
+                      ", ".join(durations),
+                      time.monotonic() - start)

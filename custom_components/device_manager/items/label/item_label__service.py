@@ -103,12 +103,13 @@ class ServiceLabel(Service):
         """Label in HA gelöscht: war es gepflegt, Eintrag entfernen und Nachricht zeigen.
 
         Den Rest erledigt ``SyncLabel`` im Rahmen: Es legt das Label neu an
-        und hängt es wieder an die Geräte (2.8.3).
+        und hängt es wieder an die Geräte (2.8.3). Ein fremdes Label löst
+        keine Syncs aus.
         """
-        async def work() -> None:
+        async def work() -> bool:
             target = self._save_load_adapter_label.stored_target(label_id)
             if target is None:
-                return
+                return False
             kind, target_id = target
             self._save_load_adapter_label.purge(label_id)
             self._notifier.notify(f"device_manager_label_{label_id}",
@@ -116,7 +117,8 @@ class ServiceLabel(Service):
                                   f"Das Label „{self._target_name(kind, target_id)}“ wird vom Device Manager "
                                   f"gepflegt ({_KIND_TEXT[kind]}) und wurde deshalb neu angelegt. Wenn du es "
                                   f"nicht mehr möchtest, schalte es im Device Manager ab: {_SWITCH_OFF[kind]}.")
-        await self._run(work)
+            return True
+        await self._run_if_changed(work)
 
     def _normal_label(self, label_id: str) -> ItemLabel:
         label = self._save_load_adapter_label.load(label_id)

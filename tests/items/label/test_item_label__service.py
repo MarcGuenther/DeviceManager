@@ -120,11 +120,11 @@ async def test_handle_removed_target_gone_uses_id(source_file: SourceFile) -> No
     assert "„c_weg“" in setup.notifier.open["device_manager_label_kueche"][1]
 
 
-async def test_handle_removed_normal_label_runs_frame_without_message(source_file: SourceFile) -> None:
+async def test_handle_removed_normal_label_changes_nothing_and_skips_syncs(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     await setup.service.handle_removed("urlaub")
     assert not setup.notifier.open
-    assert setup.notified == 1
+    assert setup.notified == 0
 
 
 async def test_api_create_answers_with_label_id(source_file: SourceFile) -> None:

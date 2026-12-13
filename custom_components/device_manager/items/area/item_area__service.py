@@ -196,14 +196,15 @@ class ServiceArea(Service):
     async def handle_removed(self, ha_area_id: str) -> None:
         """Bereich in HA gelöscht: sein Unterbereich verschwindet; Unterbereiche eines Hauptbereichs
         werden zu normalen Bereichen (mit HA-Bereich) oder verschwinden. Geräte verlieren ``SUB_AREA_ID``."""
-        async def work() -> None:
+        async def work() -> bool:
             own = self._save_load_adapter_sub_area.find_by_ha_area(ha_area_id)
-            children = self._save_load_adapter_sub_area.load_children(ha_area_id)
-            for sub_area in ([own] if own is not None else []) + children:
+            affected = ([own] if own is not None else []) + self._save_load_adapter_sub_area.load_children(ha_area_id)
+            for sub_area in affected:
                 release_sub_area(sub_area,
                                  self._save_load_adapter_sub_area,
                                  self._save_load_adapter_device)
-        await self._run(work)
+            return bool(affected)
+        await self._run_if_changed(work)
 
     def _move_sub(self,
                   sub_area: ItemSubArea,

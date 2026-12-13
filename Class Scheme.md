@@ -2561,6 +2561,16 @@ Service  (abstrakt)                                framework/service/service.py
   „device_manager_updated“ → Lock freigeben. Jede ändernde Methode läuft
   darüber, kein Getter. `_run` liefert das Ergebnis der Work (meist `None`,
   bei `create` das neue Item; C#: `Task<T> RunAsync<T>(Func<Task<T>> work)`).
+- `_run_if_changed(work)` – derselbe Rahmen, aber Syncs und Event nur, wenn
+  die Work `True` liefert (sie hat etwas geändert). **Festgelegt für
+  Ereignis-Handler** (`handle_removed`, `handle_info_changed`,
+  `handle_area_changed`), deren Ereignis oft nur das Echo unseres eigenen
+  Schreibens ist: Sonst lief je Echo ein voller Abgleich (alle Syncs,
+  0,7 s in einer echten Installation), beim Start dutzendfach hintereinander,
+  und HA stand. Beim vollen Rahmen bleiben Handler, bei denen die fremde
+  Änderung selbst die Syncs braucht (`handle_changed` von Etage, Person,
+  Bereich; `handle_returned`, weil eine neue Entität an einem
+  zusammengefassten Gerät umgehängt werden muss).
   Zähler bei gleichem Namen: `unique_name()` (`framework/naming/`).
 - **Kein `SourceFile`:** Der Service kennt nur SaveLoadAdapter, Lock und
   Syncs. Mit der Datei arbeiten nur die SaveLoadAdapter; auf die Platte

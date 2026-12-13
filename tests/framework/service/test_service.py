@@ -44,6 +44,14 @@ class ServiceTest(Service):
             return "new_id"
         return await self._run(work)
 
+    async def handle(self,
+                     log: list[str],
+                     changed: bool) -> None:
+        async def work() -> bool:
+            log.append("handle")
+            return changed
+        await self._run_if_changed(work)
+
 
 def make_service(log: list[str]) -> ServiceTest:
     return ServiceTest(lock=asyncio.Lock(),
@@ -62,6 +70,15 @@ async def test_run_returns_result_of_work_after_syncs() -> None:
     log: list[str] = []
     assert await make_service(log).create(log) == "new_id"
     assert log == ["create", "sync_a", "sync_b", "event"]
+
+
+async def test_run_if_changed_skips_syncs_and_event_without_change() -> None:
+    log: list[str] = []
+    service = make_service(log)
+    await service.handle(log, changed=False)
+    assert log == ["handle"]
+    await service.handle(log, changed=True)
+    assert log == ["handle", "handle", "sync_a", "sync_b", "event"]
 
 
 async def test_error_in_work_skips_syncs_and_event_and_releases_lock() -> None:

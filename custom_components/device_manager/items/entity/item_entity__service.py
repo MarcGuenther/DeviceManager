@@ -91,15 +91,19 @@ class ServiceEntity(Service):
 
         HA nennt dann nur noch die sichtbare ID; unsere Datei kennt die
         Registry-ID. Deshalb bekommt jede Entität mit Eintrag bei uns, die in
-        HA fehlt, ``deleted_at``; ohne Eintrag bei uns passiert nichts.
+        HA fehlt, ``deleted_at``; ohne Eintrag bei uns passiert nichts, auch
+        keine Syncs.
         """
-        async def work() -> None:
+        async def work() -> bool:
             now = self._now()
+            changed = False
             for entity in self._save_load_adapter_entity.load_all():
                 if not entity.exists and entity.get(_KEY.DELETED_AT) is None:
                     entity.mark_deleted(now)
                     self._save_load_adapter_entity.save(entity)
-        await self._run(work)
+                    changed = True
+            return changed
+        await self._run_if_changed(work)
 
     async def handle_returned(self, entity_id: str) -> None:
         """Entität mit derselben Registry-ID wieder in HA: unsere Daten gelten wieder.
@@ -123,9 +127,10 @@ class ServiceEntity(Service):
         nur wenn HA nicht schon unseren Sollwert zeigt. Bei ``True`` von
         ``ConflictGuard.register`` wird der neue Wert das Original und der
         Sollwert geht zurück nach HA, auch wenn das Original gleich bleibt
-        (Soll gegen Ist, 3.14.3); sonst bleibt der fremde Wert stehen.
+        (Soll gegen Ist, 3.14.3); sonst bleibt der fremde Wert stehen. Ohne
+        Änderung (meist das Echo unseres eigenen Schreibens) keine Syncs.
         """
-        async def work() -> None:
+        async def work() -> bool:
             [entity] = self._save_load_adapter_entity.load_by_entity_ids([entity_id])
             external: dict[MemberKey[Info], str | None] = {}
             for key in keys:
@@ -135,7 +140,7 @@ class ServiceEntity(Service):
                 if isinstance(info, InfoOverridden) and value != info.value:
                     external[key] = value
             if not external:
-                return
+                return False
             target_key = conflict_key(entity.id)
             was_given_up = self._conflict_guard.is_given_up(target_key)
             if not self._conflict_guard.register(target_key):
@@ -145,13 +150,14 @@ class ServiceEntity(Service):
                                           f"Entität „{entity.display_name or entity_id}“ wird ständig von außen "
                                           "zurückgesetzt – steuert noch ein anderes Werkzeug diese Werte? Der "
                                           "Device Manager überschreibt sie bis zum nächsten Neustart nicht mehr.")
-                return
+                return False
             for key, value in external.items():
                 entity.accept_external_info(key,
                                             value)
             self._save_load_adapter_entity.save(entity)
             self._save_load_adapter_entity.apply_overridden(entity)
-        await self._run(work)
+            return True
+        await self._run_if_changed(work)
 
     async def apply_all_overridden(self) -> None:
         """Nach dem Start einmal Soll gegen Ist für alle Entitäten (3.14.3).
