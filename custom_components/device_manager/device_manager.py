@@ -65,6 +65,17 @@ _CONFLICT_LIMIT: Final = 5
 _CONFLICT_WINDOW_SECONDS: Final = 30.0
 _MAINTENANCE_INTERVAL: Final = timedelta(days=1)
 
+# Alle Api-Klassen, deren @command-Methoden async_setup bei HA anmeldet (3.10)
+API_KINDS: Final[tuple[type[Api], ...]] = (ApiDevice,
+                                           ApiEntity,
+                                           ApiCategory,
+                                           ApiArea,
+                                           ApiFloor,
+                                           ApiLabel,
+                                           ApiPerson,
+                                           ApiSettings,
+                                           ApiPanel)
+
 
 class _Frame(TypedDict):
     """Was jeder Service für seinen Rahmen bekommt (1.9, 1.11); für alle dieselben Objekte."""
