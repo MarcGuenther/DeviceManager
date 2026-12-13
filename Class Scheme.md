@@ -435,6 +435,12 @@ custom_components/device_manager/
 │   │   └── error_source.py                         class ErrorSource
 │   └── ha/                                         Protocols für genutzte Teile von HA
 │       ├── __init__.py
+│       ├── area_entry.py                           class AreaEntry      (Protocol)
+│       ├── area_registry.py                        class AreaRegistry   (Protocol)
+│       ├── event.py                                class Event          (Protocol)
+│       ├── event_bus.py                            class EventBus       (Protocol)
+│       ├── floor_entry.py                          class FloorEntry     (Protocol)
+│       ├── floor_registry.py                       class FloorRegistry  (Protocol)
 │       ├── state.py                                class State          (Protocol)
 │       └── state_machine.py                        class StateMachine   (Protocol)
 │
@@ -1762,6 +1768,14 @@ ListenerArea  : Listener                           items/area/item_area__listene
 - **Frei setzbar:** `ICON`, `FLOOR_ID` (Bereich); `PARENT_ID`, `HA_AREA_ID`,
   `ICON`, `COLOR`, `HA_NAME` (Unterbereich). Die Folgen in HA (Geräte, Namen,
   Etage) zieht `SyncArea` nach.
+- **Umsetzung:** `AreaRegistry`/`AreaEntry` sind Protocols in
+  `framework/ha/` (wie bei Floor); `SaveLoadAdapterArea` übersetzt
+  `ValueError` von HA in `ErrorSource("ha_rejected")`. Namen prüft
+  `checked_name()` aus `framework/naming/`. `ha_base_name()` wirft im Modus
+  `label` `ErrorRule("mode_without_area")`; das Trennzeichen ist
+  `PREFIX_SEPARATOR` („ · “). `load_children()` sortiert nach Name.
+  `create()` des SaveLoadAdapters schreibt keine `None`-Werte; in der Datei
+  sind nur `parent_id` und `name` Pflicht.
 
 <br>
 
