@@ -1,5 +1,5 @@
 # Einstellungen der Prüfwerkzeuge (Class Scheme.md, 1.1 und 1.14).
-# Geprüft wird nur der neue Code; check.ps1 übergibt die Pfade.
+# check.ps1 übergibt die Pfade (ganzes Paket und Tests).
 
 [tool.ruff]
 target-version = "py313"
@@ -14,8 +14,6 @@ python_version = "3.13"
 strict = true
 explicit_package_bases = true
 mypy_path = "."
-# Alten Code, den der neue über das Paket berührt, nicht mitprüfen.
-follow_imports = "silent"
 
 [[tool.mypy.overrides]]
 module = ["homeassistant.*", "voluptuous"]

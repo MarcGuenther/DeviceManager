@@ -7,8 +7,7 @@ Set-Location $PSScriptRoot
 $bin = Join-Path $PSScriptRoot '.venv\Scripts'
 
 $package = 'custom_components\device_manager'
-$candidates = @("$package\framework", "$package\items", "$package\panel", "$package\device_manager.py")
-$sources = @($candidates | Where-Object { Test-Path $_ })
+$sources = @($package)
 $tests = @('tests' | Where-Object { Test-Path $_ })
 $all = $sources + $tests
 

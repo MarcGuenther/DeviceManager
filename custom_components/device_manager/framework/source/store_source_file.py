@@ -10,7 +10,7 @@ from ..converter import JsonValueType
 from .migration_version_2 import MigrationVersion2
 
 STORAGE_VERSION_SOURCE_FILE: Final = 2
-"""Ersetzt beim Umschalten ``const.STORAGE_VERSION`` (dort bis dahin 1 für den alten Code)."""
+"""Version des Dateiformats; Version 1 stellt ``MigrationVersion2`` beim ersten Laden um (3.9.1)."""
 _BACKUP_KEY: Final = f"{STORAGE_KEY}.v1_backup"
 
 
