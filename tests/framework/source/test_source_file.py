@@ -73,6 +73,19 @@ def test_readers_get_copies() -> None:
     assert source_file.entry(DEVICES, "a") == {"info": {"name": "x"}}
 
 
+def test_remove_values_removes_only_given_keys_and_saves_only_if_present() -> None:
+    store = StoreTest()
+    source_file = SourceFile(store=store)
+    source_file.remove_values(DEVICES, "a", ["model"])
+    assert not store.delay_calls
+    source_file.set_values(DEVICES, "a", {"person_id": "marc", "model": None})
+    source_file.remove_values(DEVICES, "a", ["model", "manufacturer"])
+    assert source_file.entry(DEVICES, "a") == {"person_id": "marc"}
+    assert len(store.delay_calls) == 2
+    source_file.remove_values(DEVICES, "a", ["model"])
+    assert len(store.delay_calls) == 2
+
+
 def test_remove_entry_schedules_save_only_if_present() -> None:
     store = StoreTest()
     source_file = SourceFile(store=store)

@@ -437,6 +437,10 @@ custom_components/device_manager/
 │       ├── __init__.py
 │       ├── area_entry.py                           class AreaEntry      (Protocol)
 │       ├── area_registry.py                        class AreaRegistry   (Protocol)
+│       ├── config_entries.py                       class ConfigEntries  (Protocol)
+│       ├── config_entry.py                         class ConfigEntry    (Protocol)
+│       ├── device_entry.py                         class DeviceEntry    (Protocol)
+│       ├── device_registry.py                      class DeviceRegistry (Protocol)
 │       ├── event.py                                class Event          (Protocol)
 │       ├── event_bus.py                            class EventBus       (Protocol)
 │       ├── floor_entry.py                          class FloorEntry     (Protocol)
@@ -2336,9 +2340,23 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 ```
 SaveLoadAdapterDevice                              items/device/item_device__save_load_adapter.py
     Member:    DeviceRegistry                      _device_registry
+               ConfigEntries                       _config_entries
+               str                                 _config_entry_id
                SourceFile                          _source_file
                ConflictGuard                       _conflict_guard
 ```
+
+- **`ConfigEntries`** (Festgelegt in der Umsetzung): HA nennt am Gerät nur
+  die ID des Integrationseintrags (`primary_config_entry`). Den Namen der
+  Integration (`integration_id`, z. B. `hue`) liefert erst
+  `config_entries.async_get_entry(id).domain`. Protocols `ConfigEntries` /
+  `ConfigEntry` in `framework/ha/`.
+- **`_config_entry_id`**: ID unseres eigenen Integrationseintrags; HA legt
+  ein Gerät (`create_own`) nur an einem Integrationseintrag an.
+- **Gerät nur in unserer Datei** (in HA gelöscht): `exists` = `False`,
+  HA-Member leer (`name` = `""`); `load_all()` liefert auch diese.
+- **Schlüssel im `ConflictGuard`:** Funktion `conflict_key(device_id)` im
+  selben Modul (`"device:<id>"`), auch für `ServiceDevice`.
 
 **Laden**
 
@@ -2370,8 +2388,10 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
     nur die geänderten Schlüssel
   - `INFO`: `value` jeder geänderten Info → HA-Registry; bei
     `InfoOverridden` zusätzlich Sollwert und Original → `SourceFile`; wurde
-    aus `InfoOverridden` wieder `InfoIntegration`, wird der Eintrag dort
-    entfernt
+    aus `InfoOverridden` wieder `InfoIntegration`, wird der Schlüssel dort
+    entfernt (`source_file.remove_values(DEVICES, id, keys)`). Ist das Gerät
+    im `ConflictGuard` aufgegeben, geht nichts davon nach HA.
+  - Fehlt das Gerät in HA, wird nur unsere Datei geschrieben.
 - Auf die Platte schreibt `save()` nicht; das macht `SourceFile` später
   von selbst (siehe 3.9).
 
@@ -2897,6 +2917,7 @@ SourceFile                                         framework/source/source_file.
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
     Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
+               None                                                               remove_values(EnumSourceFileSection section, str id, list[str] keys)
                None                                                               remove_entry(EnumSourceFileSection section, str id)
                async None                                                         load()
                async None                                                         flush()
@@ -2925,7 +2946,9 @@ SourceFile                                         framework/source/source_file.
   Abschnitt.
 - **Teilschreiben im Arbeitsspeicher:** `set_values()` ersetzt nur die
   übergebenen Schlüssel eines Eintrags (`dict.update()`), alle anderen
-  bleiben. Ein vergessener Member wird so nie still gelöscht.
+  bleiben. Ein vergessener Member wird so nie still gelöscht. Einzelne
+  Schlüssel entfernt nur ausdrücklich `remove_values()` (z. B. eine
+  zurückgenommene Überschreibung einer Info).
 - **Die Wahrheit liegt im Arbeitsspeicher:** Jede Änderung über
   `set_values()` / `remove_entry()` gilt sofort für alle, die lesen. Die
   Datei auf der Platte ist nur die Sicherung für den nächsten Start.
@@ -3516,6 +3539,7 @@ SourceFile                                         framework/source/source_file.
     Getter:    dict[str, JsonValueType] | None                                    entry(EnumSourceFileSection section, str id)
                dict[str, dict[str, JsonValueType]]                                section(EnumSourceFileSection section)
     Methoden:  None                                                               set_values(EnumSourceFileSection section, str id, dict[str, JsonValueType] values)
+               None                                                               remove_values(EnumSourceFileSection section, str id, list[str] keys)
                None                                                               remove_entry(EnumSourceFileSection section, str id)
                async None                                                         load()
                async None                                                         flush()

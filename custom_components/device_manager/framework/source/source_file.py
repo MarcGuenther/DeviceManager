@@ -44,6 +44,18 @@ class SourceFile:
         self._data[section].setdefault(id, {}).update(copy.deepcopy(values))
         self._schedule_save()
 
+    def remove_values(self,
+                      section: EnumSourceFileSection,
+                      id: str,
+                      keys: list[str]) -> None:
+        """Nur diese Schlüssel aus dem Eintrag entfernen; fehlende übergehen."""
+        entry = self._data[section].get(id, {})
+        present = [key for key in keys if key in entry]
+        for key in present:
+            del entry[key]
+        if present:
+            self._schedule_save()
+
     def remove_entry(self,
                      section: EnumSourceFileSection,
                      id: str) -> None:
