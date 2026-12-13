@@ -611,4 +611,9 @@ class DeviceManagerPanel extends PanelBase {
   }
 }
 
-customElements.define("device-manager-panel", DeviceManagerPanel);
+// Nach einem Update lädt eine offene HA-Seite das Panel unter dem neuen
+// Versionspfad erneut, der Name ist aber schon vergeben. Dann bleibt die
+// alte Fassung, bis die Seite neu geladen wird.
+if (!customElements.get("device-manager-panel")) {
+  customElements.define("device-manager-panel", DeviceManagerPanel);
+}
