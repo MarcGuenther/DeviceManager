@@ -1,0 +1,202 @@
+"""Tests für ServiceEntity, SyncEntity, ApiEntity und ListenerEntity (Class Scheme.md, 2.3)."""
+
+import asyncio
+from collections.abc import Coroutine
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from custom_components.device_manager.framework.api import api_commands
+from custom_components.device_manager.framework.conflict_guard import ConflictGuard
+from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRelation
+from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
+from custom_components.device_manager.items.device import SaveLoadAdapterDevice
+from custom_components.device_manager.items.entity import EntityMemberKey, SaveLoadAdapterEntity
+from custom_components.device_manager.items.entity.item_entity__api import ApiEntity
+from custom_components.device_manager.items.entity.item_entity__listener import ListenerEntity
+from custom_components.device_manager.items.entity.item_entity__service import ServiceEntity
+from custom_components.device_manager.items.entity.item_entity__sync import SyncEntity
+from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden
+from custom_components.device_manager.items.label import SaveLoadAdapterLabel
+from tests.framework.notifier.test_notifier import NotifierTest
+from tests.items.device.test_item_device__save_load_adapter import (HUE,
+                                                                    OWN,
+                                                                    ConfigEntriesTest,
+                                                                    DeviceEntryTest,
+                                                                    DeviceRegistryTest)
+from tests.items.entity.test_item_entity__save_load_adapter import EntityEntryTest, EntityRegistryTest
+from tests.items.floor.test_item_floor__service import ConnectionTest, EventBusTest
+from tests.items.label.test_item_label import LabelEntryTest, LabelRegistryTest
+
+KEY = EntityMemberKey
+DEVICES = EnumSourceFileSection.DEVICES
+ENTITIES = EnumSourceFileSection.ENTITIES
+PLUG = DeviceEntryTest("plug1", name="Stecker", primary_config_entry="hue_entry")
+TEMP = EntityEntryTest("r1", "sensor.temp", original_name="Temperatur", labels={"marc"}, device_id="hue1")
+POWER = EntityEntryTest("r2", "sensor.power", device_id="plug1")
+NOW = datetime(2026, 12, 13, tzinfo=UTC)
+
+
+class Setup:
+    """Geräte ``hue1``, ``plug1``, eigenes ``own1``; ``sensor.temp`` an ``hue1``, ``sensor.power`` an ``plug1``."""
+
+    def __init__(self, source_file: SourceFile) -> None:
+        self.source_file = source_file
+        source_file.set_values(EnumSourceFileSection.MANAGED_LABELS, "marc",
+                               {"managed_kind": "person", "managed_target_id": "p_marc", "created": True})
+        self.device_registry = DeviceRegistryTest([HUE, PLUG, OWN])
+        self.registry = EntityRegistryTest([TEMP, POWER])
+        self.conflict_guard = ConflictGuard(limit=2, window_seconds=30)
+        self.notifier = NotifierTest()
+        self.now = NOW
+        self.devices = SaveLoadAdapterDevice(device_registry=self.device_registry,
+                                             config_entries=ConfigEntriesTest(),
+                                             config_entry_id="dm_entry",
+                                             source_file=source_file,
+                                             conflict_guard=self.conflict_guard)
+        self.entities = SaveLoadAdapterEntity(entity_registry=self.registry,
+                                              source_file=source_file,
+                                              conflict_guard=self.conflict_guard)
+        self.sync = SyncEntity(save_load_adapter_entity=self.entities,
+                               save_load_adapter_device=self.devices,
+                               conflict_guard=self.conflict_guard)
+        labels = LabelRegistryTest([LabelEntryTest("urlaub", "Urlaub"), LabelEntryTest("marc", "Marc")])
+        self.service = ServiceEntity(lock=asyncio.Lock(),
+                                     syncs=(self.sync,),
+                                     notify_updated=lambda: None,
+                                     save_load_adapter_entity=self.entities,
+                                     save_load_adapter_device=self.devices,
+                                     save_load_adapter_label=SaveLoadAdapterLabel(label_registry=labels,
+                                                                                  source_file=source_file),
+                                     conflict_guard=self.conflict_guard,
+                                     notifier=self.notifier,
+                                     now=lambda: self.now)
+
+    def device_of(self, entity_id: str) -> str | None:
+        return self.registry.entities[entity_id].device_id
+
+    def stored(self, id: str) -> object:
+        return self.source_file.entry(ENTITIES, id)
+
+
+async def test_move_pins_and_back_to_home_releases(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.move(["sensor.temp", "sensor.power"], "own1")
+    assert (setup.device_of("sensor.temp"), setup.device_of("sensor.power")) == ("own1", "own1")
+    assert setup.stored("r1") == {"device_pinned": True, "device_id": {"value": "own1", "original": "hue1"}}
+    await setup.service.move(["sensor.temp"], "hue1")
+    assert setup.device_of("sensor.temp") == "hue1"
+    assert setup.stored("r1") == {"device_pinned": False}
+
+
+async def test_move_checks_target(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(DEVICES, "plug1", {"merged_into_id": "hue1"})
+    with pytest.raises(ErrorRelation):
+        await setup.service.move(["sensor.temp"], "plug1")
+    with pytest.raises(ErrorNotFound):
+        await setup.service.move(["sensor.temp"], "weg")
+    with pytest.raises(ErrorNotFound):
+        await setup.service.move(["sensor.weg"], "own1")
+
+
+async def test_sync_follows_merge_and_leaves_pinned(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.move(["sensor.temp"], "own1")
+    source_file.set_values(DEVICES, "plug1", {"merged_into_id": "hue1"})
+    source_file.set_values(DEVICES, "hue1", {"merged_into_id": "own1"})
+    await setup.sync.run()
+    assert setup.device_of("sensor.power") == "hue1"
+    assert setup.device_of("sensor.temp") == "own1"
+    assert setup.stored("r1") == {"device_pinned": True, "device_id": {"value": "own1", "original": "hue1"}}
+    source_file.set_values(DEVICES, "plug1", {"merged_into_id": None})
+    await setup.sync.run()
+    assert setup.device_of("sensor.power") == "plug1"
+    assert setup.stored("r2") == {}
+
+
+async def test_set_labels_protects_managed_labels(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.set_labels(["sensor.temp"], frozenset({"urlaub"}), frozenset({"marc"}))
+    assert setup.registry.entities["sensor.temp"].labels == {"urlaub", "marc"}
+    with pytest.raises(ErrorNotFound):
+        await setup.service.set_labels(["sensor.temp"], frozenset({"marc"}), frozenset())
+
+
+async def test_removed_keeps_data_returned_restores_expired_purges(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(ENTITIES, "r1", {"device_pinned": True})
+    del setup.registry.entities["sensor.temp"]
+    del setup.registry.entities["sensor.power"]
+    await setup.service.handle_removed()
+    assert setup.stored("r1") == {"device_pinned": True, "deleted_at": NOW.isoformat()}
+    assert setup.stored("r2") is None
+    setup.registry.entities["sensor.temp"] = TEMP
+    await setup.service.handle_returned("sensor.temp")
+    assert setup.entities.load("r1").get(KEY.DELETED_AT) is None
+    del setup.registry.entities["sensor.temp"]
+    await setup.service.handle_removed()
+    setup.now = NOW + timedelta(days=29)
+    await setup.service.purge_expired()
+    assert setup.stored("r1") is not None
+    setup.now = NOW + timedelta(days=30)
+    await setup.service.purge_expired()
+    assert setup.stored("r1") is None
+
+
+async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.move(["sensor.temp"], "own1")
+    await setup.service.handle_info_changed("sensor.temp", [KEY.DEVICE_ID])
+    assert setup.entities.load("r1").get(KEY.DEVICE_ID) == InfoOverridden("own1", original="hue1")
+    for _ in range(3):
+        setup.registry.entities["sensor.temp"] = replace(setup.registry.entities["sensor.temp"], device_id="plug1")
+        await setup.service.handle_info_changed("sensor.temp", [KEY.DEVICE_ID])
+    assert setup.device_of("sensor.temp") == "plug1"
+    assert setup.entities.load("r1").get(KEY.DEVICE_ID) == InfoOverridden("own1", original="plug1")
+    assert list(setup.notifier.open) == ["device_manager_conflict_entity:r1"]
+
+
+async def test_api_answers(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    connection = ConnectionTest()
+    api = ApiEntity(service_entity=setup.service)
+    await api.move(connection, {"id": 1, "entity_ids": ["sensor.temp"], "device_id": "own1"})
+    await api.set_labels(connection, {"id": 2, "entity_ids": ["sensor.temp"], "add": ["urlaub"]})
+    await api.move(connection, {"id": 3, "entity_ids": ["sensor.weg"], "device_id": "own1"})
+    assert connection.results == [(1, None), (2, None)]
+    assert [(msg_id, code) for msg_id, code, _ in connection.errors] == [(3, "not_found")]
+    assert setup.registry.entities["sensor.temp"].labels == {"marc", "urlaub"}
+
+
+def test_api_commands() -> None:
+    assert sorted(name for name, _, _ in api_commands(ApiEntity)) == ["entity/move", "entity/set_labels"]
+
+
+async def test_listener_routes_events(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    bus = EventBusTest()
+    tasks: list[asyncio.Task[None]] = []
+
+    def create_task(coro: Coroutine[Any, Any, None]) -> object:
+        task = asyncio.create_task(coro)
+        tasks.append(task)
+        return task
+    listener = ListenerEntity(create_task=create_task,
+                              bus=bus,
+                              service_entity=setup.service)
+    listener.start()
+    source_file.set_values(ENTITIES, "r2", {"device_pinned": True})
+    del setup.registry.entities["sensor.power"]
+    bus.fire("entity_registry_updated", {"action": "remove", "entity_id": "sensor.power"})
+    bus.fire("entity_registry_updated", {"action": "update", "entity_id": "sensor.temp", "changes": {"name": "x"}})
+    bus.fire("entity_registry_updated", {"action": "update", "entity_id": "sensor.temp",
+                                         "changes": {"device_id": "plug1"}})
+    await asyncio.gather(*tasks)
+    assert len(tasks) == 2
+    assert setup.entities.load("r2").get(KEY.DELETED_AT) == NOW
+    assert setup.entities.load("r1").get(KEY.DEVICE_ID) == InfoIntegration("hue1")
+    listener.stop()
+    assert not bus.listeners
