@@ -249,6 +249,8 @@ class DeviceManager:
                                                listen_daily=lambda call: async_track_time_interval(hass,
                                                                                                    lambda _now: call(),
                                                                                                    _MAINTENANCE_INTERVAL),
+                                               started=(service_device.apply_all_overridden,
+                                                        service_entity.apply_all_overridden),
                                                maintenance=(service_device.purge_expired,
                                                             service_entity.purge_expired),
                                                listeners=listeners)

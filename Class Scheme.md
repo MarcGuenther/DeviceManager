@@ -3568,7 +3568,8 @@ Die `OverrideEngine` entfällt als Klasse. Ihre Teile:
 | Sollwerte der Geräteinformationen (`attrs`) | `InfoOverridden` am Gerät (2.1.4, 3.5) |
 | Gerät und Kategorie einer Entität | Info-Member der Entität, `DEVICE_PINNED` (2.3) |
 | Zusammenfassen (`merge_from`) | `MERGED_INTO_ID`, `SyncEntity` |
-| Wache: fremde Änderung → Original, Sollwert zurück | Listener → `accept_external_info` → Rahmen (1.9) |
+| Wache: fremde Änderung → Original, Sollwert zurück | Listener → `accept_external_info` → Rahmen (1.9), danach `apply_overridden` |
+| Sollwerte nach dem Start erneut setzen | `ListenerSystem` (`started`) → `apply_all_overridden` von Gerät und Entität |
 | Freigabe: Original zurückschreiben | `reset()` am Info |
 | verzögertes Speichern (`SAVE_DELAY`) | verzögertes Speichern in `SourceFile` (3.9) |
 | Hin-und-her-Schutz (`_fighting`, `given_up`) | `ConflictGuard`, `TimestampHistory` |
@@ -3577,6 +3578,18 @@ Die `OverrideEngine` entfällt als Klasse. Ihre Teile:
 
 Im neuen Konzept ist Überschreiben immer an; zurückgenommen wird je Info
 über `reset()`.
+
+**Soll gegen Ist (Festgelegt):** Neben uns schreibt die Integration selbst
+in diese Werte, z. B. setzt Shelly beim (Neu-)Laden `device_id` seiner
+Entitäten wieder auf sein Gerät. `save()` schreibt nur Geändertes und sieht
+das nicht, wenn die Integration das schon bekannte Original setzt. Deshalb
+gibt es `apply_overridden(item)` in `SaveLoadAdapterDevice` /
+`SaveLoadAdapterEntity`: jede überschriebene Info, deren Wert in HA abweicht,
+nach HA schreiben (aufgegebene Ziele ausgenommen). Aufgerufen wird es nur
+dort, wo eine Integration gewirkt haben kann: einmal nach dem Start
+(`apply_all_overridden`, bevor unsere Listener liefen), bei `update`
+(`handle_info_changed`) und bei `create` (`handle_returned`). Eigene
+Aktionen im Panel schreiben weiter nur Geändertes.
 
 ---
 

@@ -14,21 +14,24 @@ class ListenerSystem(Listener):
 
     ``listen_started`` (in HA ``async_at_started``, bei laufendem HA sofort)
     und ``listen_daily`` (täglicher Zeitgeber) kommen per Injection, ebenso
-    die Wartungsaufrufe ``maintenance`` (``purge_expired`` von Gerät und
-    Entität). So kennt das Framework weder HA noch die Items. Jeder
-    Wartungsaufruf läuft im Rahmen seines Services und damit mit allen Syncs:
-    Der erste ist der volle Abgleich nach dem Start.
+    die Aufrufe ``started`` (einmal nach dem Start: Soll gegen Ist von Gerät
+    und Entität, 3.14.3) und die Wartungsaufrufe ``maintenance``
+    (``purge_expired`` von Gerät und Entität). So kennt das Framework weder
+    HA noch die Items. Jeder Aufruf läuft im Rahmen seines Services und damit
+    mit allen Syncs: Der erste ist der volle Abgleich nach dem Start.
     """
 
     def __init__(self, *,
                  create_task: Callable[[Coroutine[Any, Any, None]], object],
                  listen_started: Listen,
                  listen_daily: Listen,
+                 started: tuple[Callable[[], Awaitable[None]], ...],
                  maintenance: tuple[Callable[[], Awaitable[None]], ...],
                  listeners: tuple[Listener, ...]) -> None:
         super().__init__(create_task=create_task)
         self._listen_started: Final[Listen] = listen_started
         self._listen_daily: Final[Listen] = listen_daily
+        self._started: Final[tuple[Callable[[], Awaitable[None]], ...]] = started
         self._maintenance: Final[tuple[Callable[[], Awaitable[None]], ...]] = maintenance
         self._listeners: Final[tuple[Listener, ...]] = listeners
 
@@ -45,9 +48,11 @@ class ListenerSystem(Listener):
         super().stop()
 
     def _on_started(self) -> None:
-        """Erst Listener, dann Abgleich: Events währenddessen warten auf den Lock."""
+        """Erst Listener, dann Soll gegen Ist und Abgleich: Events währenddessen warten auf den Lock."""
         for listener in self._listeners:
             listener.start()
+        for call in self._started:
+            self._call(call)
         self._on_daily()
 
     def _on_daily(self) -> None:

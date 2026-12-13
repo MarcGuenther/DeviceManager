@@ -102,12 +102,16 @@ class ServiceEntity(Service):
         await self._run(work)
 
     async def handle_returned(self, entity_id: str) -> None:
-        """Entität mit derselben Registry-ID wieder in HA: unsere Daten gelten wieder."""
+        """Entität mit derselben Registry-ID wieder in HA: unsere Daten gelten wieder.
+
+        Die Integration hat sie neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
+        """
         async def work() -> None:
             [entity] = self._save_load_adapter_entity.load_by_entity_ids([entity_id])
             if entity.get(_KEY.DELETED_AT) is not None:
                 entity.restore()
                 self._save_load_adapter_entity.save(entity)
+            self._save_load_adapter_entity.apply_overridden(entity)
         await self._run(work)
 
     async def handle_info_changed(self,
@@ -118,7 +122,8 @@ class ServiceEntity(Service):
         Wie bei Geräten (2.1.5, 3.14.2): Nur überschriebene Werte zählen, und
         nur wenn HA nicht schon unseren Sollwert zeigt. Bei ``True`` von
         ``ConflictGuard.register`` wird der neue Wert das Original und der
-        Sollwert geht zurück nach HA; sonst bleibt der fremde Wert stehen.
+        Sollwert geht zurück nach HA, auch wenn das Original gleich bleibt
+        (Soll gegen Ist, 3.14.3); sonst bleibt der fremde Wert stehen.
         """
         async def work() -> None:
             [entity] = self._save_load_adapter_entity.load_by_entity_ids([entity_id])
@@ -145,6 +150,17 @@ class ServiceEntity(Service):
                 entity.accept_external_info(key,
                                             value)
             self._save_load_adapter_entity.save(entity)
+            self._save_load_adapter_entity.apply_overridden(entity)
+        await self._run(work)
+
+    async def apply_all_overridden(self) -> None:
+        """Nach dem Start einmal Soll gegen Ist für alle Entitäten (3.14.3).
+
+        Integrationen setzen ihre Werte, bevor unsere Listener laufen.
+        """
+        async def work() -> None:
+            for entity in self._save_load_adapter_entity.load_all():
+                self._save_load_adapter_entity.apply_overridden(entity)
         await self._run(work)
 
     async def purge_expired(self) -> None:

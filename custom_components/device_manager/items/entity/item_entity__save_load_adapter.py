@@ -73,6 +73,29 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
         entry = self._entry(id)
         return None if entry is None else _INFO_VALUE[key](entry)
 
+    def apply_overridden(self, entity: ItemEntity) -> None:
+        """Soll gegen Ist (3.14.3): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
+
+        Für die Stellen, an denen eine Integration Werte gesetzt haben kann
+        (Start, ``create``, ``update``); sonst schreibt ``save()`` nur
+        Geändertes. Aufgegebene Entitäten (3.14.2) bleiben, wie sie sind.
+        """
+        entry = self._entry(entity.id)
+        if entry is None or self._conflict_guard.is_given_up(conflict_key(entity.id)):
+            return
+        ha_values: dict[str, Any] = {key.name: info.value
+                                     for key in _KEY.INFOS
+                                     if isinstance(info := entity.get(key), InfoOverridden)
+                                     and _INFO_VALUE[key](entry) != info.value}
+        if not ha_values:
+            return
+        try:
+            self._entity_registry.async_update_entity(entry.entity_id,
+                                                      **ha_values)
+        except ValueError as err:
+            raise ErrorSource(code="ha_rejected",
+                              message=f"HA lehnt die Entität ab: {err}") from err
+
     def purge(self, entity: ItemEntity) -> None:
         """Unseren Eintrag endgültig entfernen."""
         self._source_file.remove_entry(_SECTION,

@@ -282,6 +282,20 @@ async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_fi
     assert list(setup.notifier.open) == ["device_manager_conflict_device:hue1"]
 
 
+async def test_start_and_reset_to_known_original_apply_target(source_file: SourceFile) -> None:
+    """Die Integration setzt beim Neuladen das schon bekannte Original (3.14.3)."""
+    setup = Setup(source_file)
+    source_file.set_values(DEVICES, "hue1", {"model": {"value": "Bloom", "original": "LCT001"}})
+    await setup.service.apply_all_overridden()
+    assert setup.registry.devices["hue1"].model == "Bloom"
+    setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT001")
+    await setup.service.handle_info_changed("hue1", [KEY.MODEL])
+    assert setup.registry.devices["hue1"].model == "Bloom"
+    setup.registry.devices["hue1"] = replace(setup.registry.devices["hue1"], model="LCT001")
+    await setup.service.handle_returned("hue1")
+    assert setup.registry.devices["hue1"].model == "Bloom"
+
+
 @pytest.mark.parametrize(("area_id", "sub_area_id"), [("bett", "s1"),
                                                       ("schlaf", "s1"),
                                                       ("kueche", None)])

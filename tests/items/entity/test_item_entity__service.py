@@ -159,6 +159,37 @@ async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_fi
     assert list(setup.notifier.open) == ["device_manager_conflict_entity:r1"]
 
 
+async def test_integration_resets_to_known_original_target_goes_back(source_file: SourceFile) -> None:
+    """Shelly setzt beim Neuladen ``device_id`` wieder auf sein Gerät, das schon das Original ist (3.14.3)."""
+    setup = Setup(source_file)
+    await setup.service.move(["sensor.temp"], "own1")
+    setup.registry.entities["sensor.temp"] = replace(setup.registry.entities["sensor.temp"], device_id="hue1")
+    await setup.service.handle_info_changed("sensor.temp", [KEY.DEVICE_ID])
+    assert setup.device_of("sensor.temp") == "own1"
+    assert setup.entities.load("r1").get(KEY.DEVICE_ID) == InfoOverridden("own1", original="hue1")
+
+
+async def test_start_and_return_apply_target_only_where_ha_differs(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    source_file.set_values(ENTITIES, "r1", {"device_pinned": True,
+                                            "device_id": {"value": "own1", "original": "hue1"}})
+    source_file.set_values(ENTITIES, "r2", {"device_pinned": True,
+                                            "device_id": {"value": "plug1", "original": "hue1"}})
+    updates: list[str] = []
+    update_entity = setup.registry.async_update_entity
+
+    def counted(entity_id: str, **values: Any) -> EntityEntryTest:
+        updates.append(entity_id)
+        return update_entity(entity_id, **values)
+    setup.registry.async_update_entity = counted  # type: ignore[method-assign]
+    await setup.service.apply_all_overridden()
+    assert setup.device_of("sensor.temp") == "own1"
+    assert updates == ["sensor.temp"]
+    setup.registry.entities["sensor.temp"] = replace(setup.registry.entities["sensor.temp"], device_id="hue1")
+    await setup.service.handle_returned("sensor.temp")
+    assert setup.device_of("sensor.temp") == "own1"
+
+
 async def test_api_answers(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     connection = ConnectionTest()

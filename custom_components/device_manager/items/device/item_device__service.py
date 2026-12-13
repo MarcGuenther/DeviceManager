@@ -255,12 +255,16 @@ class ServiceDevice(Service):
         await self._run(work)
 
     async def handle_returned(self, device_id: str) -> None:
-        """Gerät mit derselben ID wieder in HA: Kategorie, Besitzer usw. gelten wieder."""
+        """Gerät mit derselben ID wieder in HA: Kategorie, Besitzer usw. gelten wieder.
+
+        Die Integration hat es neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
+        """
         async def work() -> None:
             device = self._save_load_adapter_device.load(device_id)
             if device.get(_KEY.DELETED_AT) is not None:
                 device.restore()
                 self._save_load_adapter_device.save(device)
+            self._save_load_adapter_device.apply_overridden(device)
         await self._run(work)
 
     async def handle_info_changed(self,
@@ -271,9 +275,10 @@ class ServiceDevice(Service):
         Nur überschriebene Werte zählen, und nur wenn HA nicht schon unseren
         Sollwert zeigt (unsere eigene Änderung als Event). Dann erst
         ``ConflictGuard.register``: Bei ``True`` wird der neue Wert das
-        Original und der Sollwert geht zurück nach HA; ist das Gerät
-        aufgegeben, bleibt der fremde Wert stehen und beim ersten Mal kommt
-        eine Nachricht (3.14.2).
+        Original und der Sollwert geht zurück nach HA, auch wenn das Original
+        gleich bleibt (Soll gegen Ist, 3.14.3); ist das Gerät aufgegeben,
+        bleibt der fremde Wert stehen und beim ersten Mal kommt eine
+        Nachricht (3.14.2).
         """
         async def work() -> None:
             device = self._save_load_adapter_device.load(device_id)
@@ -300,6 +305,17 @@ class ServiceDevice(Service):
                 device.accept_external_info(key,
                                             value)
             self._save_load_adapter_device.save(device)
+            self._save_load_adapter_device.apply_overridden(device)
+        await self._run(work)
+
+    async def apply_all_overridden(self) -> None:
+        """Nach dem Start einmal Soll gegen Ist für alle Geräte (3.14.3).
+
+        Integrationen setzen ihre Werte, bevor unsere Listener laufen.
+        """
+        async def work() -> None:
+            for device in self._save_load_adapter_device.load_all():
+                self._save_load_adapter_device.apply_overridden(device)
         await self._run(work)
 
     async def handle_area_changed(self, device_id: str) -> None:

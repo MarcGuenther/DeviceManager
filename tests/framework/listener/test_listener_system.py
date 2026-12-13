@@ -41,7 +41,7 @@ class Hook:
         self.callback()
 
 
-async def test_start_waits_for_ha_then_listeners_then_maintenance() -> None:
+async def test_start_waits_for_ha_then_listeners_then_apply_then_maintenance() -> None:
     log: list[str] = []
     tasks: list[asyncio.Task[None]] = []
 
@@ -49,6 +49,9 @@ async def test_start_waits_for_ha_then_listeners_then_maintenance() -> None:
         task = asyncio.create_task(coro)
         tasks.append(task)
         return task
+
+    async def apply() -> None:
+        log.append("apply")
 
     async def purge() -> None:
         log.append("purge")
@@ -59,16 +62,17 @@ async def test_start_waits_for_ha_then_listeners_then_maintenance() -> None:
     system = ListenerSystem(create_task=create_task,
                             listen_started=started.listen,
                             listen_daily=daily.listen,
+                            started=(apply,),
                             maintenance=(failing, purge),
                             listeners=(ListenerTest(log),))
     system.start()
     assert log == []
     started.fire()
     await asyncio.gather(*tasks)
-    assert log == ["start", "purge"]
+    assert log == ["start", "apply", "purge"]
     daily.fire()
     await asyncio.gather(*tasks)
-    assert log == ["start", "purge", "purge"]
+    assert log == ["start", "apply", "purge", "purge"]
     system.stop()
     assert log[-1] == "stop"
     assert started.callback is None and daily.callback is None
