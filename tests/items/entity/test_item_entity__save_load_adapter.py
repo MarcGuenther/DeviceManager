@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRule, ErrorSource
+from custom_components.device_manager.framework.ha import EnumRegistryEntryDisabler
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.entity import EntityMemberKey, SaveLoadAdapterEntity, conflict_key
 from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden
@@ -117,6 +118,12 @@ def test_registry_id_only_visible_id_is_not_found(setup: Setup) -> None:
     assert not setup.adapter.exists("sensor.temp")
     with pytest.raises(ErrorNotFound):
         setup.adapter.load("sensor.temp")
+
+
+def test_disabled_by_becomes_our_enum(setup: Setup) -> None:
+    setup.registry.entities["sensor.temp"] = replace(TEMP, disabled_by="device")
+    assert setup.adapter.load("r1").get(KEY.DISABLED_BY) is EnumRegistryEntryDisabler.DEVICE
+    assert setup.adapter.load("r2").get(KEY.DISABLED_BY) is None
 
 
 def test_load_by_entity_ids_and_device(setup: Setup) -> None:

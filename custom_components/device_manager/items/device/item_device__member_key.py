@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Final
 
+from ...framework.ha import EnumDeviceEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 from ..info.info import Info
 
@@ -26,8 +27,8 @@ class DeviceMemberKey:
                                                      name="configuration_url")
     LABEL_IDS: Final = MemberKey[frozenset[str]](source=_HA,
                                                  name="label_ids")
-    DISABLED_BY: Final = MemberKey[str | None](source=_HA,
-                                               name="disabled_by")
+    DISABLED_BY: Final = MemberKey[EnumDeviceEntryDisabler | None](source=_HA,
+                                                                   name="disabled_by")
     INTEGRATION_ID: Final = MemberKey[str | None](source=_HA,
                                                   name="integration_id")
 

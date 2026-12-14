@@ -9,7 +9,7 @@ from ...const import DOMAIN
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE, JsonValueType
 from ...framework.error import ErrorNotFound, ErrorSource
-from ...framework.ha import ConfigEntries, DeviceEntry, DeviceRegistry
+from ...framework.ha import ConfigEntries, DeviceEntry, DeviceRegistry, EnumDeviceEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey
 from ...framework.naming import checked_name
 from ...framework.save_load_adapter import SaveLoadAdapter
@@ -234,7 +234,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
                           via_device_id=None if entry is None else entry.via_device_id,
                           configuration_url=None if entry is None else entry.configuration_url,
                           label_ids=frozenset() if entry is None else frozenset(entry.labels),
-                          disabled_by=None if entry is None else entry.disabled_by,
+                          disabled_by=_disabled_by(entry),
                           integration_id=integration_id,
                           category_id=_str_nullable(data, _KEY.CATEGORY_ID),
                           merged_into_id=_str_nullable(data, _KEY.MERGED_INTO_ID),
@@ -277,6 +277,13 @@ def _info(entry: DeviceEntry | None,
     if key.name in data:
         return CONVERTER_JSON_INFO.from_json(data[key.name])
     return InfoIntegration(value)
+
+
+def _disabled_by(entry: DeviceEntry | None) -> EnumDeviceEntryDisabler | None:
+    """HA liefert sein eigenes ``DeviceEntryDisabler``; wir übernehmen den Wert in unser Enum."""
+    if entry is None or entry.disabled_by is None:
+        return None
+    return EnumDeviceEntryDisabler(entry.disabled_by)
 
 
 def _str_nullable(data: dict[str, JsonValueType],

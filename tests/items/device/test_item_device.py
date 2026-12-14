@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from custom_components.device_manager.framework.error import ErrorRule
+from custom_components.device_manager.framework.ha import EnumDeviceEntryDisabler
 from custom_components.device_manager.framework.item import EnumMemberSource, MemberKey
 from custom_components.device_manager.const import DELETED_KEEP_DAYS
 from custom_components.device_manager.items.device import DeviceMemberKey, ItemDevice
@@ -19,7 +20,7 @@ def _device(*,
             name_by_user: str | None = None,
             area_id: str | None = "kueche",
             label_ids: frozenset[str] = frozenset({"a"}),
-            disabled_by: str | None = None,
+            disabled_by: EnumDeviceEntryDisabler | None = None,
             sub_area_id: str | None = None,
             deleted_at: datetime | None = None,
             manufacturer: Info | None = None) -> ItemDevice:
@@ -95,20 +96,20 @@ def test_enable_disable() -> None:
     device = _device()
     device.disable()
     assert device.disabled
-    assert device.get(KEY.DISABLED_BY) == "user"
+    assert device.get(KEY.DISABLED_BY) is EnumDeviceEntryDisabler.USER
     device.enable()
     assert not device.disabled
 
 
 def test_disable_keeps_existing_reason() -> None:
-    device = _device(disabled_by="integration")
+    device = _device(disabled_by=EnumDeviceEntryDisabler.INTEGRATION)
     device.disable()
-    assert device.get(KEY.DISABLED_BY) == "integration"
+    assert device.get(KEY.DISABLED_BY) is EnumDeviceEntryDisabler.INTEGRATION
     assert not device.changes(EnumMemberSource.HA)
 
 
 def test_enable_blocked_by_config_entry() -> None:
-    device = _device(disabled_by="config_entry")
+    device = _device(disabled_by=EnumDeviceEntryDisabler.CONFIG_ENTRY)
     assert not device.can_enable
     with pytest.raises(ErrorRule) as caught:
         device.enable()

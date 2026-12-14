@@ -442,6 +442,8 @@ custom_components/device_manager/
 │       ├── device_entry.py                         class DeviceEntry    (Protocol)
 │       ├── device_registry.py                      class DeviceRegistry (Protocol)
 │       ├── event.py                                class Event          (Protocol)
+│       ├── enum_device_entry_disabler.py           class EnumDeviceEntryDisabler (StrEnum, Abbild von DeviceEntryDisabler)
+│       ├── enum_registry_entry_disabler.py         class EnumRegistryEntryDisabler (StrEnum, Abbild von RegistryEntryDisabler)
 │       ├── event_bus.py                            class EventBus       (Protocol)
 │       ├── entity_registry_ha.py                   class EntityRegistryHa (übersetzt entity_category, nicht exportiert)
 │       ├── event_bus_ha.py                         class EventBusHa     (hass.bus, nicht exportiert)
@@ -1029,7 +1031,7 @@ DeviceMemberKey                                    items/device/item_device__mem
                MemberKey[str | None]               VIA_DEVICE_ID
                MemberKey[str | None]               CONFIGURATION_URL
                MemberKey[frozenset[str]]           LABEL_IDS
-               MemberKey[str | None]               DISABLED_BY
+               MemberKey[EnumDeviceEntryDisabler | None] DISABLED_BY
                MemberKey[str | None]               INTEGRATION_ID
     DM:        MemberKeySettable[str | None]       CATEGORY_ID
                MemberKey[str | None]               MERGED_INTO_ID
@@ -1086,7 +1088,7 @@ Alles, was mehrere Quellen verbindet.
 | `via_device_id` | `str \| None` | „Verbunden über“ ein anderes Gerät |
 | `configuration_url` | `str \| None` | Link zur Konfiguration |
 | `label_ids` | `frozenset[str]` | Labels in HA |
-| `disabled_by` | `str \| None` | Wer deaktiviert hat: `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
+| `disabled_by` | `EnumDeviceEntryDisabler \| None` | Wer deaktiviert hat (nur der Grund, nicht welcher Nutzer): `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
 | `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `config_entry_id`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
 
 Fehlt das Gerät in HA (`exists` ist `False`), sind diese Member leer.
@@ -1126,7 +1128,7 @@ user_labels = device.get(DeviceMemberKey.LABEL_IDS) - managed
 | `exists` | Gibt es das Gerät gerade in HA? Kein Member: der `SaveLoadAdapterDevice` übergibt es im Konstruktor, je nachdem, ob er einen HA-Eintrag findet |
 | `is_own` | Vom Device Manager selbst angelegt: `integration_id` ist `device_manager` (`DOMAIN` aus `const.py`) |
 | `can_delete` | Darf gelöscht werden? Nur eigene Geräte |
-| `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `config_entry`); dann muss erst die Integration in HA aktiviert werden |
+| `can_enable` | Darf aktiviert werden? Nicht, wenn der Integrationseintrag deaktiviert ist (`disabled_by` = `EnumDeviceEntryDisabler.CONFIG_ENTRY`); dann muss erst die Integration in HA aktiviert werden |
 
 **Frei setzbar** mit `set(key, value)` (`MemberKeySettable`): `AREA_ID`. Steht
 das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
@@ -1137,7 +1139,7 @@ das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
 - `rename(name)` / `reset_name()` – ändert `name_by_user`; bei eigenen
   Geräten den Namen selbst
 - `add_labels(label_ids)` / `remove_labels(label_ids)` – ändert `label_ids`
-- `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `user`);
+- `enable()` / `disable()` – ändert `disabled_by` (`None` bzw. `EnumDeviceEntryDisabler.USER`);
   `enable()` nur, wenn `can_enable`, sonst `ErrorRule("enable_blocked")`
   (siehe 1.10). `disable()` lässt einen vorhandenen Grund stehen (z. B.
   `config_entry`), sonst ginge verloren, dass erst die Integration
@@ -1444,7 +1446,7 @@ EntityMemberKey                                    items/entity/item_entity__mem
                MemberKey[str | None]               ICON
                MemberKey[str | None]               ORIGINAL_ICON
                MemberKey[frozenset[str]]           LABEL_IDS
-               MemberKey[str | None]               DISABLED_BY
+               MemberKey[EnumRegistryEntryDisabler | None] DISABLED_BY
                MemberKey[str | None]               HIDDEN_BY
     DM:        MemberKeySettable[bool]             DEVICE_PINNED
                MemberKey[datetime | None]          DELETED_AT
@@ -1529,7 +1531,8 @@ ListenerEntity  : Listener                         items/entity/item_entity__lis
 | `name` / `original_name` | `str \| None` | Vom Nutzer vergebener Name / Name der Integration |
 | `icon` / `original_icon` | `str \| None` | Vom Nutzer vergebenes Icon / Icon der Integration |
 | `label_ids` | `frozenset[str]` | Labels in HA (eigene und gepflegte, wie beim Gerät) |
-| `disabled_by` / `hidden_by` | `str \| None` | Wer deaktiviert bzw. ausgeblendet hat; `None` = aktiv bzw. sichtbar |
+| `disabled_by` | `EnumRegistryEntryDisabler \| None` | Wer deaktiviert hat: `user`, `integration`, `config_entry`, `device` (Gerät deaktiviert), `hass`; `None` = aktiv |
+| `hidden_by` | `str \| None` | Wer ausgeblendet hat; `None` = sichtbar |
 
 `display_name` = `name`, sonst `original_name`; `display_icon` ebenso.
 Umbenennen, Aktivieren und Ausblenden kann das Panel heute nicht; die Member
@@ -3477,7 +3480,7 @@ per Injection:
   nachgeschlagen wird über `async_get`; den Zugriff über die ID als
   Verzeichnis hat HA abgekündigt (Warnung im Log, 0.18.5). Ebenso liest
   `_integration_of` am Gerät `config_entry_id`, nicht das abgekündigte
-  `primary_config_entry`. `disabled_by` nimmt HA bei Geräten als Text an
+  `primary_config_entry`. `disabled_by` nimmt HA bei Geräten als Text an, also auch als `EnumDeviceEntryDisabler`
   (in HA getestet, 0.18.7).
   `maintenance` = `purge_expired` von
   Gerät und Entität, Versionsnummer aus `async_get_integration`,
@@ -3883,7 +3886,7 @@ DeviceMemberKey                                    items/device/item_device__mem
                MemberKey[str | None]               VIA_DEVICE_ID
                MemberKey[str | None]               CONFIGURATION_URL
                MemberKey[frozenset[str]]           LABEL_IDS
-               MemberKey[str | None]               DISABLED_BY
+               MemberKey[EnumDeviceEntryDisabler | None] DISABLED_BY
                MemberKey[str | None]               INTEGRATION_ID
     DM:        MemberKeySettable[str | None]       CATEGORY_ID
                MemberKey[str | None]               MERGED_INTO_ID
@@ -3900,8 +3903,6 @@ DeviceMemberKey                                    items/device/item_device__mem
                tuple[MemberKey[Info], ...]         INFOS
 
 ItemDevice  : Item                                 items/device/item_device.py
-    Konstanten: str                                DISABLED_BY_USER = "user"
-               str                                 DISABLED_BY_CONFIG_ENTRY = "config_entry"
     Konstruktor: bool                              exists (kein Member)
     Getter:    str | None                          effective_area
                str                                 display_name
@@ -3980,7 +3981,7 @@ EntityMemberKey                                    items/entity/item_entity__mem
                MemberKey[str | None]               ICON
                MemberKey[str | None]               ORIGINAL_ICON
                MemberKey[frozenset[str]]           LABEL_IDS
-               MemberKey[str | None]               DISABLED_BY
+               MemberKey[EnumRegistryEntryDisabler | None] DISABLED_BY
                MemberKey[str | None]               HIDDEN_BY
     DM:        MemberKeySettable[bool]             DEVICE_PINNED
                MemberKey[datetime | None]          DELETED_AT

@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from .device_entry import DeviceEntry
+from .enum_device_entry_disabler import EnumDeviceEntryDisabler
 
 
 class DeviceRegistry(Protocol):
@@ -14,9 +15,9 @@ class DeviceRegistry(Protocol):
     im Event-Loop aufrufbar. Bei ``async_update_device`` ändern sich nur die
     übergebenen Werte; ungültige Werte → ``ValueError``.
 
-    ``disabled_by`` ist in HA ein ``DeviceEntryDisabler`` (``StrEnum``); wir
-    übergeben den Text (``"user"``). In HA getestet (2026-12-14, 0.18.7):
-    angenommen, keine Warnung im Protokoll.
+    ``disabled_by`` ist in HA ein ``DeviceEntryDisabler``; wir übergeben unser
+    ``EnumDeviceEntryDisabler`` (ein ``StrEnum``, für HA wie Text). Text in HA
+    getestet (2026-12-14, 0.18.7): angenommen, keine Warnung im Protokoll.
     """
 
     @property
@@ -39,7 +40,7 @@ class DeviceRegistry(Protocol):
                             device_id: str,
                             *,
                             area_id: str | None = ...,
-                            disabled_by: str | None = ...,
+                            disabled_by: EnumDeviceEntryDisabler | None = ...,
                             hw_version: str | None = ...,
                             labels: set[str] = ...,
                             manufacturer: str | None = ...,

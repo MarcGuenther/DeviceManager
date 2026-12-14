@@ -7,7 +7,7 @@ from typing import Any, Final, override
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.converter import CONVERTER_JSON_BOOL, CONVERTER_JSON_DATETIME_NULLABLE, JsonValueType
 from ...framework.error import ErrorNotFound, ErrorSource
-from ...framework.ha import EntityEntry, EntityRegistry
+from ...framework.ha import EntityEntry, EntityRegistry, EnumRegistryEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey
 from ...framework.save_load_adapter import SaveLoadAdapter
 from ...framework.source import EnumSourceFileSection, SourceFile
@@ -190,12 +190,19 @@ def _from_sources(id: str,
                       icon=None if entry is None else entry.icon,
                       original_icon=None if entry is None else entry.original_icon,
                       label_ids=frozenset() if entry is None else frozenset(entry.labels),
-                      disabled_by=None if entry is None else entry.disabled_by,
+                      disabled_by=_disabled_by(entry),
                       hidden_by=None if entry is None else entry.hidden_by,
                       device_pinned=CONVERTER_JSON_BOOL.from_json(data.get(_KEY.DEVICE_PINNED.name, False)),
                       deleted_at=CONVERTER_JSON_DATETIME_NULLABLE.from_json(data.get(_KEY.DELETED_AT.name)),
                       device_id=infos[_KEY.DEVICE_ID],
                       entity_category=infos[_KEY.ENTITY_CATEGORY])
+
+
+def _disabled_by(entry: EntityEntry | None) -> EnumRegistryEntryDisabler | None:
+    """HA liefert sein eigenes ``RegistryEntryDisabler``; wir übernehmen den Wert in unser Enum."""
+    if entry is None or entry.disabled_by is None:
+        return None
+    return EnumRegistryEntryDisabler(entry.disabled_by)
 
 
 def _info(entry: EntityEntry | None,

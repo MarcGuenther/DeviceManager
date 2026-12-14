@@ -6,15 +6,13 @@ from typing import Final
 from ...const import DELETED_KEEP_DAYS, DOMAIN
 from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE
 from ...framework.error import ErrorRule
+from ...framework.ha import EnumDeviceEntryDisabler
 from ...framework.item import Item, Member, MemberKey
 from ...framework.naming import checked_name
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
 from ..info.info_overridden import InfoOverridden
 from .item_device__member_key import DeviceMemberKey
-
-DISABLED_BY_USER: Final = "user"
-DISABLED_BY_CONFIG_ENTRY: Final = "config_entry"
 
 
 class ItemDevice(Item):
@@ -61,7 +59,7 @@ class ItemDevice(Item):
     @property
     def can_enable(self) -> bool:
         """[HA] Nicht, solange der Integrationseintrag deaktiviert ist."""
-        return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
+        return self.get(DeviceMemberKey.DISABLED_BY) != EnumDeviceEntryDisabler.CONFIG_ENTRY
 
     @property
     def is_merged(self) -> bool:
@@ -80,7 +78,7 @@ class ItemDevice(Item):
                  via_device_id: str | None,
                  configuration_url: str | None,
                  label_ids: frozenset[str],
-                 disabled_by: str | None,
+                 disabled_by: EnumDeviceEntryDisabler | None,
                  integration_id: str | None,
                  category_id: str | None,
                  merged_into_id: str | None,
@@ -154,7 +152,7 @@ class ItemDevice(Item):
     def disable(self) -> None:
         """[HA] Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
         if not self.disabled:
-            self._member(DeviceMemberKey.DISABLED_BY).set(DISABLED_BY_USER)
+            self._member(DeviceMemberKey.DISABLED_BY).set(EnumDeviceEntryDisabler.USER)
 
     def is_expired(self, now: datetime) -> bool:
         """[DM] Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""

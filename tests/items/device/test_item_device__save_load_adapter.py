@@ -11,6 +11,7 @@ import pytest
 
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorSource
+from custom_components.device_manager.framework.ha import EnumDeviceEntryDisabler
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice, conflict_key
 from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden, InfoOwn
@@ -141,6 +142,19 @@ def test_load_combines_ha_and_file(setup: Setup) -> None:
     assert device.get(KEY.DELETED_AT) == datetime(2026, 12, 1, 10, tzinfo=UTC)
     assert device.get(KEY.MANUFACTURER) == InfoIntegration("Signify")
     assert device.get(KEY.MODEL) == InfoOverridden("Hue Bulb", original="LCT001")
+
+
+def test_disabled_by_becomes_our_enum(setup: Setup) -> None:
+    setup.registry.entries["hue1"] = replace(HUE, disabled_by="user")
+    assert setup.adapter.load("hue1").get(KEY.DISABLED_BY) is EnumDeviceEntryDisabler.USER
+    assert setup.adapter.load("own1").get(KEY.DISABLED_BY) is None
+
+
+def test_disable_writes_enum_to_ha(setup: Setup) -> None:
+    device = setup.adapter.load("hue1")
+    device.disable()
+    setup.adapter.save(device)
+    assert setup.registry.updates == [("hue1", {"disabled_by": EnumDeviceEntryDisabler.USER})]
 
 
 def test_own_device_gets_info_own(setup: Setup) -> None:

@@ -8,7 +8,8 @@ class DeviceEntry(Protocol):
     """Strukturelles Interface (C#: ``interface IDeviceEntry``), nur lesend.
 
     HAs ``device_registry.DeviceEntry`` erfüllt es; Properties statt Felder,
-    damit es kovariant bleibt. ``disabled_by`` ist in HA ein ``StrEnum``.
+    damit es kovariant bleibt. ``disabled_by`` ist in HA ein eigenes ``StrEnum``; der SaveLoadAdapter
+    übersetzt es in ``EnumDeviceEntryDisabler``.
     """
 
     @property

@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Final
 
+from ...framework.ha import EnumRegistryEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 from ..info.info import Info
 
@@ -26,8 +27,8 @@ class EntityMemberKey:
                                                  name="original_icon")
     LABEL_IDS: Final = MemberKey[frozenset[str]](source=_HA,
                                                  name="label_ids")
-    DISABLED_BY: Final = MemberKey[str | None](source=_HA,
-                                               name="disabled_by")
+    DISABLED_BY: Final = MemberKey[EnumRegistryEntryDisabler | None](source=_HA,
+                                                                     name="disabled_by")
     HIDDEN_BY: Final = MemberKey[str | None](source=_HA,
                                              name="hidden_by")
 

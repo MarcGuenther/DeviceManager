@@ -6,6 +6,7 @@ from typing import Final
 from ...const import DELETED_KEEP_DAYS
 from ...framework.converter import CONVERTER_JSON_BOOL, CONVERTER_JSON_DATETIME_NULLABLE
 from ...framework.error import ErrorRule
+from ...framework.ha import EnumRegistryEntryDisabler
 from ...framework.item import Item, Member, MemberKey
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
@@ -31,7 +32,7 @@ class ItemEntity(Item):
                  icon: str | None,
                  original_icon: str | None,
                  label_ids: frozenset[str],
-                 disabled_by: str | None,
+                 disabled_by: EnumRegistryEntryDisabler | None,
                  hidden_by: str | None,
                  device_pinned: bool,
                  deleted_at: datetime | None,

@@ -9,7 +9,8 @@ class EntityEntry(Protocol):
 
     HAs ``entity_registry.RegistryEntry`` erfüllt es; Properties statt Felder,
     damit es kovariant bleibt. ``disabled_by``, ``hidden_by`` und
-    ``entity_category`` sind in HA ``StrEnum``.
+    ``entity_category`` sind in HA ``StrEnum``; ``disabled_by`` übersetzt der
+    SaveLoadAdapter in ``EnumRegistryEntryDisabler``.
     """
 
     @property

@@ -13,6 +13,8 @@ from .device_entry import DeviceEntry
 from .device_registry import DeviceRegistry
 from .entity_entry import EntityEntry
 from .entity_registry import EntityRegistry
+from .enum_device_entry_disabler import EnumDeviceEntryDisabler
+from .enum_registry_entry_disabler import EnumRegistryEntryDisabler
 from .event import Event
 from .event_bus import EventBus
 from .floor_entry import FloorEntry
@@ -30,6 +32,8 @@ __all__ = ["AreaEntry",
            "DeviceRegistry",
            "EntityEntry",
            "EntityRegistry",
+           "EnumDeviceEntryDisabler",
+           "EnumRegistryEntryDisabler",
            "Event",
            "EventBus",
            "FloorEntry",
