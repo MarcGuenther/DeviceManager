@@ -763,9 +763,23 @@ Lock, siehe 3.3). Wer liest, schreibt
 nicht: Das Aufräumen, das heute beim Aufbau der Panel-Daten passiert
 (`store.async_cleanup`), übernehmen Syncs bzw. `handle_removed`.
 
-**Kosten:** Nach jeder Work läuft der vollständige Abgleich (wie heute). Bei
-den Gerätezahlen eines Haushalts unkritisch; ein Überspringen einzelner
-Syncs wird erst eingebaut, wenn es nötig ist.
+**Kosten:** Nach jeder Work läuft der vollständige Abgleich (wie heute).
+Ausnahme: Ereignis-Handler laufen über `_run_if_changed` und lassen Syncs und
+Event aus, wenn ihre Work nichts geändert hat (3.3). Gemessen in einer
+echten Installation (0.18.7): ein Durchlauf mit allen Syncs 0,024 s.
+**Entschieden:** Ein gezielter Abgleich (nur die betroffenen Syncs oder
+Items) wird nicht gebaut; bei diesen Zeiten lohnt er die zusätzliche
+Fehlerquelle nicht.
+
+**Debug-Ausgaben:** Mit `logger.set_level` auf
+`custom_components.device_manager: debug` schreibt der Device Manager je
+Durchlauf eine Zeile `Durchlauf <Service>.<Methode>: work …s, SyncEntity
+…s, … SyncLabel …s, gesamt …s` (`Service._finish`; ein Durchlauf ohne
+Änderung über `_run_if_changed` schreibt keine), je gespeichertem Item
+`Speichern <Item> <id>: <Änderungen>` (`SaveLoadAdapter.save`, die Liste
+wird nur bei Debug zusammengesetzt, `isEnabledFor`) und beim Angleichen der
+überschriebenen Infos `Soll gegen Ist Gerät|Entität <id>: <Werte aus HA>`.
+Gebaut, um den blockierten Start zu finden (0.18.3).
 
 <br>
 
@@ -1073,7 +1087,7 @@ Alles, was mehrere Quellen verbindet.
 | `configuration_url` | `str \| None` | Link zur Konfiguration |
 | `label_ids` | `frozenset[str]` | Labels in HA |
 | `disabled_by` | `str \| None` | Wer deaktiviert hat: `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
-| `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `primary_config_entry`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
+| `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `config_entry_id`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
 
 Fehlt das Gerät in HA (`exists` ist `False`), sind diese Member leer.
 
@@ -2313,6 +2327,15 @@ Getter. Dann vergleicht `SyncLabel` mit den vorhandenen gepflegten Labels
 5. Jedes Gerät trägt genau seine gepflegten Labels; normale Labels bleiben
    unberührt.
 
+**Geräte einmal je Lauf laden (0.18.7):** `run()` lädt die vorhandenen Geräte
+einmal (`_load_devices()`) und gibt sie an `_wanted`, `_drop` und
+`_place_devices` weiter, statt sie in jedem Schritt neu zu lesen.
+**Ausnahme:** Löscht `_drop` ein selbst angelegtes Label, nimmt HA es sofort
+von allen Geräten; die geladenen Geräte tragen dann noch die alte ID, und
+Schritt 5 würde sie zurückschreiben. Deshalb meldet `_drop`, ob es gelöscht
+hat, und `run()` lädt die Geräte in dem Fall neu (Test
+`test_deleted_label_is_not_written_back_with_new_label`).
+
 <br>
 
 #### 2.8.3 Gepflegtes Label in HA gelöscht
@@ -2479,7 +2502,8 @@ SaveLoadAdapterDevice                              items/device/item_device__sav
 ```
 
 - **`ConfigEntries`** (Festgelegt in der Umsetzung): HA nennt am Gerät nur
-  die ID des Integrationseintrags (`primary_config_entry`). Den Namen der
+  die ID des Integrationseintrags (`config_entry_id`; das frühere
+  `primary_config_entry` hat HA abgekündigt). Den Namen der
   Integration (`integration_id`, z. B. `hue`) liefert erst
   `config_entries.async_get_entry(id).domain`. Protocols `ConfigEntries` /
   `ConfigEntry` in `framework/ha/`.
@@ -2681,7 +2705,16 @@ Item  (abstrakt)                                   framework/item/item.py
   class MemberKey[T]:
       source: EnumMemberSource
       name: str
+      _hash: int = field(init=False, repr=False, compare=False)
   ```
+
+  Den Hash berechnet `__post_init__` einmal; `__hash__` gibt ihn nur zurück.
+  Schlüssel werden in jedem Durchlauf tausendfach in Dicts nachgeschlagen,
+  der von `dataclass` erzeugte Hash rechnete jedes Mal neu (0.18.7:
+  `SyncLabel` bei 400 Geräten von 0,035 s auf 0,017 s, zusammen mit dem
+  einmaligen Laden der Geräte, 2.8.2). Gleichheit bleibt bei Quelle und
+  Name; `MemberKeySettable` erbt den Hash (`eq=False`, sonst erzeugt
+  `dataclass` ihn neu).
 
 - **`MemberKeySettable[T]`** (Ableitung von `MemberKey[T]`, ohne eigene
   Felder) kennzeichnet Member **ohne Regeln**: Nur sie nimmt `set(key,
@@ -2690,7 +2723,7 @@ Item  (abstrakt)                                   framework/item/item.py
   (C#: Eigenschaft mit öffentlichem `set` statt `private set`).
 
   ```python
-  @dataclass(frozen=True, kw_only=True)
+  @dataclass(frozen=True, kw_only=True, eq=False)
   class MemberKeySettable[T](MemberKey[T]):
       pass
   ```
@@ -3440,6 +3473,12 @@ per Injection:
   `device_manager.py` erledigen das. Entitäten-Registry = `EntityRegistryHa`:
   HA lehnt `entity_category` als Text ab, die Hülle macht daraus ein
   `EntityCategory`; Items und SaveLoadAdapter bleiben beim Text.
+  Geräte-Registry: `devices` wird nur durchlaufen (`Iterable[DeviceEntry]`),
+  nachgeschlagen wird über `async_get`; den Zugriff über die ID als
+  Verzeichnis hat HA abgekündigt (Warnung im Log, 0.18.5). Ebenso liest
+  `_integration_of` am Gerät `config_entry_id`, nicht das abgekündigte
+  `primary_config_entry`. `disabled_by` nimmt HA bei Geräten als Text an
+  (in HA getestet, 0.18.7).
   `maintenance` = `purge_expired` von
   Gerät und Entität, Versionsnummer aus `async_get_integration`,
   Integrationsnamen aus `async_get_integrations`; `ConflictGuard(5, 30)`.
