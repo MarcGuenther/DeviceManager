@@ -3,10 +3,10 @@
 from datetime import datetime, timedelta
 from typing import Final
 
+from ...const import DELETED_KEEP_DAYS
 from ...framework.converter import CONVERTER_JSON_BOOL, CONVERTER_JSON_DATETIME_NULLABLE
 from ...framework.error import ErrorRule
 from ...framework.item import Item, Member, MemberKey
-from ..device.item_device import DELETED_KEEP_DAYS
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
 from ..info.info_overridden import InfoOverridden

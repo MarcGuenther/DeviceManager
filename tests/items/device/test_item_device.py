@@ -6,7 +6,8 @@ import pytest
 
 from custom_components.device_manager.framework.error import ErrorRule
 from custom_components.device_manager.framework.item import EnumMemberSource, MemberKey
-from custom_components.device_manager.items.device import DELETED_KEEP_DAYS, DeviceMemberKey, ItemDevice
+from custom_components.device_manager.const import DELETED_KEEP_DAYS
+from custom_components.device_manager.items.device import DeviceMemberKey, ItemDevice
 from custom_components.device_manager.items.info import Info, InfoIntegration, InfoOverridden, InfoOwn
 
 KEY = DeviceMemberKey

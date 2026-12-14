@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Final
 
-from ...const import DOMAIN
+from ...const import DELETED_KEEP_DAYS, DOMAIN
 from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE
 from ...framework.error import ErrorRule
 from ...framework.item import Item, Member, MemberKey
@@ -13,7 +13,6 @@ from ..info.info import Info
 from ..info.info_overridden import InfoOverridden
 from .item_device__member_key import DeviceMemberKey
 
-DELETED_KEEP_DAYS: Final = 30
 DISABLED_BY_USER: Final = "user"
 DISABLED_BY_CONFIG_ENTRY: Final = "config_entry"
 

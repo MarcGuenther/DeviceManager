@@ -1163,7 +1163,7 @@ das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
 | Getter | Bedeutung |
 |---|---|
 | `is_merged` | Ist in ein anderes Gerät zusammengefasst (`merged_into_id` ist gesetzt) |
-| `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30`. `now` wird übergeben, damit sich die Frist testen lässt. |
+| `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30` aus `const.py` (gilt auch für Entitäten). `now` wird übergeben, damit sich die Frist testen lässt. |
 
 **Frei setzbar** mit `set(key, value)` (`MemberKeySettable`, `None` =
 leeren): `CATEGORY_ID`, `PERSON_ID`, `SUB_AREA_ID`, `DESCRIPTION`. Ob die verwiesene Kategorie, Person oder der
@@ -3900,8 +3900,7 @@ DeviceMemberKey                                    items/device/item_device__mem
                tuple[MemberKey[Info], ...]         INFOS
 
 ItemDevice  : Item                                 items/device/item_device.py
-    Konstanten: int                                DELETED_KEEP_DAYS = 30
-               str                                 DISABLED_BY_USER = "user"
+    Konstanten: str                                DISABLED_BY_USER = "user"
                str                                 DISABLED_BY_CONFIG_ENTRY = "config_entry"
     Konstruktor: bool                              exists (kein Member)
     Getter:    str | None                          effective_area
