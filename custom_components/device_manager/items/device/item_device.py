@@ -19,10 +19,7 @@ DISABLED_BY_CONFIG_ENTRY: Final = "config_entry"
 
 
 class ItemDevice(Item):
-    """``id`` ist die Geräte-ID von HA; baut nur ``SaveLoadAdapterDevice``.
-
-    Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
-    """
+    """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
 
     # new
     # region
@@ -49,6 +46,10 @@ class ItemDevice(Item):
                  sw_version: Info,
                  hw_version: Info,
                  serial_number: Info) -> None:
+        """Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die Geräte-ID von HA.
+
+        Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
+        """
         super().__init__(id=id)
         self._exists: Final = exists
         self._add_member(DeviceMemberKey.NAME, name)
