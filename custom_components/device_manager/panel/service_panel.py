@@ -117,9 +117,10 @@ class ServicePanel(Service):
     async def overview(self) -> _Json:
         """⇄-Übersicht im heutigen Format: alles, was der Device Manager in HA überschreibt.
 
-        Je Gerät: überschriebene Infos, festgehaltene Entitäten, zusammengefasste
-        Quellen samt der Entitäten, die dadurch hier hängen. Dazu Entitäten mit
-        überschriebener Kategorie und die leeren (zusammengefassten) Geräte.
+        Je Gerät: überschriebene Infos, zusammengefasste Quellen und jede
+        überschriebene Entität, die jetzt hier hängt, genau einmal (Gerät und
+        Kategorie in einer Zeile). ``entities``: nur solche ohne Gerät. Dazu
+        die leeren (zusammengefassten) Geräte.
         Überschreiben ist immer an (3.14.3), ``status.active`` deshalb ``True``.
         """
         async with self._lock:
@@ -139,32 +140,28 @@ class ServicePanel(Service):
                 target_id = device.get(_DEV.MERGED_INTO_ID)
                 if target_id is not None:
                     sources.setdefault(target_id, []).append(device.id)
-            pinned: dict[str, list[ItemEntity]] = {}
-            merged: dict[str, list[ItemEntity]] = {}
-            for entity in entities:
+            # Jede überschriebene Entität genau einmal: am Gerät, an dem sie jetzt hängt
+            at_device: dict[str, list[JsonValueType]] = {}
+            other: list[JsonValueType] = []
+            for entity in sorted(entities, key=lambda item: (item.display_name or "").casefold()):
+                if not any(isinstance(entity.get(key), InfoOverridden) for key in _ENT.INFOS):
+                    continue
+                note(entity.home_device_id)
                 device_id = entity.get(_ENT.DEVICE_ID).value
-                if entity.get(_ENT.DEVICE_PINNED) and device_id is not None:
-                    pinned.setdefault(device_id, []).append(entity)
-                elif isinstance(entity.get(_ENT.DEVICE_ID), InfoOverridden) and device_id is not None:
-                    merged.setdefault(device_id, []).append(entity)
+                row = self._entity_row(entity)
+                if device_id is None:
+                    other.append(row)
+                else:
+                    at_device.setdefault(device_id, []).append(row)
             shown = [device for device in devices.values()
                      if device.is_own and device.exists
-                     or device.id in sources or device.id in pinned
+                     or device.id in sources or device.id in at_device
                      or any(isinstance(device.get(key), InfoOverridden) for key in _DEV.INFOS)]
             rows: list[JsonValueType] = []
             for device in sorted(shown, key=lambda item: item.display_name.casefold()):
                 note(device.id)
                 for source_id in sources.get(device.id, []):
                     note(source_id)
-                merged_rows: list[JsonValueType] = []
-                for entity in merged.get(device.id, []):
-                    note(entity.home_device_id)
-                    merged_rows.append({**self._entity_row(entity, _ENT.DEVICE_ID),
-                                        "source_device_id": entity.home_device_id})
-                pinned_rows: list[JsonValueType] = []
-                for entity in pinned.get(device.id, []):
-                    note(entity.home_device_id)
-                    pinned_rows.append(self._entity_row(entity, _ENT.DEVICE_ID))
                 rows.append({"device_id": device.id,
                              "name": device.display_name,
                              "exists": device.exists,
@@ -175,17 +172,8 @@ class ServicePanel(Service):
                                                      self._save_load_adapter_device.ha_info(device.id, key))
                                          for key in _DEV.INFOS
                                          if isinstance(info := device.get(key), InfoOverridden)],
-                             "entities": pinned_rows,
-                             "sources": list[JsonValueType](sources.get(device.id, [])),
-                             "merged": merged_rows})
-            other: list[JsonValueType] = []
-            for entity in entities:
-                if isinstance(entity.get(_ENT.ENTITY_CATEGORY), InfoOverridden):
-                    other.append({"registry_id": entity.id,
-                                  "entity_id": entity.get(_ENT.ENTITY_ID) or None,
-                                  "name": entity.display_name,
-                                  "exists": entity.exists,
-                                  "changes": [self._entity_row(entity, _ENT.ENTITY_CATEGORY)]})
+                             "entities": at_device.get(device.id, []),
+                             "sources": list[JsonValueType](sources.get(device.id, []))})
             empty: list[JsonValueType] = []
             for target_id, source_ids in sources.items():
                 note(target_id)
@@ -211,17 +199,30 @@ class ServicePanel(Service):
                     "entities": other,
                     "names": names}
 
-    def _entity_row(self,
-                    entity: ItemEntity,
-                    key: MemberKey[Info]) -> _Json:
-        """Eine überschriebene Eigenschaft einer Entität mit Soll, Ist (aus HA) und Original."""
+    def _entity_row(self, entity: ItemEntity) -> _Json:
+        """Eine Zeile je überschriebener Entität: Gerät und Kategorie, je ``None`` oder Soll, Ist und Original.
+
+        ``merged``: Das Gerät kommt vom Zusammenfassen, nicht vom Verschieben.
+        """
+        device_info = entity.get(_ENT.DEVICE_ID)
         return {"registry_id": entity.id,
                 "entity_id": entity.get(_ENT.ENTITY_ID) or None,
                 "name": entity.display_name,
                 "exists": entity.exists,
-                **_change_row(key.name,
-                              entity.get(key),
-                              self._save_load_adapter_entity.ha_info(entity.id, key))}
+                "device": self._entity_change(entity, _ENT.DEVICE_ID),
+                "merged": isinstance(device_info, InfoOverridden) and not entity.get(_ENT.DEVICE_PINNED),
+                "category": self._entity_change(entity, _ENT.ENTITY_CATEGORY)}
+
+    def _entity_change(self,
+                       entity: ItemEntity,
+                       key: MemberKey[Info]) -> _Json | None:
+        """Soll, Ist (aus HA) und Original einer Eigenschaft; nicht überschrieben → ``None``."""
+        info = entity.get(key)
+        if not isinstance(info, InfoOverridden):
+            return None
+        return _change_row(key.name,
+                           info,
+                           self._save_load_adapter_entity.ha_info(entity.id, key))
 
     def _categories(self, settings: ItemSettings) -> list[JsonValueType]:
         """Baumreihenfolge (Eltern vor Kindern, Geschwister nach ``position``), Format wie heute.

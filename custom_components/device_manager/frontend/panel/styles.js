@@ -458,6 +458,8 @@ export const STYLES = `
   }
   .dt-skipped ul { margin: 4px 0 0; padding-left: 18px; }
   .dt-ok { color: var(--success-color, #43a047); --mdc-icon-size: 18px; }
+  /* ⇄ hinter dem Gerät einer Entität: durch Zusammenfassen dort */
+  .dt-flag { --mdc-icon-size: 14px; color: var(--secondary-text-color); vertical-align: middle; }
   .dt-warn { color: var(--warning-color, #ffa600); --mdc-icon-size: 18px; }
   .dt-warn-text { color: var(--warning-color, #ffa600); }
 

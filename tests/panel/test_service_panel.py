@@ -116,16 +116,20 @@ async def test_build_has_todays_structure(source_file: SourceFile) -> None:
 async def test_overview_lists_overrides_merges_and_pinned(source_file: SourceFile) -> None:
     service = _service(source_file)
     source_file.set_values(SECTION.DEVICES, "plug1", {"merged_into_id": "own1"})
+    source_file.set_values(SECTION.ENTITIES, "r1", {"entity_category": {"value": "diagnostic", "original": None}})
     source_file.set_values(SECTION.ENTITIES, "r2", {"entity_category": {"value": "config", "original": None}})
     data: Any = await service.overview()
-    assert data["status"] == {"active": True, "devices": 2, "entities": 2, "merges": 1, "originals": 3,
+    assert data["status"] == {"active": True, "devices": 2, "entities": 2, "merges": 1, "originals": 4,
                               "given_up": []}
     assert [row["device_id"] for row in data["devices"]] == ["own1", "hue1"]
     own, hue = data["devices"]
     assert hue["changes"] == [{"attr": "model", "desired": "Bloom", "current": "Bloom", "original": "LCT001",
                                "original_known": True, "applied": True}]
-    assert [(row["entity_id"], row["original"], row["applied"]) for row in hue["entities"]] == [
-        ("sensor.temp", "plug1", True)]
+    [temp] = hue["entities"]  # verschoben und Kategorie geändert: eine Zeile
+    assert (temp["entity_id"], temp["merged"]) == ("sensor.temp", False)
+    assert (temp["device"]["original"], temp["device"]["desired"], temp["device"]["applied"]) == ("plug1", "hue1", True)
+    assert (temp["category"]["original"], temp["category"]["desired"], temp["category"]["applied"]) == (
+        None, "diagnostic", False)
     assert (own["sources"], own["own"]) == (["plug1"], True)
     assert data["empty"] == [{"device_id": "plug1", "target_id": "own1"}]
     assert [row["registry_id"] for row in data["entities"]] == ["r2"]

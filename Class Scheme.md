@@ -2614,9 +2614,13 @@ ServicePanel  : Service                            panel/service_panel.py
 
 `_version` (Versionsnummer der Integration) und `_integration_names`
 (domain → Anzeigename, in HA `async_get_integrations`) kommen per Injection.
-`overview()` liefert die ⇄-Übersicht (`overrides/overview`) im heutigen
-Format, gebildet aus `InfoOverridden`, `MERGED_INTO_ID` und `DEVICE_PINNED`;
-`status.active` ist immer `True`. `overrides/set_active` gibt es nicht mehr.
+`overview()` liefert die ⇄-Übersicht (`overrides/overview`), gebildet aus
+`InfoOverridden`, `MERGED_INTO_ID` und `DEVICE_PINNED`; `status.active` ist
+immer `True`. `overrides/set_active` gibt es nicht mehr. Jede überschriebene
+Entität steht genau einmal, als Zeile am Gerät, an dem sie jetzt hängt
+(`devices[].entities`), mit `device` und `category` (je Soll, Ist, Original
+oder `None`) und `merged` (Gerät durch Zusammenfassen); `entities` nur für
+Entitäten ohne Gerät.
 `build()` liefert die Struktur von `panel_data.py`, nur ohne Klappzustände
 (`collapsed`, `unassigned_collapsed`, siehe 2.2.3). Die Label-Optik
 (`as_label`, `label_color`) folgt denselben Regeln wie `SyncLabel`

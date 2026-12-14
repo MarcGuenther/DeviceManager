@@ -137,46 +137,76 @@ export const MainAreaMixin = (Base) => class extends Base {
     // Drei Spalten (Name | Original | Aktuell) haben feste Breiten, damit
     // Eigenschaften und Entitäten untereinander bündig stehen
     const cols3 = `<colgroup><col class="c-name" /><col class="c-val" /><col class="c-val" /><col class="c-st" /></colgroup>`;
-    // desiredTitle: Spalte mit dem Zielwert (z. B. „Device Tools“ im Import); null = ohne
+    // Vom Device Manager gesetzter Wert; weicht HA ab, steht der Wert aus HA klein darunter
+    const desiredCell = (attr, c, fmt = value) =>
+      `<b>${fmt(attr, c.desired)}</b>${c.applied ? "" : `<div class="dt-sub">in HA: ${fmt(attr, c.current)}</div>`}`;
+    // desiredTitle: Spalte mit dem Zielwert (z. B. „Device Tools“ im Import, mit Spalte „Aktuell in HA“);
+    // null = Übersicht: Original | Device Manager
     const changesTable = (changes, desiredTitle = null) =>
       !changes.length
         ? ""
-        : `<table class="dt-table${desiredTitle ? "" : " dt-cols3"}">
-            ${desiredTitle ? "" : cols3}
-            <thead><tr><th>Eigenschaft</th><th>Original</th>${desiredTitle ? `<th>${e(desiredTitle)}</th>` : ""}<th>Aktuell in HA</th><th></th></tr></thead>
-            <tbody>${changes
-              .map(
-                (c) => `<tr>
-                  <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
-                  <td>${original(c.attr, c)}</td>
-                  ${desiredTitle ? `<td><b>${value(c.attr, c.desired)}</b></td>` : ""}
-                  <td>${value(c.attr, c.current)}</td>
-                  <td>${status(c)}</td>
-                </tr>`
-              )
-              .join("")}</tbody>
-          </table>`;
-    // rows: { entity_id, name?, exists?, original, original_known, current, applied, source_device_id? }
+        : desiredTitle
+          ? `<table class="dt-table">
+              <thead><tr><th>Eigenschaft</th><th>Original</th><th>${e(desiredTitle)}</th><th>Aktuell in HA</th><th></th></tr></thead>
+              <tbody>${changes
+                .map(
+                  (c) => `<tr>
+                    <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
+                    <td>${original(c.attr, c)}</td>
+                    <td><b>${value(c.attr, c.desired)}</b></td>
+                    <td>${value(c.attr, c.current)}</td>
+                    <td>${status(c)}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`
+          : `<table class="dt-table dt-cols3">
+              ${cols3}
+              <thead><tr><th>Eigenschaft</th><th>Original</th><th>Device Manager</th><th></th></tr></thead>
+              <tbody>${changes
+                .map(
+                  (c) => `<tr>
+                    <td>${e(DT_ATTR_LABELS[c.attr] || c.attr)}</td>
+                    <td>${original(c.attr, c)}</td>
+                    <td>${desiredCell(c.attr, c)}</td>
+                    <td>${status(c)}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
     const entLabel = (r) =>
       r.exists === false
         ? `<span class="dt-missing">${e(r.entity_id || r.registry_id)}</span> <span class="dt-sub">(fehlt)</span>`
         : `${e(r.name || r.entity_id)} <span class="dt-sub">${e(r.entity_id)}</span>`;
-    const entityTable = (rows, withSource) =>
+    // Kategorie so benannt wie die Gruppe auf der Geräteseite (ohne Kategorie: nach Domäne)
+    const groupName = (entityId) => (_attr, category) => {
+      const kind = category || (entityId ? this._naturalGroup({ id: entityId }) : null);
+      const group = ENTITY_GROUPS.find(([k]) => k === kind);
+      return e(group ? group[1] : "keine Kategorie");
+    };
+    // Eine Eigenschaft einer Entität: „Original → vom Device Manager gesetzt“, nicht überschrieben = „—“
+    const entityCell = (c, fmt, note = "") =>
+      !c ? "—" : `${c.original_known === false ? unknown : fmt(c.attr, c.original)} → ${desiredCell(c.attr, c, fmt)}${note}`;
+    // rows: { entity_id, name, exists, device: Änderung | null, merged, category: Änderung | null }
+    const entityTable = (rows) =>
       !rows.length
         ? ""
-        : `<table class="dt-table${withSource ? "" : " dt-cols3"}">
-            ${withSource ? "" : cols3}
-            <thead><tr><th>Entität</th>${withSource ? "<th>Quellgerät</th>" : ""}<th>Ursprüngliches Gerät</th><th>Aktuell in HA</th><th></th></tr></thead>
+        : `<table class="dt-table dt-cols3">
+            ${cols3}
+            <thead><tr><th>Entität</th><th>Gerät</th><th>Kategorie</th><th></th></tr></thead>
             <tbody>${rows
-              .map(
-                (r) => `<tr>
+              .map((r) => {
+                const changes = [r.device, r.category].filter(Boolean);
+                const merged = r.merged
+                  ? ` <ha-icon class="dt-flag" icon="mdi:swap-horizontal" title="Durch Zusammenfassen der Geräte"></ha-icon>`
+                  : "";
+                return `<tr>
                   <td>${entLabel(r)}</td>
-                  ${withSource ? `<td>${devName(r.source_device_id)}</td>` : ""}
-                  <td>${original("device_id", r)}</td>
-                  <td>${devName(r.current)}</td>
-                  <td>${status(r)}</td>
-                </tr>`
-              )
+                  <td>${entityCell(r.device, (_attr, v) => devName(v), merged)}</td>
+                  <td>${entityCell(r.category, groupName(r.entity_id))}</td>
+                  <td>${status({ applied: changes.every((c) => c.applied) })}</td>
+                </tr>`;
+              })
               .join("")}</tbody>
           </table>`;
     return { e, devName, value, original, status, changesTable, entityTable, entLabel };
@@ -222,7 +252,7 @@ export const MainAreaMixin = (Base) => class extends Base {
         <button class="head-btn" data-dt="close" title="Schließen" aria-label="Schließen"><ha-icon icon="mdi:close"></ha-icon></button>
       </div>
       <p class="hint">Was der Device Manager in Home Assistant überschreibt – je Wert Original
-        und aktueller Stand in HA.</p>`;
+        und vom Device Manager gesetzter Wert. Weicht HA davon ab, steht der Wert aus HA darunter.</p>`;
     if (this._ovError) {
       this._main.innerHTML = `<div class="dt">${head}<p class="error">Fehler beim Laden: ${e(this._ovError)}</p></div>`;
       return;
@@ -259,25 +289,20 @@ export const MainAreaMixin = (Base) => class extends Base {
       const target = d.exists ? f.devName(d.device_id) : `<span class="dt-missing">${e(d.name || "Gerät fehlt")}</span>`;
       let body =
         f.changesTable(d.changes) +
-        (d.entities.length ? `<p class="dt-line">Zugeordnete Entitäten (${d.entities.length}):</p>` : "") +
-        f.entityTable(d.entities, false);
-      if (d.sources.length) {
-        body +=
-          `<p class="dt-line">Zusammengeführt aus: ${d.sources.map((s) => f.devName(s)).join(", ")}` +
-          (d.merged.length ? ` – ${d.merged.length} Entitäten` : "") +
-          `</p>` +
-          f.entityTable(d.merged, true);
-      }
+        (d.sources.length ? `<p class="dt-line">Zusammengeführt aus: ${d.sources.map((s) => f.devName(s)).join(", ")}</p>` : "") +
+        (d.entities.length ? `<p class="dt-line">Überschriebene Entitäten (${d.entities.length}):</p>` : "") +
+        f.entityTable(d.entities);
       return `
         <div class="dt-card">
           <div class="dt-card-head"><span class="dt-target">${target}</span>${badges}</div>
           ${body || `<p class="dt-line dt-sub">${d.own ? "Noch keine Entitäten zugeordnet." : "Keine Werte gespeichert."}</p>`}
         </div>`;
     };
-    const entityCard = (it) => `
+    // Überschriebene Entitäten ohne Gerät: eine gemeinsame Karte
+    const entityCard = (rows) => `
       <div class="dt-card">
-        <div class="dt-card-head"><span class="dt-target">${f.entLabel(it)}</span></div>
-        ${f.changesTable(it.changes)}
+        <div class="dt-card-head"><span class="dt-target">Ohne Gerät</span></div>
+        ${f.entityTable(rows)}
       </div>`;
 
     // Leeres (zusammengefasstes) Gerät: im Baum ausgeblendet → Name ohne Link
@@ -298,10 +323,14 @@ export const MainAreaMixin = (Base) => class extends Base {
         </div>`;
     };
 
-    const rows = [...ov.devices.flatMap((d) => [...d.changes, ...d.entities, ...d.merged]), ...ov.entities.flatMap((x) => x.changes)];
+    const entityChanges = (r) => [r.device, r.category].filter(Boolean);
+    const rows = [
+      ...ov.devices.flatMap((d) => [...d.changes, ...d.entities.flatMap(entityChanges)]),
+      ...ov.entities.flatMap(entityChanges),
+    ];
     const notApplied = st.active ? rows.filter((r) => !r.applied).length : 0;
     // Gruppen (auf-/zuklappbar): eigene Geräte, geänderte Geräte, Entitäten
-    const group = (key, icon, title, items, card) => {
+    const group = (key, icon, title, items, card, count = items.length) => {
       if (!items.length) return "";
       const open = !this._ovCollapsed.has(key);
       // Eigener Abschnitt je Gruppe: Die Überschrift bleibt beim Scrollen oben
@@ -310,7 +339,7 @@ export const MainAreaMixin = (Base) => class extends Base {
         <section class="dt-sec${open ? "" : " collapsed"}">
           <h3 class="dt-group dt-group-toggle" data-dt="group-toggle" data-group="${key}" aria-expanded="${open}">
             <ha-icon class="dt-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
-            <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${items.length}</span>
+            <ha-icon icon="${icon}"></ha-icon>${title} <span class="dt-sub">${count}</span>
           </h3>
           ${open ? items.map(card).join("") : ""}
         </section>`;
@@ -330,7 +359,7 @@ export const MainAreaMixin = (Base) => class extends Base {
         <div class="dt-scroll">
           ${group("own", "mdi:plus-box-outline", "Eigene Geräte", own, deviceCard)}
           ${group("changed", "mdi:devices", "Geänderte Geräte", changed, deviceCard)}
-          ${group("entities", "mdi:shape-outline", "Entitäten", ov.entities, entityCard)}
+          ${group("entities", "mdi:shape-outline", "Entitäten ohne Gerät", ov.entities.length ? [ov.entities] : [], entityCard, ov.entities.length)}
           ${group("empty", "mdi:package-variant", "Leere Geräte", ov.empty || [], emptyCard)}
         </div>
       </div>`;
