@@ -14,8 +14,9 @@ class DeviceRegistry(Protocol):
     im Event-Loop aufrufbar. Bei ``async_update_device`` ändern sich nur die
     übergebenen Werte; ungültige Werte → ``ValueError``.
 
-    Bei der Umstellung prüfen: HA erwartet für ``disabled_by`` ein
-    ``DeviceEntryDisabler``, wir übergeben den Text (``"user"``).
+    ``disabled_by`` ist in HA ein ``DeviceEntryDisabler`` (``StrEnum``); wir
+    übergeben den Text (``"user"``). In HA getestet (2026-12-14, 0.18.7):
+    angenommen, keine Warnung im Protokoll.
     """
 
     @property
