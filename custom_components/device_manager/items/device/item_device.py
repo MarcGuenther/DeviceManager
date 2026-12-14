@@ -21,6 +21,55 @@ DISABLED_BY_CONFIG_ENTRY: Final = "config_entry"
 class ItemDevice(Item):
     """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
 
+    # getter
+    # region
+    @property
+    def effective_area(self) -> str | None:
+        """Unterbereich, falls gesetzt, sonst HA-Bereich (so zeigt es das Panel)."""
+        sub_area_id = self.get(DeviceMemberKey.SUB_AREA_ID)
+        if sub_area_id is not None:
+            return sub_area_id
+        return self.get(DeviceMemberKey.AREA_ID)
+
+    @property
+    def display_name(self) -> str:
+        """[HA] ``name_by_user``, sonst ``name``."""
+        name_by_user = self.get(DeviceMemberKey.NAME_BY_USER)
+        if name_by_user is not None:
+            return name_by_user
+        return self.get(DeviceMemberKey.NAME)
+
+    @property
+    def disabled(self) -> bool:
+        """[HA] In HA deaktiviert."""
+        return self.get(DeviceMemberKey.DISABLED_BY) is not None
+
+    @property
+    def exists(self) -> bool:
+        """[HA] Gibt es das Gerät gerade in HA?"""
+        return self._exists
+
+    @property
+    def is_own(self) -> bool:
+        """[HA] Vom Device Manager selbst angelegt."""
+        return self.get(DeviceMemberKey.INTEGRATION_ID) == DOMAIN
+
+    @property
+    def can_delete(self) -> bool:
+        """[HA] Nur eigene Geräte dürfen gelöscht werden."""
+        return self.is_own
+
+    @property
+    def can_enable(self) -> bool:
+        """[HA] Nicht, solange der Integrationseintrag deaktiviert ist."""
+        return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
+
+    @property
+    def is_merged(self) -> bool:
+        """[DM] Ist in ein anderes Gerät zusammengefasst."""
+        return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
+    # endregion
+
     # new
     # region
     def __init__(self, *,
@@ -71,55 +120,6 @@ class ItemDevice(Item):
         self._add_member(DeviceMemberKey.SW_VERSION, sw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.HW_VERSION, hw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.SERIAL_NUMBER, serial_number, CONVERTER_JSON_INFO)
-    # endregion
-
-    # getter
-    # region
-    @property
-    def effective_area(self) -> str | None:
-        """Unterbereich, falls gesetzt, sonst HA-Bereich (so zeigt es das Panel)."""
-        sub_area_id = self.get(DeviceMemberKey.SUB_AREA_ID)
-        if sub_area_id is not None:
-            return sub_area_id
-        return self.get(DeviceMemberKey.AREA_ID)
-
-    @property
-    def display_name(self) -> str:
-        """[HA] ``name_by_user``, sonst ``name``."""
-        name_by_user = self.get(DeviceMemberKey.NAME_BY_USER)
-        if name_by_user is not None:
-            return name_by_user
-        return self.get(DeviceMemberKey.NAME)
-
-    @property
-    def disabled(self) -> bool:
-        """[HA] In HA deaktiviert."""
-        return self.get(DeviceMemberKey.DISABLED_BY) is not None
-
-    @property
-    def exists(self) -> bool:
-        """[HA] Gibt es das Gerät gerade in HA?"""
-        return self._exists
-
-    @property
-    def is_own(self) -> bool:
-        """[HA] Vom Device Manager selbst angelegt."""
-        return self.get(DeviceMemberKey.INTEGRATION_ID) == DOMAIN
-
-    @property
-    def can_delete(self) -> bool:
-        """[HA] Nur eigene Geräte dürfen gelöscht werden."""
-        return self.is_own
-
-    @property
-    def can_enable(self) -> bool:
-        """[HA] Nicht, solange der Integrationseintrag deaktiviert ist."""
-        return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
-
-    @property
-    def is_merged(self) -> bool:
-        """[DM] Ist in ein anderes Gerät zusammengefasst."""
-        return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
     # endregion
 
     # methods
