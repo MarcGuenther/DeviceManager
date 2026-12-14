@@ -225,9 +225,9 @@ export const DevicePageMixin = (Base) => class extends Base {
       </div>`;
   }
 
-  _dpCard(title, body, extraHead = "") {
+  _dpCard(title, body, extraHead = "", attrs = "") {
     return `
-      <div class="dp-card">
+      <div class="dp-card" ${attrs}>
         <div class="dp-card-head"><span>${title}</span>${extraHead}</div>
         ${body}
       </div>`;
@@ -337,7 +337,8 @@ export const DevicePageMixin = (Base) => class extends Base {
     if (!ents.length) return [this._dpCard("Entitäten", `<p class="dp-empty">Keine Entitäten</p>`)];
     const row = ({ ent, name }) => {
       return `
-        <button class="dp-row${ent.disabled ? " disabled" : ""}" data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
+        <div class="dp-row${ent.disabled ? " disabled" : ""}" role="button" tabindex="0" draggable="true"
+             data-dp="entity" data-entity="${e(ent.id)}" title="${e(ent.id)}">
           ${this._entityIconHtml(ent, "dp-ent-icon")}
           <span class="dp-name-wrap">
             <span class="dp-row-name">${e(name)}</span>${
@@ -348,7 +349,7 @@ export const DevicePageMixin = (Base) => class extends Base {
           </span>
           ${ent.hidden ? `<ha-icon class="dp-flag muted" icon="mdi:eye-off-outline" title="Ausgeblendet"></ha-icon>` : ""}
           <span class="dp-state" data-state-of="${e(ent.id)}">${e(this._dpState(ent))}</span>
-        </button>`;
+        </div>`;
     };
     return this._entityGroups(ents, dev).map(({ kind, label, list, active, inactive }) => {
       const key = `p:${dev.id}:${kind}`;
@@ -362,7 +363,9 @@ export const DevicePageMixin = (Base) => class extends Base {
         : "";
       return this._dpCard(
         `${e(label)} <span class="dp-count">·&nbsp;${list.length}</span>`,
-        active.map(row).join("") + inactiveHtml
+        active.map(row).join("") + inactiveHtml,
+        "",
+        `data-ent-group="${kind}"` // Ablageziel für die Kategorie (interaction.js)
       );
     });
   }
@@ -475,6 +478,15 @@ export const DevicePageMixin = (Base) => class extends Base {
         </div>`;
     });
     return head + rows.join("");
+  }
+
+  /** Entitätszeile per Tastatur öffnen (sie ist ein div, damit Firefox sie ziehen lässt). */
+  _onOwnPageKey(ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    const row = ev.target.closest && ev.target.closest('.dp-row[data-dp="entity"]');
+    if (!row) return;
+    ev.preventDefault();
+    this._moreInfo(row.dataset.entity);
   }
 
   /** Klicks auf der eigenen Geräteseite. true = erledigt. */

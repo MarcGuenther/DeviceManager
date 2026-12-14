@@ -278,12 +278,14 @@ export const InteractionMixin = (Base) => class extends Base {
 
   _onDragStart(ev) {
     const el = this._el(ev);
-    // Entität aus dem aufgeklappten Gerät: auf ein anderes Gerät ziehen
-    const entRow = el && el.closest("li.ent[data-entity]");
+    // Entität aus dem aufgeklappten Gerät (Baum) oder von der Geräteseite:
+    // auf ein anderes Gerät oder auf eine Kategoriegruppe des eigenen Geräts ziehen
+    const pageRow = el && el.closest('.dp-row[data-dp="entity"]');
+    const entRow = (el && el.closest("li.ent[data-entity]")) || pageRow;
     if (entRow) {
       const id = entRow.dataset.entity;
-      // Teil der Mehrfachauswahl → alle markierten Entitäten ziehen
-      const ids = this._entMulti.has(id) && this._entMulti.size > 1 ? [...this._entMulti] : [id];
+      // Teil der Mehrfachauswahl (nur im Baum) → alle markierten Entitäten ziehen
+      const ids = !pageRow && this._entMulti.has(id) && this._entMulti.size > 1 ? [...this._entMulti] : [id];
       const from = new Map(); // Entität → bisheriges Gerät (für Rückgängig)
       for (const eid of ids) {
         const ent = this._entity(eid);
@@ -294,15 +296,26 @@ export const InteractionMixin = (Base) => class extends Base {
       const sec = entRow.closest("section.cat");
       const fromLabel = this._view === "labels" && sec && sec.dataset.cat !== UNASSIGNED ? sec.dataset.cat : null;
       this._drag = { kind: "entity", id, ids: [...from.keys()], from, fromLabel };
+      // Kategorie ändern: nur innerhalb des Geräts, in dem gezogen wird – im Baum
+      // genau dieser aufgeklappte Abschnitt, sonst die Geräteseite
+      const devIds = new Set(from.values());
+      const scope = pageRow ? this._main : entRow.closest("li.dev-tree");
+      if (devIds.size === 1 && scope) {
+        this._drag.targets = this._categoryTargets([...from.keys()].map((x) => this._entity(x)));
+        this._drag.scope = scope;
+      }
       ev.dataTransfer.effectAllowed = "move";
       ev.dataTransfer.setData("text/plain", id);
       requestAnimationFrame(() => {
+        if (pageRow) pageRow.classList.add("dragging");
         for (const row of this._tree.querySelectorAll("li.ent[data-entity]")) {
           if (from.has(row.dataset.entity)) row.classList.add("dragging");
         }
+        if (this._drag && this._drag.scope) this._showCategoryTargets(this._drag);
       });
       return;
     }
+    if (el && this._main.contains(el)) return; // rechts zieht man nur Entitäten
     const dev = el && el.closest("[data-device]");
     const head = el && el.closest(".cat-head[draggable]");
     const source = dev || head;
@@ -329,6 +342,13 @@ export const InteractionMixin = (Base) => class extends Base {
     if (!this._drag) return null;
     const el = this._el(ev);
     if (this._drag.kind === "entity") {
+      // Kategoriegruppe des Geräts, in dem gezogen wird (gesperrte = kein Ziel)
+      const group = el && el.closest("[data-ent-group]");
+      if (group && this._drag.scope && this._drag.scope.contains(group)) {
+        const kind = group.dataset.entGroup;
+        return this._drag.targets.has(kind) ? { section: group, targetId: kind, mode: "into", op: "ent-category" } : null;
+      }
+      if (this._drag.scope === this._main && this._main.contains(el)) return null; // übrige Geräteseite
       // Ziel: eine Gerätezeile – oder die aufgeklappte Entitätsliste darunter
       const tree = el && el.closest("li.dev-tree");
       const devLi = (el && el.closest("li.device")) || (tree && tree.previousElementSibling);
@@ -471,7 +491,8 @@ export const InteractionMixin = (Base) => class extends Base {
   }
 
   _onDragLeave(ev) {
-    if (!ev.relatedTarget || !this._aside.contains(ev.relatedTarget)) this._markDrop(null);
+    const to = ev.relatedTarget;
+    if (!to || !(this._aside.contains(to) || this._main.contains(to))) this._markDrop(null);
   }
 
   _onDrop(ev) {
@@ -481,7 +502,9 @@ export const InteractionMixin = (Base) => class extends Base {
     if (!info || !drag) return;
     ev.preventDefault();
     const target = info.targetId === UNASSIGNED ? null : info.targetId;
-    if (drag.kind === "entity" && info.op === "ent-add") {
+    if (drag.kind === "entity" && info.op === "ent-category") {
+      this._setEntityCategory(drag.ids, drag.targets.get(info.targetId));
+    } else if (drag.kind === "entity" && info.op === "ent-add") {
       this._applyEntityLabels(drag.ids, [info.targetId], []);
     } else if (drag.kind === "entity" && info.op === "ent-move") {
       this._applyEntityLabels(drag.ids, [info.targetId], [drag.fromLabel]);
@@ -646,11 +669,121 @@ export const InteractionMixin = (Base) => class extends Base {
     return false;
   }
 
+  // ------------------------------------------------------------ Entitätskategorie
+  // Gruppen wie auf der Geräteseite von HA: Konfiguration und Diagnose sind die
+  // Kategorie der Entität; ohne Kategorie entscheidet die Domäne (Steuerelemente,
+  // Sensoren, Ereignisse). Eine Entität kann also nur in ihre Domänengruppe,
+  // nach Konfiguration oder nach Diagnose.
+
+  /**
+   * Erlaubte Kategoriegruppen für gezogene Entitäten: Map Gruppe → Kategorie
+   * (null = keine). Erlaubt ist eine Gruppe, die für alle passt und für
+   * mindestens eine etwas ändert.
+   */
+  _categoryTargets(ents) {
+    const targets = new Map();
+    const list = ents.filter(Boolean);
+    for (const [kind] of ENTITY_GROUPS) {
+      const category = kind === "config" || kind === "diagnostic" ? kind : null;
+      const fits = list.every((x) => category !== null || this._naturalGroup(x) === kind);
+      const changes = list.some((x) => this._entityGroup(x) !== kind);
+      if (fits && changes) targets.set(kind, category);
+    }
+    return targets;
+  }
+
+  /**
+   * Beim Ziehen im Gerät zeigen, wohin die Entität darf: gesperrte Gruppen
+   * grau, erlaubte, die es noch nicht gibt, als schemenhafte Gruppe.
+   */
+  _showCategoryTargets({ scope, targets }) {
+    const page = scope === this._main;
+    const list = page ? null : scope.querySelector(":scope > ul.node-list");
+    if (!page && !list) return;
+    const groups = [...(page ? scope.querySelectorAll(".dp-card[data-ent-group]") : list.querySelectorAll(":scope > li[data-ent-group]"))];
+    const order = ENTITY_GROUPS.map(([kind]) => kind);
+    for (const group of groups) {
+      if (!targets.has(group.dataset.entGroup)) group.classList.add("cat-blocked");
+    }
+    for (const [kind, label, icon] of ENTITY_GROUPS) {
+      if (!targets.has(kind) || groups.some((g) => g.dataset.entGroup === kind)) continue;
+      const ghost = this._ghostGroup(kind, label, icon, page);
+      const next = groups.find((g) => order.indexOf(g.dataset.entGroup) > order.indexOf(kind));
+      if (next) next.before(ghost);
+      else if (page && groups.length) groups[groups.length - 1].after(ghost);
+      else if (!page) list.append(ghost);
+      else continue;
+      groups.push(ghost);
+      groups.sort((a, b) => order.indexOf(a.dataset.entGroup) - order.indexOf(b.dataset.entGroup));
+    }
+  }
+
+  /** Schemenhafte Gruppe (Baum: Überschrift, Geräteseite: Karte), nur während des Ziehens. */
+  _ghostGroup(kind, label, icon, page) {
+    const e = (v) => this._escape(v);
+    const tpl = document.createElement("template");
+    tpl.innerHTML = page
+      ? `<div class="dp-card ghost-group" data-ent-group="${e(kind)}">
+           <div class="dp-card-head"><span>${e(label)}</span></div>
+           <p class="dp-empty">Hierher ziehen</p>
+         </div>`
+      : `<li class="node ghost-group" style="--lvl:1" data-ent-group="${e(kind)}">
+           <div class="node-row node-head">
+             <ha-icon class="node-chev" icon="mdi:chevron-right"></ha-icon>
+             <ha-icon class="node-icon" icon="${e(icon)}"></ha-icon>
+             <span class="node-label">${e(label)}</span>
+           </div>
+         </li>`;
+    return tpl.content.firstElementChild;
+  }
+
+  /**
+   * Kategorie der Entitäten setzen (null = keine). Sofort anzeigen;
+   * „Rückgängig“ setzt jede auf ihre bisherige Kategorie zurück.
+   */
+  async _setEntityCategory(ids, category, undoable = true) {
+    const before = new Map(); // Entität → bisherige Kategorie
+    for (const id of ids) {
+      const ent = this._entity(id);
+      if (!ent || (ent.category ?? null) === category) continue;
+      before.set(id, ent.category ?? null);
+      ent.category = category;
+    }
+    if (!before.size) return;
+    const changed = [...before.keys()];
+    this._renderTree();
+    if (this._ownFor) this._renderMain();
+    const res = await this._call({ type: "device_manager/entity/set_category", entity_ids: changed, category });
+    if (res === undefined) return; // Fehler: _call zeigt die Meldung und lädt neu
+    this._load();
+    if (!undoable) return;
+    const first = this._entity(changed[0]);
+    const group = first ? ENTITY_GROUPS.find(([kind]) => kind === this._entityGroup(first)) : null;
+    let what = `${changed.length} Entitäten`;
+    if (changed.length === 1 && first) {
+      const dev = this._device(first.device_id);
+      what = `„${dev ? this._entityName(first, dev) : first.id}“`;
+    }
+    this._toast(`${what} nach „${group ? group[1] : "?"}“ verschoben`, {
+      label: "Rückgängig",
+      run: () => {
+        const byCategory = new Map();
+        for (const [id, old] of before) {
+          if (!byCategory.has(old)) byCategory.set(old, []);
+          byCategory.get(old).push(id);
+        }
+        for (const [old, back] of byCategory) this._setEntityCategory(back, old, false);
+      },
+    });
+  }
+
   /** Aufräumen nach dem Ziehen (wird von drop und dragend aufgerufen). */
   _endDrag() {
     this._drag = null;
     this._markDrop(null);
     this.shadowRoot.querySelectorAll(".dragging").forEach((n) => n.classList.remove("dragging"));
+    this.shadowRoot.querySelectorAll(".ghost-group").forEach((n) => n.remove());
+    this.shadowRoot.querySelectorAll(".cat-blocked").forEach((n) => n.classList.remove("cat-blocked"));
     if (this._reloadPending) {
       this._reloadPending = false;
       this._load();

@@ -139,6 +139,13 @@ export const TreeMixin = (Base) => class extends Base {
     this._aside.addEventListener("dragleave", (ev) => this._onDragLeave(ev));
     this._aside.addEventListener("drop", (ev) => this._onDrop(ev));
     this._aside.addEventListener("dragend", () => this._endDrag());
+    this._main.addEventListener("keydown", (ev) => this._onOwnPageKey(ev));
+    // Geräteseite: Entitäten auf ihre Kategoriegruppen ziehen (oder in den Baum)
+    this._main.addEventListener("dragstart", (ev) => this._onDragStart(ev));
+    this._main.addEventListener("dragover", (ev) => this._onDragOver(ev));
+    this._main.addEventListener("dragleave", (ev) => this._onDragLeave(ev));
+    this._main.addEventListener("drop", (ev) => this._onDrop(ev));
+    this._main.addEventListener("dragend", () => this._endDrag());
 
     this._dialogHost.addEventListener("click", (ev) => this._onDialogClick(ev));
     root.getElementById("settings-btn").addEventListener("click", () => this._openSettings());
@@ -702,11 +709,11 @@ export const TreeMixin = (Base) => class extends Base {
   }
 
   /** Knoten mit Pfeil; bodyFn liefert die Kind-Zeilen (nur wenn offen). */
-  _nodeHtml({ key, lvl, icon, label, count = null, defOpen = false, bodyFn }) {
+  _nodeHtml({ key, lvl, icon, label, count = null, defOpen = false, bodyFn, attrs = "" }) {
     const e = (v) => this._escape(v);
     const open = this._isOpen(key, defOpen);
     return `
-      <li class="node" style="--lvl:${lvl}">
+      <li class="node" style="--lvl:${lvl}" ${attrs}>
         <div class="node-row node-head" data-action="node-toggle" data-key="${e(key)}" ${defOpen ? 'data-def="1"' : ""}
              aria-expanded="${open}">
           <ha-icon class="node-chev" icon="mdi:chevron-${open ? "down" : "right"}"></ha-icon>
@@ -802,6 +809,11 @@ export const TreeMixin = (Base) => class extends Base {
 
   _entityGroup(ent) {
     if (ent.category === "config" || ent.category === "diagnostic") return ent.category;
+    return this._naturalGroup(ent);
+  }
+
+  /** Gruppe ohne Kategorie: entscheidet die Domäne (wie auf der Geräteseite von HA). */
+  _naturalGroup(ent) {
     const domain = ent.id.split(".")[0];
     if (domain === "event") return "event";
     if (SENSOR_DOMAINS.includes(domain)) return "sensor";
@@ -879,6 +891,7 @@ export const TreeMixin = (Base) => class extends Base {
         label,
         count: list.length,
         bodyFn: () => rows(active) + (inactiveOpen ? rows(inactive) : "") + toggle,
+        attrs: `data-ent-group="${kind}"`, // Ablageziel für die Kategorie (interaction.js)
       });
     }).join("");
   }

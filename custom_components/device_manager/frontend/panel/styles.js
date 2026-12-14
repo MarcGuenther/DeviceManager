@@ -206,6 +206,9 @@ export const STYLES = `
     --mdc-icon-size: 22px;
   }
   .dp-row:hover { background: var(--secondary-background-color); }
+  /* Entitätszeilen sind ziehbar (div statt button, sonst zieht Firefox nicht) */
+  .dp-row[draggable] { user-select: none; }
+  .dp-row:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .dp-row > ha-icon, .dp-row > ha-state-icon { flex: none; color: var(--state-icon-color, var(--secondary-text-color)); }
   .dp-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dp-state {
@@ -718,7 +721,25 @@ export const STYLES = `
     color: var(--primary-color);
   }
   .device.disabled .dev-name { opacity: 0.5; font-style: italic; }
-  .device.dragging, .cat-head.dragging, .ent.dragging { opacity: 0.4; }
+  .device.dragging, .cat-head.dragging, .ent.dragging, .dp-row.dragging { opacity: 0.4; }
+  /* Entität auf eine Kategoriegruppe ihres Geräts ziehen (Baum und Geräteseite):
+     gesperrte Gruppen grau, fehlende erlaubte als schemenhafte Gruppe, Ziel hervorgehoben */
+  li.node.cat-blocked { opacity: 0.35; }
+  li.node.cat-blocked > .node-head { background: var(--secondary-background-color); }
+  .dp-card.cat-blocked { opacity: 0.45; background: var(--secondary-background-color); }
+  li.node.ghost-group > .node-head {
+    opacity: 0.7; font-style: italic;
+    outline: 1px dashed var(--divider-color); outline-offset: -2px; border-radius: 4px;
+  }
+  .dp-card.ghost-group {
+    opacity: 0.7; border-style: dashed; background: transparent; box-shadow: none;
+  }
+  li.node.drop-into > .node-head,
+  .dp-card.drop-into {
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+    box-shadow: inset 0 0 0 1px var(--primary-color);
+    opacity: 1;
+  }
   /* Entität auf ein Gerät ziehen: Zielgerät hervorheben */
   .device.drop-into {
     background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
