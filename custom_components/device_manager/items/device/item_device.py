@@ -47,7 +47,6 @@ class ItemDevice(Item):
                  hw_version: Info,
                  serial_number: Info) -> None:
         """Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die Geräte-ID von HA.
-
         Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
         """
         super().__init__(id=id)
@@ -200,7 +199,6 @@ class ItemDevice(Item):
 
     def accept_external_info(self, key: MemberKey[Info], value: str | None) -> None:
         """[INFO] Die Integration hat den Wert in HA geändert.
-
         Nur ein überschriebener Wert speichert etwas von uns: ``value`` wird
         zum Original, der Sollwert bleibt. Sonst steht der Wert schon in HA.
         """
