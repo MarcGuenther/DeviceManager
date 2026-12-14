@@ -122,10 +122,10 @@ class ItemDevice(Item):
         return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
     # endregion
 
-    # methods home assistant
+    # methods
     # region
     def rename(self, name: str) -> None:
-        """Neuer Name nach ``checked_name()``: bei eigenen Geräten ``name``, sonst ``name_by_user``."""
+        """[HA] Neuer Name nach ``checked_name()``: bei eigenen Geräten ``name``, sonst ``name_by_user``."""
         checked = checked_name(name)
         if self.is_own:
             self._member(DeviceMemberKey.NAME).set(checked)
@@ -133,75 +133,72 @@ class ItemDevice(Item):
             self._member(DeviceMemberKey.NAME_BY_USER).set(checked)
 
     def reset_name(self) -> None:
-        """Vom Nutzer vergebenen Namen löschen; angezeigt wird wieder ``name``."""
+        """[HA] Vom Nutzer vergebenen Namen löschen; angezeigt wird wieder ``name``."""
         self._member(DeviceMemberKey.NAME_BY_USER).set(None)
 
     def add_labels(self, label_ids: frozenset[str]) -> None:
-        """Labels ergänzen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
+        """[HA] Labels ergänzen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
         member = self._member(DeviceMemberKey.LABEL_IDS)
         member.set(member.value | label_ids)
 
     def remove_labels(self, label_ids: frozenset[str]) -> None:
-        """Labels entfernen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
+        """[HA] Labels entfernen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
         member = self._member(DeviceMemberKey.LABEL_IDS)
         member.set(member.value - label_ids)
 
     def enable(self) -> None:
-        """Aktivieren; nur wenn ``can_enable``, sonst ``ErrorRule``."""
+        """[HA] Aktivieren; nur wenn ``can_enable``, sonst ``ErrorRule``."""
         if not self.can_enable:
             raise ErrorRule(code="enable_blocked", message=f"Gerät {self.id}: erst die Integration in HA aktivieren")
         self._member(DeviceMemberKey.DISABLED_BY).set(None)
 
     def disable(self) -> None:
-        """Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
+        """[HA] Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(DISABLED_BY_USER)
-    # endregion
 
-    # methods device manager
-    # region
     def is_expired(self, now: datetime) -> bool:
-        """Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
+        """[DM] Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
         deleted_at = self.get(DeviceMemberKey.DELETED_AT)
         return deleted_at is not None and now - deleted_at >= timedelta(days=DELETED_KEEP_DAYS)
 
     def merge_into(self, target_id: str) -> None:
-        """In ein anderes Gerät zusammenfassen; nicht in sich selbst (``ErrorRule``)."""
+        """[DM] In ein anderes Gerät zusammenfassen; nicht in sich selbst (``ErrorRule``)."""
         if target_id == self.id:
             raise ErrorRule(code="merge_into_self",
                             message=f"Gerät {self.id} kann nicht in sich selbst zusammengefasst werden")
         self._member(DeviceMemberKey.MERGED_INTO_ID).set(target_id)
 
     def unmerge(self) -> None:
-        """Zusammenfassen aufheben."""
+        """[DM] Zusammenfassen aufheben."""
         self._member(DeviceMemberKey.MERGED_INTO_ID).set(None)
 
     def mark_deleted(self, now: datetime) -> None:
-        """Gerät fehlt in HA; der erste bemerkte Zeitpunkt bleibt, die Daten bleiben."""
+        """[DM] Gerät fehlt in HA; der erste bemerkte Zeitpunkt bleibt, die Daten bleiben."""
         member = self._member(DeviceMemberKey.DELETED_AT)
         if member.value is None:
             member.set(now)
 
     def restore(self) -> None:
-        """Gerät ist mit derselben ID wieder da."""
+        """[DM] Gerät ist mit derselben ID wieder da."""
         self._member(DeviceMemberKey.DELETED_AT).set(None)
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
-        """Nur die Info-Schlüssel aus ``DeviceMemberKey``."""
+        """[INFO] Nur die Info-Schlüssel aus ``DeviceMemberKey``."""
         return key in DeviceMemberKey.INFOS
 
     def set_info(self, key: MemberKey[Info], value: str | None) -> None:
-        """Wert setzen; welches ``Info``-Objekt entsteht, entscheidet die Info-Klasse."""
+        """[INFO] Wert setzen; welches ``Info``-Objekt entsteht, entscheidet die Info-Klasse."""
         member = self._info_member(key)
         member.set(member.value.set_value(value))
 
     def reset_info(self, key: MemberKey[Info]) -> None:
-        """Eigene Änderung zurücknehmen (nur bei ``can_reset`` wirksam)."""
+        """[INFO] Eigene Änderung zurücknehmen (nur bei ``can_reset`` wirksam)."""
         member = self._info_member(key)
         member.set(member.value.reset())
 
     def accept_external_info(self, key: MemberKey[Info], value: str | None) -> None:
-        """Die Integration hat den Wert in HA geändert.
+        """[INFO] Die Integration hat den Wert in HA geändert.
 
         Nur ein überschriebener Wert speichert etwas von uns: ``value`` wird
         zum Original, der Sollwert bleibt. Sonst steht der Wert schon in HA.
@@ -212,7 +209,7 @@ class ItemDevice(Item):
             member.set(info.accept_external(value))
 
     def _info_member(self, key: MemberKey[Info]) -> Member[Info]:
-        """Member einer Geräteinformation; fremder Schlüssel → ``ErrorRule("key_invalid")``."""
+        """[INFO] Member einer Geräteinformation; fremder Schlüssel → ``ErrorRule("key_invalid")``."""
         if not self.can_set_info(key):
             raise ErrorRule(code="key_invalid", message=f"{key.name} ist keine Geräteinformation")
         return self._member(key)
