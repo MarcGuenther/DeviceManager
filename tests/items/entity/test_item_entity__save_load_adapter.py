@@ -202,7 +202,7 @@ def test_entity_category_settable_only_with_known_values(setup: Setup) -> None:
     assert entity.get(KEY.ENTITY_CATEGORY) == InfoOverridden("diagnostic", original="config")
 
 
-def test_deleted_keep_and_purge(setup: Setup) -> None:
+def test_deleted_keep_and_discard(setup: Setup) -> None:
     setup.source_file.set_values(ENTITIES, "gone", {"device_pinned": True})
     entity = setup.adapter.load("gone")
     entity.mark_deleted(NOW)
@@ -212,5 +212,5 @@ def test_deleted_keep_and_purge(setup: Setup) -> None:
     assert entity.is_expired(NOW + timedelta(days=30))
     entity.restore()
     assert entity.get(KEY.DELETED_AT) is None
-    setup.adapter.purge(entity)
+    setup.adapter.discard(entity)
     assert setup.source_file.entry(ENTITIES, "gone") is None

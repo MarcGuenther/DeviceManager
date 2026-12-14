@@ -97,7 +97,7 @@ async def test_handle_removed_clears_devices_and_entry(source_file: SourceFile) 
     assert source_file.entry(PERSONS, "p_anna") is None
 
 
-async def test_sync_purges_unknown_once_when_ready(source_file: SourceFile) -> None:
+async def test_sync_discards_unknown_once_when_ready(source_file: SourceFile) -> None:
     setup = Setup(source_file, states=[StateTest("person.ben")])
     source_file.set_values(PERSONS, "p_anna", {"color": "red"})
     await setup.sync.run()

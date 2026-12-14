@@ -250,8 +250,8 @@ class DeviceManager:
                                                listen_daily=lambda call: _listen_daily(hass, call),
                                                started=(service_device.apply_all_overridden,
                                                         service_entity.apply_all_overridden),
-                                               maintenance=(service_device.purge_expired,
-                                                            service_entity.purge_expired),
+                                               maintenance=(service_device.discard_expired,
+                                                            service_entity.discard_expired),
                                                listeners=listeners)
 
         # 6. Listener starten; die übrigen startet ListenerSystem, sobald HA fertig ist (3.11)

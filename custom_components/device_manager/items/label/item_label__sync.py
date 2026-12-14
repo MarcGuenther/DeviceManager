@@ -74,7 +74,7 @@ class SyncLabel(Sync):
         labels = {label.id: label for label in self._save_load_adapter_label.load_all()}
         for label_id in self._save_load_adapter_label.stored_ids():
             if label_id not in labels:
-                self._save_load_adapter_label.purge(label_id)
+                self._save_load_adapter_label.discard(label_id)
         managed = {_target(label): label for label in labels.values() if label.is_managed}
         removed_in_ha = False
         for target in [target for target in managed if target not in wanted]:

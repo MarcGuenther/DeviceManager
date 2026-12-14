@@ -260,7 +260,7 @@ def test_ha_rejection_keeps_changes_open(setup: Setup) -> None:
     assert device.changes(KEY.AREA_ID.source)
 
 
-def test_create_own_remove_and_purge(setup: Setup) -> None:
+def test_create_own_remove_and_discard(setup: Setup) -> None:
     device = setup.adapter.create_own(name="  Sensor  ", manufacturer="Ich", model=None)
     assert device.is_own
     assert device.get(KEY.NAME) == "Sensor"
@@ -268,5 +268,5 @@ def test_create_own_remove_and_purge(setup: Setup) -> None:
     setup.adapter.remove(device)
     assert device.id not in setup.registry.entries
     setup.source_file.set_values(DEVICES, "hue1", {"person_id": "marc"})
-    setup.adapter.purge(setup.adapter.load("hue1"))
+    setup.adapter.discard(setup.adapter.load("hue1"))
     assert setup.source_file.entry(DEVICES, "hue1") is None

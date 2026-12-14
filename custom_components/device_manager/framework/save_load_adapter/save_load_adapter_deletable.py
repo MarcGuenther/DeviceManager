@@ -30,7 +30,7 @@ class SaveLoadAdapterDeletable[T: ItemDeletable, E](SaveLoadAdapter[T]):
         """Steht in HA oder in unserer Datei (in HA gelöscht, Daten aufbewahrt)."""
         return self._ha_entry(id) is not None or self._source_file.entry(self._section, id) is not None
 
-    def purge(self, item: T) -> None:
+    def discard(self, item: T) -> None:
         """Unseren Eintrag endgültig entfernen; in HA ist das Item schon weg."""
         self._source_file.remove_entry(self._section, item.id)
 

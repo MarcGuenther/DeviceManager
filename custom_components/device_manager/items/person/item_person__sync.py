@@ -40,4 +40,4 @@ class SyncPerson(Sync):
                 self._save_load_adapter_device.save(device)
         for person_id in self._save_load_adapter_person.stored_ids():
             if person_id not in known:
-                self._save_load_adapter_person.purge(person_id)
+                self._save_load_adapter_person.discard(person_id)

@@ -137,7 +137,7 @@ async def test_swapped_person_names_rename_in_two_steps(source_file: SourceFile)
     assert setup.labels.labels["anna"].name == "Marc"
 
 
-async def test_stale_entry_is_purged_and_label_created_again(source_file: SourceFile) -> None:
+async def test_stale_entry_is_discarded_and_label_created_again(source_file: SourceFile) -> None:
     setup = _with_marc(source_file)
     source_file.set_values(MANAGED, "weg", {"managed_kind": "person", "managed_target_id": "p_marc",
                                             "created": True})

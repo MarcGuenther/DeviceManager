@@ -139,12 +139,12 @@ def test_load_or_new_for_person_not_yet_shown(source_file: SourceFile) -> None:
     assert adapter.load_or_new("p_anna").get(PersonMemberKey.NAME) == "Anna"
 
 
-def test_stored_ids_and_purge_by_id(source_file: SourceFile) -> None:
+def test_stored_ids_and_discard_by_id(source_file: SourceFile) -> None:
     source_file.set_values(PERSONS, "p_anna", {"color": "red"})
     source_file.set_values(PERSONS, "p_gone", {"own_icon": "mdi:star"})
     adapter = _adapter(source_file, [ANNA])
     assert adapter.stored_ids() == ["p_anna", "p_gone"]
-    adapter.purge("p_gone")
+    adapter.discard("p_gone")
     assert adapter.stored_ids() == ["p_anna"]
 
 

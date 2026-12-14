@@ -248,7 +248,7 @@ def test_api_commands() -> None:
         "device/set_area", "device/set_description", "device/set_labels", "device/unmerge", "device/update_info"]
 
 
-async def test_removed_keeps_data_returned_restores_expired_purges(source_file: SourceFile) -> None:
+async def test_removed_keeps_data_returned_restores_expired_discards(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     source_file.set_values(DEVICES, "hue1", {"category_id": "licht"})
     del setup.registry.entries["hue1"]
@@ -262,10 +262,10 @@ async def test_removed_keeps_data_returned_restores_expired_purges(source_file: 
     del setup.registry.entries["hue1"]
     await setup.service.handle_removed("hue1")
     setup.now = NOW + timedelta(days=29)
-    await setup.service.purge_expired()
+    await setup.service.discard_expired()
     assert setup.stored("hue1") is not None
     setup.now = NOW + timedelta(days=30)
-    await setup.service.purge_expired()
+    await setup.service.discard_expired()
     assert setup.stored("hue1") is None
 
 

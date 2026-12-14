@@ -73,15 +73,15 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
                                                       description=description)
         except ValueError as err:
             raise _ha_rejected(err) from err
-        self.purge(entry.label_id)
+        self.discard(entry.label_id)
         return self._from_entry(entry)
 
     def remove(self, label: ItemLabel) -> None:
         """Label in HA löschen (HA nimmt es von allen Geräten) und unseren Eintrag entfernen."""
         self._label_registry.async_delete(label.id)
-        self.purge(label.id)
+        self.discard(label.id)
 
-    def purge(self, label_id: str) -> None:
+    def discard(self, label_id: str) -> None:
         """Nur unseren Eintrag entfernen (Label in HA schon gelöscht, es gibt kein Item mehr)."""
         self._source_file.remove_entry(_SECTION,
                                        label_id)
@@ -118,7 +118,7 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
                                          item.id,
                                          _managed_json(item))
         else:
-            self.purge(item.id)
+            self.discard(item.id)
 
     def _from_entry(self, entry: LabelEntry) -> ItemLabel:
         """HA-Werte aus dem Eintrag, DM-Werte aus unserer Datei (fehlt er: normales Label)."""

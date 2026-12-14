@@ -53,8 +53,8 @@ async def test_start_waits_for_ha_then_listeners_then_apply_then_maintenance() -
     async def apply() -> None:
         log.append("apply")
 
-    async def purge() -> None:
-        log.append("purge")
+    async def discard() -> None:
+        log.append("discard")
 
     async def failing() -> None:
         raise ErrorRule(code="x", message="geht nicht")
@@ -63,16 +63,16 @@ async def test_start_waits_for_ha_then_listeners_then_apply_then_maintenance() -
                             listen_started=started.listen,
                             listen_daily=daily.listen,
                             started=(apply,),
-                            maintenance=(failing, purge),
+                            maintenance=(failing, discard),
                             listeners=(ListenerTest(log),))
     system.start()
     assert log == []
     started.fire()
     await asyncio.gather(*tasks)
-    assert log == ["start", "apply", "purge"]
+    assert log == ["start", "apply", "discard"]
     daily.fire()
     await asyncio.gather(*tasks)
-    assert log == ["start", "apply", "purge", "purge"]
+    assert log == ["start", "apply", "discard", "discard"]
     system.stop()
     assert log[-1] == "stop"
     assert started.callback is None and daily.callback is None

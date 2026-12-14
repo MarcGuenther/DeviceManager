@@ -64,5 +64,5 @@ class ServicePerson(Service):
                 device.set(DeviceMemberKey.PERSON_ID,
                            None)
                 self._save_load_adapter_device.save(device)
-            self._save_load_adapter_person.purge(person_id)
+            self._save_load_adapter_person.discard(person_id)
         await self._run(work)

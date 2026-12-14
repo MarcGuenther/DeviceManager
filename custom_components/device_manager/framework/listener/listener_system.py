@@ -16,7 +16,7 @@ class ListenerSystem(Listener):
     und ``listen_daily`` (täglicher Zeitgeber) kommen per Injection, ebenso
     die Aufrufe ``started`` (einmal nach dem Start: Soll gegen Ist von Gerät
     und Entität, 3.14.3) und die Wartungsaufrufe ``maintenance``
-    (``purge_expired`` von Gerät und Entität). So kennt das Framework weder
+    (``discard_expired`` von Gerät und Entität). So kennt das Framework weder
     HA noch die Items. Jeder Aufruf läuft im Rahmen seines Services und damit
     mit allen Syncs: Der erste ist der volle Abgleich nach dem Start.
     """

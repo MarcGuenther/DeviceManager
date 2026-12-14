@@ -175,7 +175,7 @@ class ServiceDevice(Service):
                 source.unmerge()
                 self._save_load_adapter_device.save(source)
             self._save_load_adapter_device.remove(device)
-            self._save_load_adapter_device.purge(device)
+            self._save_load_adapter_device.discard(device)
         await self._run(work)
 
     async def merge(self,
@@ -346,13 +346,13 @@ class ServiceDevice(Service):
             return True
         await self._run_if_changed(work)
 
-    async def purge_expired(self) -> None:
+    async def discard_expired(self) -> None:
         """Daten aller in HA gelöschten Geräte mit abgelaufener Frist endgültig entfernen."""
         async def work() -> None:
             now = self._now()
             for device in self._save_load_adapter_device.load_all():
                 if not device.exists and device.is_expired(now):
-                    self._save_load_adapter_device.purge(device)
+                    self._save_load_adapter_device.discard(device)
         await self._run(work)
 
     def _existing(self, device_ids: list[str]) -> list[ItemDevice]:

@@ -56,7 +56,7 @@ class SaveLoadAdapterPerson(SaveLoadAdapter[ItemPerson]):
         """IDs aller Einträge in unserer Datei, auch solcher ohne Person in HA."""
         return list(self._source_file.section(_SECTION))
 
-    def purge(self, person_id: str) -> None:
+    def discard(self, person_id: str) -> None:
         """Unseren Eintrag endgültig entfernen (Person in HA gelöscht, es gibt kein Item mehr)."""
         self._source_file.remove_entry(_SECTION,
                                        person_id)

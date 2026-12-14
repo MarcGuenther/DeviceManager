@@ -239,8 +239,8 @@ def test_remove_deletes_in_registry_and_file(source_file: SourceFile) -> None:
     assert source_file.entry(MANAGED, "anna") is None
 
 
-def test_purge_removes_only_entry(source_file: SourceFile) -> None:
+def test_discard_removes_only_entry(source_file: SourceFile) -> None:
     adapter, registry = _adapter(source_file)
-    adapter.purge("anna")
+    adapter.discard("anna")
     assert "anna" in registry.labels
     assert source_file.entry(MANAGED, "anna") is None

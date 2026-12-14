@@ -125,7 +125,7 @@ async def test_set_labels_protects_managed_labels(source_file: SourceFile) -> No
         await setup.service.set_labels(["sensor.temp"], frozenset({"marc"}), frozenset())
 
 
-async def test_removed_keeps_data_returned_restores_expired_purges(source_file: SourceFile) -> None:
+async def test_removed_keeps_data_returned_restores_expired_discards(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     source_file.set_values(ENTITIES, "r1", {"device_pinned": True})
     del setup.registry.entities["sensor.temp"]
@@ -139,10 +139,10 @@ async def test_removed_keeps_data_returned_restores_expired_purges(source_file: 
     del setup.registry.entities["sensor.temp"]
     await setup.service.handle_removed()
     setup.now = NOW + timedelta(days=29)
-    await setup.service.purge_expired()
+    await setup.service.discard_expired()
     assert setup.stored("r1") is not None
     setup.now = NOW + timedelta(days=30)
-    await setup.service.purge_expired()
+    await setup.service.discard_expired()
     assert setup.stored("r1") is None
 
 

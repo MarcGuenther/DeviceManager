@@ -100,7 +100,7 @@ async def test_delete_removes_normal_label(source_file: SourceFile) -> None:
         await setup.service.delete("urlaub")
 
 
-async def test_handle_removed_managed_purges_and_notifies_with_name(source_file: SourceFile) -> None:
+async def test_handle_removed_managed_discards_and_notifies_with_name(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     del setup.registry.labels["marc"]
     await setup.service.handle_removed("marc")

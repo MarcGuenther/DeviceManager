@@ -838,7 +838,7 @@ Abgleich verlangen (Person umbenannt, gepflegtes Label in HA gelöscht), gehen
 an eine `handle_…`-Methode des Services ihres Items (z. B.
 `ServicePerson.handle_changed()`); deren Work ist klein oder leer, den Rest
 erledigen die Syncs. Der Abgleich beim Start läuft über den Rahmen von
-`purge_expired()`, aufgerufen von `ListenerSystem` (siehe 3.11). Einen eigenen Service nur für
+`discard_expired()`, aufgerufen von `ListenerSystem` (siehe 3.11). Einen eigenen Service nur für
 Abgleiche gibt es nicht. Die Verzögerung (heute 1 Sekunde, mehrere Events =
 ein Abgleich) liegt im Listener.
 
@@ -919,8 +919,8 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 | Bereich in HA geändert / gelöscht | `ListenerArea` | `ServiceArea.handle_changed(id)` / `handle_removed(id)` |
 | Etage in HA geändert oder gelöscht | `ListenerFloor` | `ServiceFloor.handle_changed(id)` |
 | gepflegtes Label gelöscht | `ListenerLabel` | `ServiceLabel.handle_removed(id)` (verzögert) |
-| HA gestartet | `ListenerSystem` | übrige Listener starten, dann `ServiceDevice.purge_expired()`, `ServiceEntity.purge_expired()` (erster voller Abgleich) |
-| täglich | `ListenerSystem` | `ServiceDevice.purge_expired()`, `ServiceEntity.purge_expired()` |
+| HA gestartet | `ListenerSystem` | übrige Listener starten, dann `ServiceDevice.discard_expired()`, `ServiceEntity.discard_expired()` (erster voller Abgleich) |
+| täglich | `ListenerSystem` | `ServiceDevice.discard_expired()`, `ServiceEntity.discard_expired()` |
 
 **Ablage:** Api und Listener liegen im Ordner ihres Items (1.8).
 
@@ -1334,7 +1334,7 @@ in zwei Ziele zusammengefasst sein.
   Kategorie, Bereich, Person und Label (heutiger Befehl `device/create`)
   werden vorher geprüft und in derselben Work gesetzt
 - `delete(id)` – nur wenn `device.can_delete` (sonst `not_own`), über
-  `save_load_adapter.remove()` und `purge()`; vorher Entitäten zurück und
+  `save_load_adapter.remove()` und `discard()`; vorher Entitäten zurück und
   Zusammenfassungen lösen (2.3.6)
 - `set_labels(ids, add, remove)` – ein Befehl, eine Work (heute
   `device/set_labels`); ersetzt `add_labels`/`remove_labels`
@@ -1366,7 +1366,7 @@ in zwei Ziele zusammengefasst sein.
   Hauptbereich), bleibt alles. Ist er der HA-Bereich eines anderen
   Unterbereichs, wird `SUB_AREA_ID` dieser Unterbereich. Sonst wird
   `SUB_AREA_ID` = `None`. Ersetzt `_check_members`.
-- `purge_expired()` – Daten aller Geräte mit abgelaufener Frist endgültig
+- `discard_expired()` – Daten aller Geräte mit abgelaufener Frist endgültig
   entfernen (z. B. beim Start und einmal täglich)
 
 <br>
@@ -1561,7 +1561,7 @@ SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   ite
     Methoden:  list[ItemEntity]                    load_by_entity_ids(list[str] entity_ids)
                list[ItemEntity]                    load_by_device(str device_id)
                str | None                          ha_info(str id, MemberKey[Info] key)
-               None                                purge(ItemEntity entity)
+               None                                discard(ItemEntity entity)
 
 ServiceEntity  : Service                           items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
@@ -1574,7 +1574,7 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
                async None                          handle_removed()
                async None                          handle_returned(str entity_id)
                async None                          handle_info_changed(str entity_id, list[MemberKey[Info]] keys)
-               async None                          purge_expired()
+               async None                          discard_expired()
 
 SyncEntity  : Sync                                 items/entity/item_entity__sync.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
@@ -1603,7 +1603,7 @@ ListenerEntity  : Listener                         items/entity/item_entity__lis
   `device_id` (siehe 2.1.2).
 - **Gelöscht in HA:** HA vergibt beim erneuten Anlegen dieselbe Registry-ID;
   deshalb gilt die Aufbewahrung wie beim Gerät: `ItemEntity` erbt von
-  `ItemDeletable` (3.4; 30 Tage, `deleted_at`), dazu `purge_expired()`.
+  `ItemDeletable` (3.4; 30 Tage, `deleted_at`), dazu `discard_expired()`.
 
 <br>
 
@@ -2155,7 +2155,7 @@ SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person_
     Methoden:  bool                                exists(str person_id)
                ItemPerson                          load_or_new(str person_id)
                list[str]                           stored_ids()
-               None                                purge(str person_id)
+               None                                discard(str person_id)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
@@ -2225,7 +2225,7 @@ ID, die alte kommt nie zurück.
 - `ServicePerson.handle_removed(id)` – `ListenerPerson` hat das Löschen
   bemerkt: `PERSON_ID` an allen Geräten der Person leeren
   (`SaveLoadAdapterDevice.load_by_person`), unseren Eintrag entfernen
-  (`purge(person_id)` – nimmt die ID, weil sich eine gelöschte Person nicht
+  (`discard(person_id)` – nimmt die ID, weil sich eine gelöschte Person nicht
   mehr als Item laden lässt).
 - `SyncPerson` – räumt auf, was gelöscht wurde, während der Device Manager
   nicht lief: Geräte mit unbekannter `PERSON_ID` und Einträge ohne Person
@@ -2312,7 +2312,7 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
     Methoden:  list[ItemLabel]                     load_managed()
                ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
                None                                remove(ItemLabel label)
-               None                                purge(str label_id)
+               None                                discard(str label_id)
                list[str]                           stored_ids()
                tuple[EnumManagedLabelKind, str] | None  stored_target(str label_id)
 
@@ -2365,7 +2365,7 @@ ListenerLabel  : Listener                          items/label/item_label__liste
   "managed_target_id": "marc", "created": true } }` (heute Schlüssel
   `"person:<id>"`, Wert die Label-ID). Der Eintrag wird immer als Ganzes
   geschrieben oder entfernt; die DM-Member brauchen deshalb keinen
-  Converter. `purge(label_id)` bekommt die ID, weil das Label in HA schon
+  Converter. `discard(label_id)` bekommt die ID, weil das Label in HA schon
   weg sein kann; `stored_ids()` liefert alle Einträge, auch verwaiste
   (Aufräumschritt 0 in `SyncLabel`). `create` entfernt einen alten Eintrag
   mit derselben ID.
@@ -2402,7 +2402,7 @@ Getter. Dann vergleicht `SyncLabel` mit den vorhandenen gepflegten Labels
 
 0. Aufräumen: Einträge in `managed_labels` ohne Label in HA (gelöscht,
    während der Device Manager nicht lief) still entfernen (`stored_ids()`,
-   `purge`); das Label wird in Schritt 3 neu angelegt.
+   `discard`); das Label wird in Schritt 3 neu angelegt.
 1. Nicht mehr gewünschte Labels von den Geräten nehmen; selbst angelegte
    löschen, übernommene freigeben (`release()`, eigene Beschreibung
    entfernen).
@@ -2432,7 +2432,7 @@ Device Manager stellt den Sollzustand wieder her und sagt es dem Nutzer.
 
 1. `ListenerLabel` bemerkt das Löschen und ruft verzögert
    `ServiceLabel.handle_removed(label_id)` auf.
-2. War das Label gepflegt: unseren Eintrag entfernen (`purge`) und über den
+2. War das Label gepflegt: unseren Eintrag entfernen (`discard`) und über den
    `Notifier` eine HA-Benachrichtigung zeigen, z. B.:
    > **Device Manager: Label wiederhergestellt**
    > Das Label „Marc“ wird vom Device Manager gepflegt (Personen-Label) und
@@ -2561,7 +2561,7 @@ Person legt nur HA an). Wo es sie gibt, heißen und verhalten sie sich gleich:
 |---|---|---|
 | `create(…) → T` | neues Item in seiner Quelle anlegen, mit fertiger ID | Category, Area, SubArea, Floor, Label; beim Gerät `create_own` |
 | `remove(item)` | Item ganz löschen: in HA und unseren Eintrag | Device, Category, Area, SubArea, Floor, Label |
-| `purge(item)` | nur **unseren** Eintrag löschen, weil das Objekt in HA schon weg ist | Device, Entity (beide aus `SaveLoadAdapterDeletable`), Person, Label |
+| `discard(item)` | nur **unseren** Eintrag löschen, weil das Objekt in HA schon weg ist | Device, Entity (beide aus `SaveLoadAdapterDeletable`), Person, Label |
 
 **`SaveLoadAdapterDeletable[T: ItemDeletable, E]`** (Festgelegt): Basis der
 SaveLoadAdapter für `ItemDeletable` (3.4), heute Device und Entity. `E` ist
@@ -2575,7 +2575,7 @@ SaveLoadAdapterDeletable[T: ItemDeletable, E]  : SaveLoadAdapter[T]  (abstrakt)
                EnumSourceFileSection               _section
     New:       (SourceFile source_file, EnumSourceFileSection section)
     Methoden:  bool                                exists(str id)                 fertig: in HA oder in unserer Datei
-               None                                purge(T item)                  fertig
+               None                                discard(T item)                  fertig
                bool                                apply_overridden(T item)       abstrakt (für ServiceDeletable)
                T                                   _read(str id)                  fertig; fehlen beide: ErrorNotFound mit _item_name
                list[T]                             _read_all()                    fertig: alle aus HA, dazu die nur in der Datei
@@ -2681,7 +2681,7 @@ SaveLoadAdapterDevice  : SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]   ite
 - `create_own(name, manufacturer, model) → ItemDevice` – eigenes Gerät in HA
   anlegen, liefert das `ItemDevice`
 - `remove(device)` – eigenes Gerät in HA löschen
-- `purge(device)` – unseren Eintrag endgültig entfernen
+- `discard(device)` – unseren Eintrag endgültig entfernen
   (`source_file.remove_entry(DEVICES, id)`)
 
 <br>
@@ -2852,7 +2852,7 @@ an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
 - `restore()`: setzt `deleted_at` zurück; `True`, wenn es gesetzt war.
 - Die Rückgabewerte sagen dem Service, ob gespeichert werden muss.
   `SaveLoadAdapterDeletable` und `ServiceDeletable` (gemeinsamer Ablauf von
-  `purge_expired`, `handle_removed`, `handle_returned`) folgen als eigene
+  `discard_expired`, `handle_removed`, `handle_returned`) folgen als eigene
   Schritte.
 
 **Typisierte Schlüssel** (C#: `DependencyProperty` mit `GetValue()` in WPF)
@@ -3037,8 +3037,8 @@ an dieser Liste geprüft:
   `restore`, `enable` / `disable`.
 - **Gelöscht in HA:** Bleibt die HA-ID beim Wiederkommen gleich, erbt das
   Item von `ItemDeletable` (3.4: `deleted_at`, `is_expired(now)`,
-  `mark_deleted`, `restore`); im SaveLoadAdapter `purge()`, im Service
-  `handle_removed` / `handle_returned` / `purge_expired()`.
+  `mark_deleted`, `restore`); im SaveLoadAdapter `discard()`, im Service
+  `handle_removed` / `handle_returned` / `discard_expired()`.
 - **Klassen je Item** im Ordner `items/<item>/`: `<Item>MemberKey`, Item,
   SaveLoadAdapter, Service, Api; dazu Listener, wenn HA-Events das Item
   betreffen, und Sync, wenn HA an Daten des Items angeglichen werden muss.
@@ -3532,7 +3532,7 @@ ListenerSystem  : Listener                         framework/listener/listener_s
 `Listen` = `Callable[[Callable[[], None]], Callable[[], None]]` (Rückruf
 anmelden, Abmelde-Funktion zurück). `_listen_started` (`async_at_started`),
 `_listen_daily` (täglicher Zeitgeber) und `_maintenance`
-(`ServiceDevice.purge_expired`, `ServiceEntity.purge_expired`) kommen per
+(`ServiceDevice.discard_expired`, `ServiceEntity.discard_expired`) kommen per
 Injection; so hängt das Framework weder von HA noch von `items/` ab. Jeder
 Wartungsaufruf läuft als eigener Task, ein Fehler im einen hält den anderen
 nicht auf.
@@ -3557,9 +3557,9 @@ täglicher Zeitgeber. Es startet als einziger Listener direkt in
   ein täglicher Zeitgeber.
 - `_on_started()`:
   1. alle übrigen Listener starten (`listener.start()`),
-  2. `await self._service_device.purge_expired()` und
-     `await self._service_entity.purge_expired()`.
-- **Der erste volle Abgleich ist der Rahmen von `purge_expired()`:** Jeder
+  2. `await self._service_device.discard_expired()` und
+     `await self._service_entity.discard_expired()`.
+- **Der erste volle Abgleich ist der Rahmen von `discard_expired()`:** Jeder
   Durchlauf führt alle Syncs aus, auch wenn die Work nichts zu tun hat. Die
   Syncs räumen dabei auch auf, was sich geändert hat, während der Device
   Manager nicht lief (heute `async_sync_all(purge_unknown=True)`).
@@ -3643,7 +3643,7 @@ per Injection:
   `_integration_of` am Gerät `config_entry_id`, nicht das abgekündigte
   `primary_config_entry`. `disabled_by` nimmt HA bei Geräten als Text an, also auch als `EnumDeviceEntryDisabler`
   (in HA getestet, 0.18.7).
-  `maintenance` = `purge_expired` von
+  `maintenance` = `discard_expired` von
   Gerät und Entität, Versionsnummer aus `async_get_integration`,
   Integrationsnamen aus `async_get_integrations`; `ConflictGuard(5, 30)`.
 - `api()` vor `start()` oder nach `stop()` → `KeyError`. `DeviceManager`
@@ -4123,7 +4123,7 @@ ServiceDevice  : Service                           items/device/item_device__ser
                async None                          handle_returned(str device_id)
                async None                          handle_info_changed(str device_id, list[MemberKey[Info]] keys)
                async None                          handle_area_changed(str device_id)
-               async None                          purge_expired()
+               async None                          discard_expired()
 
 ApiDevice  : Api                                   items/device/item_device__api.py
     Member:    ServiceDevice                       _service_device
@@ -4177,7 +4177,7 @@ SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   ite
     Methoden:  list[ItemEntity]                    load_by_entity_ids(list[str] entity_ids)
                list[ItemEntity]                    load_by_device(str device_id)
                str | None                          ha_info(str id, MemberKey[Info] key)
-               None                                purge(ItemEntity entity)
+               None                                discard(ItemEntity entity)
 
 ServiceEntity  : Service                           items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
@@ -4190,7 +4190,7 @@ ServiceEntity  : Service                           items/entity/item_entity__ser
                async None                          handle_removed()
                async None                          handle_returned(str entity_id)
                async None                          handle_info_changed(str entity_id, list[MemberKey[Info]] keys)
-               async None                          purge_expired()
+               async None                          discard_expired()
 
 ApiEntity  : Api                                   items/entity/item_entity__api.py
     Member:    ServiceEntity                       _service_entity
@@ -4389,7 +4389,7 @@ SaveLoadAdapterPerson  : SaveLoadAdapter[ItemPerson]   items/person/item_person_
     Methoden:  bool                                exists(str person_id)
                ItemPerson                          load_or_new(str person_id)
                list[str]                           stored_ids()
-               None                                purge(str person_id)
+               None                                discard(str person_id)
 
 ServicePerson  : Service                           items/person/item_person__service.py
     Member:    SaveLoadAdapterPerson               _save_load_adapter_person
@@ -4448,7 +4448,7 @@ SaveLoadAdapterLabel  : SaveLoadAdapter[ItemLabel]   items/label/item_label__sav
     Methoden:  list[ItemLabel]                     load_managed()
                ItemLabel                           create(str name, str | None icon, str | None color, str | None description)
                None                                remove(ItemLabel label)
-               None                                purge(str label_id)
+               None                                discard(str label_id)
                list[str]                           stored_ids()
                tuple[EnumManagedLabelKind, str] | None  stored_target(str label_id)
 

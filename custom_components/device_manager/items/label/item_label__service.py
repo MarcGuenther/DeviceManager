@@ -111,7 +111,7 @@ class ServiceLabel(Service):
             if target is None:
                 return False
             kind, target_id = target
-            self._save_load_adapter_label.purge(label_id)
+            self._save_load_adapter_label.discard(label_id)
             self._notifier.notify(f"device_manager_label_{label_id}",
                                   "Device Manager: Label wiederhergestellt",
                                   f"Das Label „{self._target_name(kind, target_id)}“ wird vom Device Manager "

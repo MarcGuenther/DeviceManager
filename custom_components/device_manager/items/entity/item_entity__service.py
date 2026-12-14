@@ -179,13 +179,13 @@ class ServiceEntity(Service):
                 self._save_load_adapter_entity.apply_overridden(entity)
         await self._run(work)
 
-    async def purge_expired(self) -> None:
+    async def discard_expired(self) -> None:
         """Daten aller in HA gelöschten Entitäten mit abgelaufener Frist endgültig entfernen."""
         async def work() -> None:
             now = self._now()
             for entity in self._save_load_adapter_entity.load_all():
                 if not entity.exists and entity.is_expired(now):
-                    self._save_load_adapter_entity.purge(entity)
+                    self._save_load_adapter_entity.discard(entity)
         await self._run(work)
 
     def _check_target(self, device_id: str) -> None:
