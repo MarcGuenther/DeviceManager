@@ -14,9 +14,10 @@ class EntityRegistry(Protocol):
     ``async_get`` nimmt sichtbare ID oder Registry-ID, ``async_update_entity``
     nur die sichtbare. Ungültige Werte → ``ValueError``.
 
-    Noch in HA prüfen, sobald das Panel die Entitätskategorie setzen kann:
-    HA erwartet für ``entity_category`` ein ``EntityCategory``, wir übergeben
-    den Text. Bei ``disabled_by`` von Geräten nimmt HA den Text an.
+    ``entity_category`` geben wir als Text; HA verlangt ein
+    ``EntityCategory`` und lehnt Text ab, deshalb übersetzt
+    ``EntityRegistryHa`` (in HA getestet, 0.19.0). Bei ``disabled_by`` von
+    Geräten nimmt HA den Text an.
     """
 
     @property

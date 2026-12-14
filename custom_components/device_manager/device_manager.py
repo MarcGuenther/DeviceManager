@@ -8,7 +8,6 @@ from typing import Final, TypedDict
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.event import async_track_time_interval
@@ -19,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, EVENT_UPDATED
 from .framework.api import Api
 from .framework.conflict_guard import ConflictGuard
+from .framework.ha.entity_registry_ha import EntityRegistryHa
 from .framework.ha.event_bus_ha import EventBusHa
 from .framework.listener import ListenerSystem
 from .framework.notifier.notifier_ha import NotifierHa
@@ -134,7 +134,7 @@ class DeviceManager:
                                        config_entry_id=self._config_entry_id,
                                        source_file=source_file,
                                        conflict_guard=conflict_guard)
-        entity = SaveLoadAdapterEntity(entity_registry=er.async_get(hass),
+        entity = SaveLoadAdapterEntity(entity_registry=EntityRegistryHa(hass=hass),
                                        source_file=source_file,
                                        conflict_guard=conflict_guard)
         category = SaveLoadAdapterCategory(source_file=source_file)

@@ -443,6 +443,7 @@ custom_components/device_manager/
 │       ├── device_registry.py                      class DeviceRegistry (Protocol)
 │       ├── event.py                                class Event          (Protocol)
 │       ├── event_bus.py                            class EventBus       (Protocol)
+│       ├── entity_registry_ha.py                   class EntityRegistryHa (übersetzt entity_category, nicht exportiert)
 │       ├── event_bus_ha.py                         class EventBusHa     (hass.bus, nicht exportiert)
 │       ├── floor_entry.py                          class FloorEntry     (Protocol)
 │       ├── floor_registry.py                       class FloorRegistry  (Protocol)
@@ -3429,7 +3430,10 @@ per Injection:
   `async_track_time_interval` (1 Tag), Bus = `EventBusHa`. **Jeder Rückruf
   an HA trägt `@callback`**, sonst ruft HA ihn in einem fremden Thread auf
   und `create_task` scheitert; `EventBusHa` und die Hilfen in
-  `device_manager.py` erledigen das. `maintenance` = `purge_expired` von
+  `device_manager.py` erledigen das. Entitäten-Registry = `EntityRegistryHa`:
+  HA lehnt `entity_category` als Text ab, die Hülle macht daraus ein
+  `EntityCategory`; Items und SaveLoadAdapter bleiben beim Text.
+  `maintenance` = `purge_expired` von
   Gerät und Entität, Versionsnummer aus `async_get_integration`,
   Integrationsnamen aus `async_get_integrations`; `ConflictGuard(5, 30)`.
 - `api()` vor `start()` oder nach `stop()` → `KeyError`. `DeviceManager`
