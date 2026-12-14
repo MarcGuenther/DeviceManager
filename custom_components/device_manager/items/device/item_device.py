@@ -82,13 +82,10 @@ class ItemDevice(Item):
         if sub_area_id is not None:
             return sub_area_id
         return self.get(DeviceMemberKey.AREA_ID)
-    # endregion
 
-    # getter home assistant
-    # region
     @property
     def display_name(self) -> str:
-        """``name_by_user``, sonst ``name``."""
+        """[HA] ``name_by_user``, sonst ``name``."""
         name_by_user = self.get(DeviceMemberKey.NAME_BY_USER)
         if name_by_user is not None:
             return name_by_user
@@ -96,28 +93,33 @@ class ItemDevice(Item):
 
     @property
     def disabled(self) -> bool:
-        """In HA deaktiviert."""
+        """[HA] In HA deaktiviert."""
         return self.get(DeviceMemberKey.DISABLED_BY) is not None
 
     @property
     def exists(self) -> bool:
-        """Gibt es das Gerät gerade in HA?"""
+        """[HA] Gibt es das Gerät gerade in HA?"""
         return self._exists
 
     @property
     def is_own(self) -> bool:
-        """Vom Device Manager selbst angelegt."""
+        """[HA] Vom Device Manager selbst angelegt."""
         return self.get(DeviceMemberKey.INTEGRATION_ID) == DOMAIN
 
     @property
     def can_delete(self) -> bool:
-        """Nur eigene Geräte dürfen gelöscht werden."""
+        """[HA] Nur eigene Geräte dürfen gelöscht werden."""
         return self.is_own
 
     @property
     def can_enable(self) -> bool:
-        """Nicht, solange der Integrationseintrag deaktiviert ist."""
+        """[HA] Nicht, solange der Integrationseintrag deaktiviert ist."""
         return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
+
+    @property
+    def is_merged(self) -> bool:
+        """[DM] Ist in ein anderes Gerät zusammengefasst."""
+        return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
     # endregion
 
     # methods home assistant
@@ -154,14 +156,6 @@ class ItemDevice(Item):
         """Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(DISABLED_BY_USER)
-    # endregion
-
-    # getter device manager
-    # region
-    @property
-    def is_merged(self) -> bool:
-        """Ist in ein anderes Gerät zusammengefasst."""
-        return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
     # endregion
 
     # methods device manager
