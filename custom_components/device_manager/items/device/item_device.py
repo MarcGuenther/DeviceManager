@@ -24,8 +24,8 @@ class ItemDevice(Item):
     Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
     """
 
-    # region new
-
+    # new
+    # region
     def __init__(self, *,
                  id: str,
                  exists: bool,
@@ -71,11 +71,10 @@ class ItemDevice(Item):
         self._add_member(DeviceMemberKey.SW_VERSION, sw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.HW_VERSION, hw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.SERIAL_NUMBER, serial_number, CONVERTER_JSON_INFO)
-
     # endregion
 
-    # region getter
-
+    # getter
+    # region
     @property
     def effective_area(self) -> str | None:
         """Unterbereich, falls gesetzt, sonst HA-Bereich (so zeigt es das Panel)."""
@@ -83,11 +82,10 @@ class ItemDevice(Item):
         if sub_area_id is not None:
             return sub_area_id
         return self.get(DeviceMemberKey.AREA_ID)
-
     # endregion
 
-    # region getter home assistant
-
+    # getter home assistant
+    # region
     @property
     def display_name(self) -> str:
         """``name_by_user``, sonst ``name``."""
@@ -120,11 +118,10 @@ class ItemDevice(Item):
     def can_enable(self) -> bool:
         """Nicht, solange der Integrationseintrag deaktiviert ist."""
         return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
-
     # endregion
 
-    # region methods home assistant
-
+    # methods home assistant
+    # region
     def rename(self, name: str) -> None:
         """Neuer Name nach ``checked_name()``: bei eigenen Geräten ``name``, sonst ``name_by_user``."""
         checked = checked_name(name)
@@ -157,20 +154,18 @@ class ItemDevice(Item):
         """Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(DISABLED_BY_USER)
-
     # endregion
 
-    # region getter device manager
-
+    # getter device manager
+    # region
     @property
     def is_merged(self) -> bool:
         """Ist in ein anderes Gerät zusammengefasst."""
         return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
-
     # endregion
 
-    # region methods device manager
-
+    # methods device manager
+    # region
     def is_expired(self, now: datetime) -> bool:
         """Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
         deleted_at = self.get(DeviceMemberKey.DELETED_AT)
@@ -227,5 +222,4 @@ class ItemDevice(Item):
         if not self.can_set_info(key):
             raise ErrorRule(code="key_invalid", message=f"{key.name} ist keine Geräteinformation")
         return self._member(key)
-
     # endregion
