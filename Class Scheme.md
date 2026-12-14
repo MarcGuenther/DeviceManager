@@ -2586,9 +2586,16 @@ SaveLoadAdapterDeletable[T: ItemDeletable, E]  : SaveLoadAdapter[T]  (abstrakt)
 ```
 
 Die Ableitung sagt nur, wie sie einen und alle HA-Einträge holt und wie
-daraus ein Item entsteht. Die gemeinsame Behandlung der Infos
-(`apply_overridden`, `ha_info`, Info-Teil von `_write`) gehört nicht zur
-Aufbewahrung und wird ein eigener Baustein.
+daraus ein Item entsteht.
+
+**Info-Behandlung bewusst doppelt** (Festgelegt): Die Info-Behandlung ist
+in Gerät und Entität absichtlich doppelt (`apply_overridden`, `ha_info`,
+Info-Teil von `_write`, an den Items `set_info`/`reset_info`/
+`accept_external_info`, in den Services `handle_info_changed`/
+`apply_all_overridden`). Eine gemeinsame Basis erst, wenn ein drittes Item
+Infos bekommt (Rule of Three): Ein eigener Baustein hätte drei neue Basen
+und Mehrfachvererbung gebraucht und das Ganze schwerer verständlich
+gemacht als die Verdopplung, die er spart.
 
 **Zusätzliche Lademethoden** (Festgelegt): Abgeleitete SaveLoadAdapter
 dürfen weitere Lademethoden anbieten. Die Vorsilbe sagt, was passiert, wenn
