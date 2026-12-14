@@ -695,26 +695,27 @@ export const InteractionMixin = (Base) => class extends Base {
   /**
    * Beim Ziehen im Gerät zeigen, wohin die Entität darf: gesperrte Gruppen
    * grau, erlaubte, die es noch nicht gibt, als schemenhafte Gruppe.
+   * Schemenhafte Gruppen kommen ans Ende, untereinander in der üblichen
+   * Reihenfolge: So rutscht keine vorhandene Gruppe weg, während man auf sie
+   * zielt. Den sortierten Platz bekommt die Gruppe erst mit Inhalt.
    */
   _showCategoryTargets({ scope, targets }) {
     const page = scope === this._main;
     const list = page ? null : scope.querySelector(":scope > ul.node-list");
     if (!page && !list) return;
     const groups = [...(page ? scope.querySelectorAll(".dp-card[data-ent-group]") : list.querySelectorAll(":scope > li[data-ent-group]"))];
-    const order = ENTITY_GROUPS.map(([kind]) => kind);
     for (const group of groups) {
       if (!targets.has(group.dataset.entGroup)) group.classList.add("cat-blocked");
     }
+    // Geräteseite ohne Gruppenkarte: kein Platz für eine schemenhafte Karte
+    if (page && !groups.length) return;
+    let last = groups[groups.length - 1] || null;
     for (const [kind, label, icon] of ENTITY_GROUPS) {
       if (!targets.has(kind) || groups.some((g) => g.dataset.entGroup === kind)) continue;
       const ghost = this._ghostGroup(kind, label, icon, page);
-      const next = groups.find((g) => order.indexOf(g.dataset.entGroup) > order.indexOf(kind));
-      if (next) next.before(ghost);
-      else if (page && groups.length) groups[groups.length - 1].after(ghost);
-      else if (!page) list.append(ghost);
-      else continue;
-      groups.push(ghost);
-      groups.sort((a, b) => order.indexOf(a.dataset.entGroup) - order.indexOf(b.dataset.entGroup));
+      if (last) last.after(ghost);
+      else list.append(ghost);
+      last = ghost;
     }
   }
 
