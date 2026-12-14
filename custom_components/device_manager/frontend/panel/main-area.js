@@ -186,7 +186,9 @@ export const MainAreaMixin = (Base) => class extends Base {
     };
     // Eine Eigenschaft einer Entität: „Original → vom Device Manager gesetzt“, nicht überschrieben = „—“
     const entityCell = (c, fmt, note = "") =>
-      !c ? "—" : `${c.original_known === false ? unknown : fmt(c.attr, c.original)} → ${desiredCell(c.attr, c, fmt)}${note}`;
+      !c
+        ? "—"
+        : `${c.original_known === false ? unknown : fmt(c.attr, c.original)}<span class="dt-arrow">→</span>${desiredCell(c.attr, c, fmt)}${note}`;
     // rows: { entity_id, name, exists, device: Änderung | null, merged, category: Änderung | null }
     const entityTable = (rows) =>
       !rows.length
