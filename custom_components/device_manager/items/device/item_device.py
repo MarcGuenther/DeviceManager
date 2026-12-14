@@ -17,6 +17,11 @@ from .item_device__member_key import DeviceMemberKey
 class ItemDevice(ItemDeletable):
     """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
 
+    # member
+    # region
+    ITEM_NAME = "Gerät"
+    # endregion
+
     # getter
     # region
     @property

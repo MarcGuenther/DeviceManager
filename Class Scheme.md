@@ -2500,6 +2500,8 @@ den jeder SaveLoadAdapter erfüllt, und dass er seine Quellen von außen bekommt
 
 ```
 SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/save_load_adapter.py
+    Member:    type[Item]                          _item_class  (Klassenattribut, aus dem Typparameter)
+    Getter:    str                                 _item_name   (= _item_class.ITEM_NAME)
     Methoden:  T                                   load(str id)
                list[T]                             load_many(list[str] ids)
                list[T]                             load_all()
@@ -2509,6 +2511,16 @@ SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/s
                list[T]                             _read_all()
                None                                _write(T item)
 ```
+
+**Item-Klasse aus dem Typparameter** (Festgelegt): Wie in C# gibt der
+Typparameter an, welche Klasse ein SaveLoadAdapter speichert. Python löscht
+`T` zur Laufzeit nicht ganz: bei `class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice])`
+steht `ItemDevice` in den Basisklassen. `SaveLoadAdapter.__init_subclass__`
+liest es beim Anlegen der Unterklasse einmal aus und legt es als
+Klassenattribut `_item_class` ab; abstrakte Zwischenstufen mit offenem `T`
+(`SaveLoadAdapterDeletable[T, E]`) überspringt es. Damit braucht kein
+Adapter eine zusätzliche Zeile; `_item_name` liefert `ITEM_NAME` des Items
+(3.4) für Meldungen wie „Gerät … gibt es nicht“.
 
 **Vertrag (Methoden)** (Festgelegt)
 
@@ -2767,6 +2779,7 @@ MemberKey[T]                                       framework/item/member_key.py
 MemberKeySettable[T]  : MemberKey[T]               framework/item/member_key_settable.py
 
 Item  (abstrakt)                                   framework/item/item.py
+    Konstanten: ClassVar[str]                                 ITEM_NAME  (je Item gesetzt, z. B. "Gerät")
     Member:    str                                            id
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
@@ -2786,6 +2799,13 @@ ItemDeletable  : Item  (abstrakt)                  framework/item/item_deletable
                bool                                mark_deleted(datetime now)
                bool                                restore()
 ```
+
+**`ITEM_NAME`** ist der deutsche Name der Art von Item für Meldungen
+(„Gerät“, „Entität“, „Kategorie“, „Bereich“, „Unterbereich“, „Etage“,
+„Label“, „Person“, „Einstellungen“). `Item` deklariert ihn nur, jedes
+konkrete Item setzt ihn; ein Test prüft, dass alle ihn haben und keiner
+doppelt vorkommt. Der SaveLoadAdapter kommt über `_item_class` daran (3.1),
+Service und Api über das Item.
 
 **`ItemDeletable`** ist die Basis für Items aus HA, deren Daten bei uns das
 Löschen in HA eine Zeit lang überleben (heute `ItemDevice`, `ItemEntity`;
@@ -2976,6 +2996,7 @@ an dieser Liste geprüft:
   `items/<item>/item_<item>__member_key.py` mit je Member einer Konstante
   `MemberKey[T]`, geordnet nach Quelle: HA, DM, Info. Member ohne Regeln
   bekommen `MemberKeySettable[T]`.
+- **Name:** Klassenattribut `ITEM_NAME` (3.4), z. B. `ITEM_NAME = "Gerät"`.
 - **Member:** im Konstruktor je Schlüssel eine Zeile `self._add_member(…)`,
   in derselben Reihenfolge. Kein eigenes Feld je Member.
 - **Getter:** Werte liest man über `get(key)` aus `Item`, keinen Getter je
@@ -3824,6 +3845,7 @@ MemberKey[T]                                       framework/item/member_key.py
 MemberKeySettable[T]  : MemberKey[T]               framework/item/member_key_settable.py
 
 Item  (abstrakt)                                   framework/item/item.py
+    Konstanten: ClassVar[str]                                 ITEM_NAME
     Member:    str                                            id
                dict[MemberKey[object], Member[object]]        _members
     Getter:    T                                              get[T](MemberKey[T] key)
@@ -3860,6 +3882,8 @@ ConverterJsonDatetime   : ConverterJson[datetime | None]    framework/converter/
 ConverterJsonFrozenset  : ConverterJson[frozenset[str]]     framework/converter/converter_json_frozenset.py
 
 SaveLoadAdapter[T: Item]  (abstrakt)               framework/save_load_adapter/save_load_adapter.py
+    Member:    type[Item]                          _item_class  (Klassenattribut, aus dem Typparameter)
+    Getter:    str                                 _item_name   (= _item_class.ITEM_NAME)
     Methoden:  T                                   load(str id)
                list[T]                             load_many(list[str] ids)
                list[T]                             load_all()

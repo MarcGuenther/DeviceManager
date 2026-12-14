@@ -20,6 +20,8 @@ class SampleMemberKey:
 class ItemSample(Item):
     """Kleinstes Item mit einem DM-Member."""
 
+    ITEM_NAME = "Beispiel"
+
     def __init__(self, *,
                  id: str,
                  note: str | None) -> None:
@@ -60,6 +62,11 @@ class SaveLoadAdapterSample(SaveLoadAdapter[ItemSample]):
             raise ErrorSource(code="save_failed",
                               message="Quelle lehnt ab")
         self._source[item.id] = CONVERTER_JSON_STR_NULLABLE.to_json(item.get(SampleMemberKey.NOTE))
+
+
+def test_item_class_comes_from_type_parameter() -> None:
+    assert SaveLoadAdapterSample._item_class is ItemSample
+    assert SaveLoadAdapterSample(source={})._item_name == "Beispiel"
 
 
 def test_load_many_and_load_all() -> None:

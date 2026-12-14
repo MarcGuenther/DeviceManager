@@ -22,6 +22,8 @@ class ItemEntity(ItemDeletable):
     Fehlt die Entität in HA (``exists`` ist ``False``), sind die HA-Member leer.
     """
 
+    ITEM_NAME = "Entität"
+
     def __init__(self, *,
                  id: str,
                  exists: bool,

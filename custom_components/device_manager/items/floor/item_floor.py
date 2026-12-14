@@ -8,6 +8,8 @@ from .item_floor__member_key import FloorMemberKey
 class ItemFloor(Item):
     """``id`` ist die ID der Etage in HA; alle Member stammen aus HA."""
 
+    ITEM_NAME = "Etage"
+
     def __init__(self, *,
                  id: str,
                  name: str,

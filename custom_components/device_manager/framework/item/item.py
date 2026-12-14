@@ -1,7 +1,7 @@
 """Abstrakte Basisklasse aller Items (Class Scheme.md, 3.4)."""
 
 from abc import ABC
-from typing import Final, cast
+from typing import ClassVar, Final, cast
 
 from ..converter.converter_json import ConverterJson
 from ..converter.json_value_type import JsonValueType
@@ -17,6 +17,9 @@ class Item(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitun
     Lesen von außen mit ``get(key)``, Ändern ohne Regeln mit ``set(key, value)``,
     Ändern mit Regeln über fachliche Methoden der Ableitung.
     """
+
+    ITEM_NAME: ClassVar[str]
+    """Deutscher Name der Art von Item für Meldungen („Gerät“); jedes konkrete Item setzt ihn."""
 
     def __init__(self, *, id: str) -> None:
         self.id: Final[str] = id

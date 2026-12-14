@@ -9,6 +9,8 @@ from .item_settings__member_key import SettingsMemberKey
 class ItemSettings(Item):
     """Genau ein Eintrag mit der ID ``main``; nur fachliche Einstellungen, keine Zustände der Ansicht."""
 
+    ITEM_NAME = "Einstellungen"
+
     def __init__(self, *,
                  id: str,
                  subarea_mode: EnumSubareaMode,

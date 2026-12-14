@@ -21,6 +21,8 @@ class ItemLabel(Item):
     Converter (``SaveLoadAdapterLabel`` schreibt den Eintrag als Ganzes).
     """
 
+    ITEM_NAME = "Label"
+
     def __init__(self, *,
                  id: str,
                  name: str,

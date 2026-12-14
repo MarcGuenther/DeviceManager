@@ -8,6 +8,8 @@ from .item_person__member_key import PersonMemberKey
 class ItemPerson(Item):
     """``id`` ist die feste ID der Person in HA; Name, Bild und Icon ändert nur HA."""
 
+    ITEM_NAME = "Person"
+
     def __init__(self, *,
                  id: str,
                  name: str,

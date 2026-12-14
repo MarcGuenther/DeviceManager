@@ -17,6 +17,8 @@ class ItemCategory(Item):
     (``SaveLoadAdapterCategory.load_ancestors()``).
     """
 
+    ITEM_NAME = "Kategorie"
+
     def __init__(self, *,
                  id: str,
                  name: str,

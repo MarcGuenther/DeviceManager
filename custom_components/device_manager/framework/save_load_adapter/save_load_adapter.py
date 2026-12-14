@@ -2,7 +2,7 @@
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Final
+from typing import Any, ClassVar, Final, get_args
 
 from ..error import ErrorSource
 from ..item import EnumMemberSource, Item
@@ -18,6 +18,23 @@ class SaveLoadAdapter[T: Item](ABC):
     ``load_all()`` und ``save()`` stehen nur hier, die Ableitung setzt
     ``_read()``, ``_read_all()``, ``_write()`` und ``exists()`` um.
     """
+
+    _item_class: ClassVar[type[Item]]
+    """Gespeicherte Item-Klasse; liest ``__init_subclass__`` aus dem Typparameter (wie ``typeof(T)`` in C#)."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Nimmt die Item-Klasse aus ``SaveLoadAdapter[ItemDevice]``; offene Typparameter zählen nicht."""
+        super().__init_subclass__(**kwargs)
+        for base in getattr(cls, "__orig_bases__", ()):
+            for arg in get_args(base):
+                if isinstance(arg, type) and issubclass(arg, Item):
+                    cls._item_class = arg
+                    return
+
+    @property
+    def _item_name(self) -> str:
+        """``ITEM_NAME`` der gespeicherten Item-Klasse, für Meldungen („Gerät … gibt es nicht“)."""
+        return self._item_class.ITEM_NAME
 
     def load(self, id: str) -> T:
         """Item erzeugen und befüllen; fehlt es, wirft ``_read()`` ``ErrorNotFound``."""

@@ -22,6 +22,8 @@ class ItemSubArea(Item):
     geschrieben hat (2.5.3).
     """
 
+    ITEM_NAME = "Unterbereich"
+
     def __init__(self, *,
                  id: str,
                  parent_id: str,

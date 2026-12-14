@@ -11,6 +11,8 @@ class ItemArea(Item):
     Auch der HA-Bereich eines Unterbereichs ist ein ``ItemArea`` (2.5.1).
     """
 
+    ITEM_NAME = "Bereich"
+
     def __init__(self, *,
                  id: str,
                  name: str,
