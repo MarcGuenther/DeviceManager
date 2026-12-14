@@ -3,26 +3,28 @@
 import asyncio
 from collections.abc import Callable
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.error import ErrorNotFound, ErrorRelation
 from ...framework.item import MemberKey
 from ...framework.notifier import Notifier
-from ...framework.service import Service
+from ...framework.save_load_adapter import SaveLoadAdapterDeletable
+from ...framework.service import ServiceDeletable
 from ...framework.sync import Sync
 from ..device.item_device__member_key import DeviceMemberKey
 from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
 from ..info.info import Info
 from ..info.info_overridden import InfoOverridden
 from ..label.item_label__save_load_adapter import SaveLoadAdapterLabel
+from .item_entity import ItemEntity
 from .item_entity__member_key import EntityMemberKey
 from .item_entity__save_load_adapter import SaveLoadAdapterEntity, conflict_key
 
 _KEY: Final = EntityMemberKey
 
 
-class ServiceEntity(Service):
+class ServiceEntity(ServiceDeletable[ItemEntity]):
     """Panel-Befehle und HA-Ereignisse für Entitäten; ``entity_id`` ist immer die sichtbare ID.
 
     Bei Mehrfachauswahl eine Work für alle; Befehle verlangen Entitäten, die
@@ -39,15 +41,16 @@ class ServiceEntity(Service):
                  conflict_guard: ConflictGuard,
                  notifier: Notifier,
                  now: Callable[[], datetime]) -> None:
-        super().__init__(lock=lock,
-                         syncs=syncs,
-                         notify_updated=notify_updated)
-        self._now: Final[Callable[[], datetime]] = now
+        super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated, now=now)
         self._save_load_adapter_entity: Final[SaveLoadAdapterEntity] = save_load_adapter_entity
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_label: Final[SaveLoadAdapterLabel] = save_load_adapter_label
         self._conflict_guard: Final[ConflictGuard] = conflict_guard
         self._notifier: Final[Notifier] = notifier
+
+    @property
+    def _save_load_adapter_deletable(self) -> SaveLoadAdapterDeletable[ItemEntity, Any]:
+        return self._save_load_adapter_entity
 
     async def move(self,
                    entity_ids: list[str],
@@ -105,14 +108,7 @@ class ServiceEntity(Service):
         keine Syncs.
         """
         async def work() -> bool:
-            now = self._now()
-            changed = False
-            for entity in self._save_load_adapter_entity.load_all():
-                if not entity.exists and entity.get(_KEY.DELETED_AT) is None:
-                    entity.mark_deleted(now)
-                    self._save_load_adapter_entity.save(entity)
-                    changed = True
-            return changed
+            return self._mark_deleted(self._save_load_adapter_entity.load_all())
         await self._run_if_changed(work)
 
     async def handle_returned(self, entity_id: str) -> None:
@@ -122,10 +118,7 @@ class ServiceEntity(Service):
         """
         async def work() -> None:
             [entity] = self._save_load_adapter_entity.load_by_entity_ids([entity_id])
-            if entity.get(_KEY.DELETED_AT) is not None:
-                entity.restore()
-                self._save_load_adapter_entity.save(entity)
-            self._save_load_adapter_entity.apply_overridden(entity)
+            self._restore(entity)
         await self._run(work)
 
     async def handle_info_changed(self,
@@ -177,15 +170,6 @@ class ServiceEntity(Service):
         async def work() -> None:
             for entity in self._save_load_adapter_entity.load_all():
                 self._save_load_adapter_entity.apply_overridden(entity)
-        await self._run(work)
-
-    async def discard_expired(self) -> None:
-        """Daten aller in HA gelöschten Entitäten mit abgelaufener Frist endgültig entfernen."""
-        async def work() -> None:
-            now = self._now()
-            for entity in self._save_load_adapter_entity.load_all():
-                if not entity.exists and entity.is_expired(now):
-                    self._save_load_adapter_entity.discard(entity)
         await self._run(work)
 
     def _check_target(self, device_id: str) -> None:

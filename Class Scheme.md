@@ -481,7 +481,8 @@ custom_components/device_manager/
 │   │   └── save_load_adapter_deletable.py          class SaveLoadAdapterDeletable
 │   ├── service/
 │   │   ├── __init__.py
-│   │   └── service.py                              class Service
+│   │   ├── service.py                              class Service
+│   │   └── service_deletable.py                    class ServiceDeletable
 │   ├── api/
 │   │   ├── __init__.py
 │   │   ├── api.py                                  class Api
@@ -1563,7 +1564,7 @@ SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   ite
                str | None                          ha_info(str id, MemberKey[Info] key)
                None                                discard(ItemEntity entity)
 
-ServiceEntity  : Service                           items/entity/item_entity__service.py
+ServiceEntity  : ServiceDeletable[ItemEntity]      items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label
@@ -2729,6 +2730,34 @@ Service  (abstrakt)                                framework/service/service.py
   Syncs. Mit der Datei arbeiten nur die SaveLoadAdapter; auf die Platte
   schreibt sie sich selbst (siehe 3.9).
 
+**`ServiceDeletable[T: ItemDeletable]`** (Festgelegt): Basis der Services
+für `ItemDeletable` (3.4), heute Gerät und Entität.
+
+```
+ServiceDeletable[T: ItemDeletable]  : Service  (abstrakt)
+                                                   framework/service/service_deletable.py
+    Member:    Callable[[], datetime]              _now
+    Getter:    SaveLoadAdapterDeletable[T, Any]    _save_load_adapter_deletable   abstrakt
+    New:       (lock, syncs, notify_updated, now)
+    Methoden:  async None                          discard_expired()               fertig
+               bool                                _mark_deleted(list[T] items)    Kern von handle_removed
+               None                                _restore(T item)                Kern von handle_returned
+```
+
+- `discard_expired()` – alle laden; fehlt das Item in HA und ist die Frist
+  abgelaufen, `discard`.
+- `_mark_deleted(items)` – jedes in HA fehlende Item, das `mark_deleted(now)`
+  mit `True` beantwortet, wird gespeichert; `True`, wenn sich etwas
+  geändert hat (für `_run_if_changed`).
+- `_restore(item)` – meldet `restore()` `True`, wird gespeichert; danach
+  `apply_overridden` (Soll gegen Ist, 3.14.3).
+- Die Ableitung lädt nur: Gerät `handle_removed(device_id)` mit einem Gerät,
+  Entität `handle_removed()` mit allen (HA nennt nur die sichtbare ID);
+  `handle_returned` lädt per ID bzw. `load_by_entity_ids`.
+- Der SaveLoadAdapter ist ein abstrakter Getter: Die Ableitung hält ihn mit
+  vollem Typ (`load_by_merged_into` …) und gibt ihn nur zurück; so gibt es
+  keine zweite Referenz.
+
 **HA-Events** gehen an `handle_…`-Methoden des Services ihres Items
 (`ServiceDevice.handle_removed()`, `ServicePerson.handle_changed()` …),
 aufgerufen von den Listenern (siehe 1.12). Einen eigenen Service nur für
@@ -2851,9 +2880,8 @@ an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
   markiert.
 - `restore()`: setzt `deleted_at` zurück; `True`, wenn es gesetzt war.
 - Die Rückgabewerte sagen dem Service, ob gespeichert werden muss.
-  `SaveLoadAdapterDeletable` und `ServiceDeletable` (gemeinsamer Ablauf von
-  `discard_expired`, `handle_removed`, `handle_returned`) folgen als eigene
-  Schritte.
+  Den gemeinsamen Ablauf tragen `SaveLoadAdapterDeletable` (3.1) und
+  `ServiceDeletable` (3.3).
 
 **Typisierte Schlüssel** (C#: `DependencyProperty` mit `GetValue()` in WPF)
 
@@ -4096,7 +4124,7 @@ ItemDevice  : ItemDeletable                        items/device/item_device.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-ServiceDevice  : Service                           items/device/item_device__service.py
+ServiceDevice  : ServiceDeletable[ItemDevice]      items/device/item_device__service.py
     Member:    SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterArea                 _save_load_adapter_area
@@ -4179,7 +4207,7 @@ SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   ite
                str | None                          ha_info(str id, MemberKey[Info] key)
                None                                discard(ItemEntity entity)
 
-ServiceEntity  : Service                           items/entity/item_entity__service.py
+ServiceEntity  : ServiceDeletable[ItemEntity]      items/entity/item_entity__service.py
     Member:    SaveLoadAdapterEntity               _save_load_adapter_entity
                SaveLoadAdapterDevice               _save_load_adapter_device
                SaveLoadAdapterLabel                _save_load_adapter_label

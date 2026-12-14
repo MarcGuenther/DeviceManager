@@ -3,13 +3,14 @@
 import asyncio
 from collections.abc import Callable
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.error import ErrorNotFound, ErrorRelation, ErrorRule
 from ...framework.item import MemberKey
 from ...framework.notifier import Notifier
-from ...framework.service import Service
+from ...framework.save_load_adapter import SaveLoadAdapterDeletable
+from ...framework.service import ServiceDeletable
 from ...framework.sync import Sync
 from ..area.item_area__save_load_adapter import SaveLoadAdapterArea
 from ..area.item_sub_area import ItemSubArea
@@ -33,7 +34,7 @@ NAME_KEY: Final = _KEY.NAME.name
 """Schlüssel für den Namen in ``update_info`` (neben den Info-Schlüsseln)."""
 
 
-class ServiceDevice(Service):
+class ServiceDevice(ServiceDeletable[ItemDevice]):
     """Panel-Befehle für ein oder mehrere Geräte; bei Mehrfachauswahl eine Work für alle.
 
     Alle Befehle verlangen Geräte, die es in HA gibt (``ErrorNotFound``).
@@ -53,10 +54,7 @@ class ServiceDevice(Service):
                  conflict_guard: ConflictGuard,
                  notifier: Notifier,
                  now: Callable[[], datetime]) -> None:
-        super().__init__(lock=lock,
-                         syncs=syncs,
-                         notify_updated=notify_updated)
-        self._now: Final[Callable[[], datetime]] = now
+        super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated, now=now)
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_entity: Final[SaveLoadAdapterEntity] = save_load_adapter_entity
         self._save_load_adapter_area: Final[SaveLoadAdapterArea] = save_load_adapter_area
@@ -66,6 +64,10 @@ class ServiceDevice(Service):
         self._save_load_adapter_label: Final[SaveLoadAdapterLabel] = save_load_adapter_label
         self._conflict_guard: Final[ConflictGuard] = conflict_guard
         self._notifier: Final[Notifier] = notifier
+
+    @property
+    def _save_load_adapter_deletable(self) -> SaveLoadAdapterDeletable[ItemDevice, Any]:
+        return self._save_load_adapter_device
 
     async def assign_category(self,
                               device_ids: list[str],
@@ -247,12 +249,7 @@ class ServiceDevice(Service):
         async def work() -> bool:
             if not self._save_load_adapter_device.exists(device_id):
                 return False
-            device = self._save_load_adapter_device.load(device_id)
-            if device.exists:
-                return False
-            device.mark_deleted(self._now())
-            self._save_load_adapter_device.save(device)
-            return True
+            return self._mark_deleted([self._save_load_adapter_device.load(device_id)])
         await self._run_if_changed(work)
 
     async def handle_returned(self, device_id: str) -> None:
@@ -261,11 +258,7 @@ class ServiceDevice(Service):
         Die Integration hat es neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
         """
         async def work() -> None:
-            device = self._save_load_adapter_device.load(device_id)
-            if device.get(_KEY.DELETED_AT) is not None:
-                device.restore()
-                self._save_load_adapter_device.save(device)
-            self._save_load_adapter_device.apply_overridden(device)
+            self._restore(self._save_load_adapter_device.load(device_id))
         await self._run(work)
 
     async def handle_info_changed(self,
@@ -345,15 +338,6 @@ class ServiceDevice(Service):
             self._save_load_adapter_device.save(device)
             return True
         await self._run_if_changed(work)
-
-    async def discard_expired(self) -> None:
-        """Daten aller in HA gelöschten Geräte mit abgelaufener Frist endgültig entfernen."""
-        async def work() -> None:
-            now = self._now()
-            for device in self._save_load_adapter_device.load_all():
-                if not device.exists and device.is_expired(now):
-                    self._save_load_adapter_device.discard(device)
-        await self._run(work)
 
     def _existing(self, device_ids: list[str]) -> list[ItemDevice]:
         devices = self._save_load_adapter_device.load_many(device_ids)
