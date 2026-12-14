@@ -243,7 +243,7 @@ class ServiceDevice(Service):
         await self._run(work)
 
     async def handle_removed(self, device_id: str) -> None:
-        """Gerät in HA gelöscht: mit unseren Daten ``DELETED_KEEP_DAYS`` Tage aufbewahren; ohne Daten nichts tun."""
+        """Gerät in HA gelöscht: unsere Daten ``ItemDeletable.DELETED_KEEP_DAYS`` Tage behalten; ohne Daten nichts."""
         async def work() -> bool:
             if not self._save_load_adapter_device.exists(device_id):
                 return False

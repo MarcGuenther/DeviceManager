@@ -1,13 +1,12 @@
 """Eine Entität aus HA mit den Daten des Device Managers (Class Scheme.md, 2.3)."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Final
 
-from ...const import DELETED_KEEP_DAYS
-from ...framework.converter import CONVERTER_JSON_BOOL, CONVERTER_JSON_DATETIME_NULLABLE
+from ...framework.converter import CONVERTER_JSON_BOOL
 from ...framework.error import ErrorRule
 from ...framework.ha import EnumRegistryEntryDisabler
-from ...framework.item import Item, Member, MemberKey
+from ...framework.item import ItemDeletable, Member, MemberKey
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
 from ..info.info_overridden import InfoOverridden
@@ -17,7 +16,7 @@ _KEY: Final = EntityMemberKey
 CATEGORIES: Final = (None, "config", "diagnostic")
 
 
-class ItemEntity(Item):
+class ItemEntity(ItemDeletable):
     """``id`` ist die Registry-ID von HA; baut nur ``SaveLoadAdapterEntity``.
 
     Fehlt die Entität in HA (``exists`` ist ``False``), sind die HA-Member leer.
@@ -38,8 +37,9 @@ class ItemEntity(Item):
                  deleted_at: datetime | None,
                  device_id: Info,
                  entity_category: Info) -> None:
-        super().__init__(id=id)
-        self._exists: Final = exists
+        super().__init__(id=id,
+                         exists=exists,
+                         deleted_at=deleted_at)
         self._add_member(_KEY.ENTITY_ID,
                          entity_id)
         self._add_member(_KEY.NAME,
@@ -59,9 +59,6 @@ class ItemEntity(Item):
         self._add_member(_KEY.DEVICE_PINNED,
                          device_pinned,
                          CONVERTER_JSON_BOOL)
-        self._add_member(_KEY.DELETED_AT,
-                         deleted_at,
-                         CONVERTER_JSON_DATETIME_NULLABLE)
         self._add_member(_KEY.DEVICE_ID,
                          device_id,
                          CONVERTER_JSON_INFO)
@@ -97,11 +94,6 @@ class ItemEntity(Item):
         """In HA ausgeblendet."""
         return self.get(_KEY.HIDDEN_BY) is not None
 
-    @property
-    def exists(self) -> bool:
-        """Gibt es die Entität gerade in HA?"""
-        return self._exists
-
     def add_labels(self, label_ids: frozenset[str]) -> None:
         """Labels ergänzen; den Schutz gepflegter Labels übernimmt ``ServiceEntity``."""
         member = self._member(_KEY.LABEL_IDS)
@@ -118,21 +110,6 @@ class ItemEntity(Item):
     def home_device_id(self) -> str | None:
         """Gerät, das die Integration vergeben hat (Original im Info ``device_id``, 2.3.4)."""
         return self.get(_KEY.DEVICE_ID).reset().value
-
-    def is_expired(self, now: datetime) -> bool:
-        """Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
-        deleted_at = self.get(_KEY.DELETED_AT)
-        return deleted_at is not None and now - deleted_at >= timedelta(days=DELETED_KEEP_DAYS)
-
-    def mark_deleted(self, now: datetime) -> None:
-        """Entität fehlt in HA; der erste bemerkte Zeitpunkt bleibt, die Daten bleiben."""
-        member = self._member(_KEY.DELETED_AT)
-        if member.value is None:
-            member.set(now)
-
-    def restore(self) -> None:
-        """Entität ist mit derselben ID wieder da."""
-        self._member(_KEY.DELETED_AT).set(None)
 
     # Info
 

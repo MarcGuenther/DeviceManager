@@ -1,13 +1,12 @@
 """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
 
-from datetime import datetime, timedelta
-from typing import Final
+from datetime import datetime
 
-from ...const import DELETED_KEEP_DAYS, DOMAIN
-from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE
+from ...const import DOMAIN
+from ...framework.converter import CONVERTER_JSON_STR_NULLABLE
 from ...framework.error import ErrorRule
 from ...framework.ha import EnumDeviceEntryDisabler
-from ...framework.item import Item, Member, MemberKey
+from ...framework.item import ItemDeletable, Member, MemberKey
 from ...framework.naming import checked_name
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
@@ -15,7 +14,7 @@ from ..info.info_overridden import InfoOverridden
 from .item_device__member_key import DeviceMemberKey
 
 
-class ItemDevice(Item):
+class ItemDevice(ItemDeletable):
     """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
 
     # getter
@@ -40,11 +39,6 @@ class ItemDevice(Item):
     def disabled(self) -> bool:
         """[HA] In HA deaktiviert."""
         return self.get(DeviceMemberKey.DISABLED_BY) is not None
-
-    @property
-    def exists(self) -> bool:
-        """[HA] Gibt es das Gerät gerade in HA?"""
-        return self._exists
 
     @property
     def is_own(self) -> bool:
@@ -95,8 +89,7 @@ class ItemDevice(Item):
         """Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die Geräte-ID von HA.
         Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
         """
-        super().__init__(id=id)
-        self._exists: Final = exists
+        super().__init__(id=id, exists=exists, deleted_at=deleted_at)
         self._add_member(DeviceMemberKey.NAME, name)
         self._add_member(DeviceMemberKey.NAME_BY_USER, name_by_user)
         self._add_member(DeviceMemberKey.AREA_ID, area_id)
@@ -109,7 +102,6 @@ class ItemDevice(Item):
         self._add_member(DeviceMemberKey.MERGED_INTO_ID, merged_into_id, CONVERTER_JSON_STR_NULLABLE)
         self._add_member(DeviceMemberKey.PERSON_ID, person_id, CONVERTER_JSON_STR_NULLABLE)
         self._add_member(DeviceMemberKey.SUB_AREA_ID, sub_area_id, CONVERTER_JSON_STR_NULLABLE)
-        self._add_member(DeviceMemberKey.DELETED_AT, deleted_at, CONVERTER_JSON_DATETIME_NULLABLE)
         self._add_member(DeviceMemberKey.DESCRIPTION, description, CONVERTER_JSON_STR_NULLABLE)
         self._add_member(DeviceMemberKey.MANUFACTURER, manufacturer, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.MODEL, model, CONVERTER_JSON_INFO)
@@ -154,11 +146,6 @@ class ItemDevice(Item):
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(EnumDeviceEntryDisabler.USER)
 
-    def is_expired(self, now: datetime) -> bool:
-        """[DM] Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
-        deleted_at = self.get(DeviceMemberKey.DELETED_AT)
-        return deleted_at is not None and now - deleted_at >= timedelta(days=DELETED_KEEP_DAYS)
-
     def merge_into(self, target_id: str) -> None:
         """[DM] In ein anderes Gerät zusammenfassen; nicht in sich selbst (``ErrorRule``)."""
         if target_id == self.id:
@@ -169,16 +156,6 @@ class ItemDevice(Item):
     def unmerge(self) -> None:
         """[DM] Zusammenfassen aufheben."""
         self._member(DeviceMemberKey.MERGED_INTO_ID).set(None)
-
-    def mark_deleted(self, now: datetime) -> None:
-        """[DM] Gerät fehlt in HA; der erste bemerkte Zeitpunkt bleibt, die Daten bleiben."""
-        member = self._member(DeviceMemberKey.DELETED_AT)
-        if member.value is None:
-            member.set(now)
-
-    def restore(self) -> None:
-        """[DM] Gerät ist mit derselben ID wieder da."""
-        self._member(DeviceMemberKey.DELETED_AT).set(None)
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
         """[INFO] Nur die Info-Schlüssel aus ``DeviceMemberKey``."""

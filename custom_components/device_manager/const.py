@@ -28,7 +28,3 @@ EVENT_UPDATED: Final = "device_manager_updated"
 # Feste Kategorie für Geräte ohne Zuordnung. Wird nicht gespeichert, sondern
 # ergibt sich aus "keine Kategorie".
 UNASSIGNED_ID: Final = "unassigned"
-
-# So viele Tage bleiben unsere Daten eines in HA gelöschten Geräts oder einer
-# gelöschten Entität erhalten, falls es mit derselben ID zurückkommt.
-DELETED_KEEP_DAYS: Final = 30

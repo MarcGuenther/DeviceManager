@@ -1,10 +1,9 @@
 """Schlüssel der Member eines Geräts (Class Scheme.md, 2.1)."""
 
-from datetime import datetime
 from typing import Final
 
 from ...framework.ha import EnumDeviceEntryDisabler
-from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
+from ...framework.item import EnumMemberSource, ItemDeletable, MemberKey, MemberKeySettable
 from ..info.info import Info
 
 _HA: Final = EnumMemberSource.HA
@@ -40,8 +39,7 @@ class DeviceMemberKey:
                                                      name="person_id")
     SUB_AREA_ID: Final = MemberKeySettable[str | None](source=_DM,
                                                        name="sub_area_id")
-    DELETED_AT: Final = MemberKey[datetime | None](source=_DM,
-                                                   name="deleted_at")
+    DELETED_AT: Final = ItemDeletable.DELETED_AT
     DESCRIPTION: Final = MemberKeySettable[str | None](source=_DM,
                                                        name="description")
 

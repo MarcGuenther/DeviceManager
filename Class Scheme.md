@@ -65,7 +65,7 @@ Kommentare und Docstrings dürfen deutsch sein.
 > **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) –
 > Umbruch erst über 120 Zeichen, keine Kürzel, Regionen, Docstrings – sind
 > bisher nur in `items/device/item_device.py` umgesetzt; der übrige Code
-> wird später nachgezogen. Konstanten in `const.py` und Enums gelten schon
+> wird später nachgezogen. Die Regeln zu Konstanten und Enums gelten schon
 > überall.
 
 **Parameter umbrechen** (bei Definitionen und Aufrufen):
@@ -163,8 +163,9 @@ class ItemDevice(Item):
   `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere
   Quellen (`effective_area`), steht kein Kennzeichen.
 
-**Konstanten**, die mehrere Items brauchen, stehen zentral in `const.py`
-(z. B. `DELETED_KEEP_DAYS`), nicht im Modul eines Items.
+**Konstanten** stehen bei der Klasse, die die zugehörige Regel umsetzt
+(`ItemDeletable.DELETED_KEEP_DAYS`). `const.py` enthält nur Werte der ganzen
+Integration (`DOMAIN`, URLs, Speicherschlüssel, Event-Namen).
 
 **Feste Wertemengen** sind ein `StrEnum`, keine losen Texte:
 
@@ -458,6 +459,7 @@ custom_components/device_manager/
 │   ├── item/
 │   │   ├── __init__.py
 │   │   ├── item.py                                 class Item
+│   │   ├── item_deletable.py                       class ItemDeletable
 │   │   ├── member.py                               class Member
 │   │   ├── member_key.py                           class MemberKey
 │   │   ├── member_key_settable.py                  class MemberKeySettable
@@ -1098,7 +1100,7 @@ Die Klasse steht in einer Datei, `items/device/item_device.py` (siehe 1.8),
 und ist im Folgenden nach den Quellen ihrer Member gegliedert (siehe 1.3).
 
 ```python
-class ItemDevice(Item): ...
+class ItemDevice(ItemDeletable): ...
 ```
 
 Jeder Member hat einen typisierten Schlüssel `MemberKey[T]` in
@@ -1240,7 +1242,7 @@ das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
 | `merged_into_id` | `str \| None` | Gerät, in das dieses zusammengefasst ist (dann im Baum ausgeblendet); `None` = nicht zusammengefasst |
 | `person_id` | `str \| None` | Besitzer des Geräts (genau eine Person oder keine) |
 | `sub_area_id` | `str \| None` | Unterbereich, in **allen** Modi (Festgelegt). Den passenden HA-Bereich (HA-Bereich des Unterbereichs oder Hauptbereich) setzt `SyncArea` |
-| `deleted_at` | `datetime \| None` | Zeitpunkt, zu dem wir bemerkt haben, dass das Gerät in HA fehlt; `None` = vorhanden |
+| `deleted_at` | `datetime \| None` | Zeitpunkt, zu dem wir bemerkt haben, dass das Gerät in HA fehlt; `None` = vorhanden. Geerbt von `ItemDeletable` (3.4) |
 | `description` | `str \| None` | Freie Beschreibung |
 
 **Getter**
@@ -1248,7 +1250,9 @@ das Gerät in einem Unterbereich, setzt den HA-Bereich `SyncArea` (siehe
 | Getter | Bedeutung |
 |---|---|
 | `is_merged` | Ist in ein anderes Gerät zusammengefasst (`merged_into_id` ist gesetzt) |
-| `is_expired(now)` | Aufbewahrungsfrist abgelaufen? 30 Tage seit `deleted_at`, Konstante `DELETED_KEEP_DAYS = 30` aus `const.py` (gilt auch für Entitäten). `now` wird übergeben, damit sich die Frist testen lässt. |
+
+`is_expired(now)` (Frist `ItemDeletable.DELETED_KEEP_DAYS = 30` Tage seit
+`deleted_at`) erbt das Gerät von `ItemDeletable` (3.4).
 
 **Frei setzbar** mit `set(key, value)` (`MemberKeySettable`, `None` =
 leeren): `CATEGORY_ID`, `PERSON_ID`, `SUB_AREA_ID`, `DESCRIPTION`. Ob die verwiesene Kategorie, Person oder der
@@ -1258,10 +1262,9 @@ Unterbereich existiert, prüft der Service.
 
 - `merge_into(target_id)` / `unmerge()` – setzt bzw. löscht `merged_into_id`;
   nicht in sich selbst (sonst `ErrorRule`)
-- `mark_deleted(now)` – setzt `deleted_at` (Gerät fehlt in HA, Daten bleiben);
-  ist es schon gesetzt, bleibt der erste Zeitpunkt, die Frist verlängert
-  sich nicht
-- `restore()` – setzt `deleted_at` zurück (Gerät ist mit derselben ID wieder da)
+- `mark_deleted(now)` / `restore()` – geerbt von `ItemDeletable` (3.4):
+  Gerät fehlt in HA, Daten bleiben, erster Zeitpunkt bleibt / Gerät ist mit
+  derselben ID wieder da
 
 <br>
 
@@ -1536,19 +1539,16 @@ EntityMemberKey                                    items/entity/item_entity__mem
     Info:      MemberKey[Info]                     DEVICE_ID
                MemberKey[Info]                     ENTITY_CATEGORY
 
-ItemEntity  : Item                                 items/entity/item_entity.py
+ItemEntity  : ItemDeletable                        items/entity/item_entity.py
     Getter:    str | None                          display_name
                str | None                          display_icon
                bool                                disabled
                bool                                hidden
-               bool                                exists
                str | None                          home_device_id
-               bool                                is_expired(datetime now)
                bool                                can_set_info(MemberKey[Info] key)
+    Geerbt:    exists, is_expired, mark_deleted, restore (ItemDeletable, 3.4)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
                None                                remove_labels(frozenset[str] label_ids)
-               None                                mark_deleted(datetime now)
-               None                                restore()
                None                                set_info(MemberKey[Info] key, str | None value)
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
@@ -1601,8 +1601,8 @@ ListenerEntity  : Listener                         items/entity/item_entity__lis
 - **Keine Entitäten im Gerät:** Die Zuordnung steht nur hier, im Info
   `device_id` (siehe 2.1.2).
 - **Gelöscht in HA:** HA vergibt beim erneuten Anlegen dieselbe Registry-ID;
-  deshalb gilt die Aufbewahrung wie beim Gerät (30 Tage, `deleted_at`,
-  `purge_expired()`).
+  deshalb gilt die Aufbewahrung wie beim Gerät: `ItemEntity` erbt von
+  `ItemDeletable` (3.4; 30 Tage, `deleted_at`), dazu `purge_expired()`.
 
 <br>
 
@@ -1628,7 +1628,7 @@ dienen nur der Anzeige (siehe 9).
 | Member | Typ | Bedeutung |
 |---|---|---|
 | `device_pinned` | `bool` | Der Nutzer hat das Gerät von Hand festgelegt; `SyncEntity` lässt die Entität dann in Ruhe |
-| `deleted_at` | `datetime \| None` | Wie beim Gerät |
+| `deleted_at` | `datetime \| None` | Wie beim Gerät; geerbt von `ItemDeletable` (3.4) |
 
 <br>
 
@@ -2776,7 +2776,37 @@ Item  (abstrakt)                                   framework/item/item.py
                None                                           accept_changes()
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
+
+ItemDeletable  : Item  (abstrakt)                  framework/item/item_deletable.py
+    Konstanten: int                                DELETED_KEEP_DAYS = 30
+               MemberKey[datetime | None]          DELETED_AT  (Quelle DM, CONVERTER_JSON_DATETIME_NULLABLE)
+    Getter:    bool                                exists
+    New:       (str id, bool exists, datetime | None deleted_at)
+    Methoden:  bool                                is_expired(datetime now)
+               bool                                mark_deleted(datetime now)
+               bool                                restore()
 ```
+
+**`ItemDeletable`** ist die Basis für Items aus HA, deren Daten bei uns das
+Löschen in HA eine Zeit lang überleben (heute `ItemDevice`, `ItemEntity`;
+3.4.1 „Gelöscht in HA“). Sie legt im Konstruktor den Member `deleted_at`
+an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
+
+- `DELETED_KEEP_DAYS` steht hier, weil nur diese Klasse die Frist braucht
+  (1.1, Konstanten); `Final`, Gerät und Entität haben dieselbe Frist.
+- `DELETED_AT` gibt es nur einmal; `DeviceMemberKey.DELETED_AT` und
+  `EntityMemberKey.DELETED_AT` verweisen auf dasselbe Objekt, damit Services
+  und SaveLoadAdapter weiter über den Schlüssel ihres Items lesen.
+- `is_expired(now)`: Frist seit `deleted_at` abgelaufen; `now` wird
+  übergeben, damit sich die Frist testen lässt.
+- `mark_deleted(now)`: setzt `deleted_at`, ein schon gesetzter erster
+  Zeitpunkt bleibt (die Frist verlängert sich nicht); `True`, wenn neu
+  markiert.
+- `restore()`: setzt `deleted_at` zurück; `True`, wenn es gesetzt war.
+- Die Rückgabewerte sagen dem Service, ob gespeichert werden muss.
+  `SaveLoadAdapterDeletable` und `ServiceDeletable` (gemeinsamer Ablauf von
+  `purge_expired`, `handle_removed`, `handle_returned`) folgen als eigene
+  Schritte.
 
 **Typisierte Schlüssel** (C#: `DependencyProperty` mit `GetValue()` in WPF)
 
@@ -2957,10 +2987,10 @@ an dieser Liste geprüft:
   gleiche Dinge: `add_labels` / `remove_labels`, `set_info` / `reset_info` /
   `accept_external_info` (Parameter `MemberKey[Info]`), `mark_deleted` /
   `restore`, `enable` / `disable`.
-- **Gelöscht in HA:** Bleibt die HA-ID beim Wiederkommen gleich, gilt die
-  Aufbewahrung wie beim Gerät: `deleted_at`, `is_expired(now)`, im
-  SaveLoadAdapter `purge()`, im Service `handle_removed` /
-  `handle_returned` / `purge_expired()`.
+- **Gelöscht in HA:** Bleibt die HA-ID beim Wiederkommen gleich, erbt das
+  Item von `ItemDeletable` (3.4: `deleted_at`, `is_expired(now)`,
+  `mark_deleted`, `restore`); im SaveLoadAdapter `purge()`, im Service
+  `handle_removed` / `handle_returned` / `purge_expired()`.
 - **Klassen je Item** im Ordner `items/<item>/`: `<Item>MemberKey`, Item,
   SaveLoadAdapter, Service, Api; dazu Listener, wenn HA-Events das Item
   betreffen, und Sync, wenn HA an Daten des Items angeglichen werden muss.
@@ -3804,6 +3834,14 @@ Item  (abstrakt)                                   framework/item/item.py
                Member[T]                                      _add_member[T](MemberKey[T] key, T start, ConverterJson[T] | None converter)
                Member[T]                                      _member[T](MemberKey[T] key)
 
+ItemDeletable  : Item  (abstrakt)                  framework/item/item_deletable.py
+    Konstanten: int                                DELETED_KEEP_DAYS = 30
+               MemberKey[datetime | None]          DELETED_AT
+    Getter:    bool                                exists
+    Methoden:  bool                                is_expired(datetime now)
+               bool                                mark_deleted(datetime now)
+               bool                                restore()
+
 Member[T]                                          framework/item/member.py
     Member:    T                                   start
                T                                   value
@@ -3985,18 +4023,16 @@ DeviceMemberKey                                    items/device/item_device__mem
                MemberKey[Info]                     SERIAL_NUMBER
                tuple[MemberKey[Info], ...]         INFOS
 
-ItemDevice  : Item                                 items/device/item_device.py
-    Konstruktor: bool                              exists (kein Member)
+ItemDevice  : ItemDeletable                        items/device/item_device.py
     Getter:    str | None                          effective_area
                str                                 display_name
                bool                                disabled
-               bool                                exists
                bool                                is_own
                bool                                can_delete
                bool                                can_enable
                bool                                is_merged
-               bool                                is_expired(datetime now)
                bool                                can_set_info(MemberKey[Info] key)
+    Geerbt:    exists, is_expired, mark_deleted, restore (ItemDeletable, 3.4)
     Methoden:  None                                rename(str name)
                None                                reset_name()
                None                                add_labels(frozenset[str] label_ids)
@@ -4005,8 +4041,6 @@ ItemDevice  : Item                                 items/device/item_device.py
                None                                disable()
                None                                merge_into(str target_id)
                None                                unmerge()
-               None                                mark_deleted(datetime now)
-               None                                restore()
                None                                set_info(MemberKey[Info] key, str | None value)
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
@@ -4071,19 +4105,16 @@ EntityMemberKey                                    items/entity/item_entity__mem
     Info:      MemberKey[Info]                     DEVICE_ID
                MemberKey[Info]                     ENTITY_CATEGORY
 
-ItemEntity  : Item                                 items/entity/item_entity.py
+ItemEntity  : ItemDeletable                        items/entity/item_entity.py
     Getter:    str | None                          display_name
                str | None                          display_icon
                bool                                disabled
                bool                                hidden
-               bool                                exists
                str | None                          home_device_id
-               bool                                is_expired(datetime now)
                bool                                can_set_info(MemberKey[Info] key)
+    Geerbt:    exists, is_expired, mark_deleted, restore (ItemDeletable, 3.4)
     Methoden:  None                                add_labels(frozenset[str] label_ids)
                None                                remove_labels(frozenset[str] label_ids)
-               None                                mark_deleted(datetime now)
-               None                                restore()
                None                                set_info(MemberKey[Info] key, str | None value)
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)

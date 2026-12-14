@@ -1,13 +1,12 @@
 """Tests für ItemDevice (Class Scheme.md, 2.1)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 
 from custom_components.device_manager.framework.error import ErrorRule
 from custom_components.device_manager.framework.ha import EnumDeviceEntryDisabler
 from custom_components.device_manager.framework.item import EnumMemberSource, MemberKey
-from custom_components.device_manager.const import DELETED_KEEP_DAYS
 from custom_components.device_manager.items.device import DeviceMemberKey, ItemDevice
 from custom_components.device_manager.items.info import Info, InfoIntegration, InfoOverridden, InfoOwn
 
@@ -126,22 +125,6 @@ def test_merge() -> None:
     with pytest.raises(ErrorRule) as caught:
         device.merge_into("d")
     assert caught.value.code == "merge_into_self"
-
-
-def test_mark_deleted_keeps_first_time_and_restore() -> None:
-    device = _device()
-    device.mark_deleted(NOW)
-    device.mark_deleted(NOW + timedelta(days=1))
-    assert device.get(KEY.DELETED_AT) == NOW
-    device.restore()
-    assert device.get(KEY.DELETED_AT) is None
-
-
-def test_is_expired() -> None:
-    assert not _device().is_expired(NOW)
-    device = _device(deleted_at=NOW)
-    assert not device.is_expired(NOW + timedelta(days=DELETED_KEEP_DAYS) - timedelta(seconds=1))
-    assert device.is_expired(NOW + timedelta(days=DELETED_KEEP_DAYS))
 
 
 def test_dm_changes_json() -> None:

@@ -1,10 +1,9 @@
 """Schlüssel der Member einer Entität (Class Scheme.md, 2.3)."""
 
-from datetime import datetime
 from typing import Final
 
 from ...framework.ha import EnumRegistryEntryDisabler
-from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
+from ...framework.item import EnumMemberSource, ItemDeletable, MemberKey, MemberKeySettable
 from ..info.info import Info
 
 _HA: Final = EnumMemberSource.HA
@@ -34,8 +33,7 @@ class EntityMemberKey:
 
     DEVICE_PINNED: Final = MemberKeySettable[bool](source=_DM,
                                                    name="device_pinned")
-    DELETED_AT: Final = MemberKey[datetime | None](source=_DM,
-                                                   name="deleted_at")
+    DELETED_AT: Final = ItemDeletable.DELETED_AT
 
     DEVICE_ID: Final = MemberKey[Info](source=_INFO,
                                        name="device_id")
