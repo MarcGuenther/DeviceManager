@@ -950,9 +950,12 @@ der Version 1) liegen in `tests/fixtures/`.
 | `ruff check` | Stil |
 | `pycodestyle` (nur E12x/E13x) | Ausrichtung der Parameter (1.1) |
 | `pytest` | Ebenen 1 und 2 unter Windows; Ebene 3 braucht HA, das sich unter Windows nicht installieren lässt (später WSL oder GitHub) |
+| `node --check` | Syntax aller Panel-Dateien (`frontend/**/*.js`) |
+| `node --test` | Panel-Logik unter `tests/frontend/*.test.mjs`: die Mixins auf einer leeren Klasse statt `HTMLElement` (`tests/frontend/panel.mjs`), ohne Browser; Aussehen und Ziehen mit der Maus weiter im Browser |
 
-Alle Werkzeuge liegen in `.venv` und laufen zusammen über `check.ps1`
-in der Projektwurzel; bei Erfolg gibt es nur `OK` aus.
+Die Python-Werkzeuge liegen in `.venv`, Node.js (LTS) ist systemweit
+installiert; alles läuft zusammen über `check.ps1` in der Projektwurzel,
+bei Erfolg gibt es nur `OK` aus.
 `tests/conftest.py` lädt das Paket ohne dessen `__init__.py`, damit
 Ebenen 1 und 2 ohne HA laufen.
 

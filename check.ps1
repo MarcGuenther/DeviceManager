@@ -1,4 +1,5 @@
-# Prüft den neuen Code mit ruff, mypy, pylint und pytest (Class Scheme.md, 1.14).
+# Prüft den neuen Code mit ruff, mypy, pylint und pytest, das Panel mit
+# node --check und node --test (Class Scheme.md, 1.14).
 # Gibt bei Erfolg nur "OK" aus, sonst nur die Meldungen der fehlgeschlagenen Werkzeuge.
 # Aufruf aus der Projektwurzel:  .\check.ps1
 
@@ -38,6 +39,23 @@ if ($sources.Count -gt 0) {
 if ($tests.Count -gt 0) {
     # Exit-Code 5 heißt "keine Tests gefunden" und ist kein Fehler.
     Invoke-Check 'pytest' { & "$bin\pytest.exe" --tb=short } @(0, 5)
+}
+
+# Panel (JavaScript): Syntax aller Dateien, dann die Tests unter tests/frontend.
+# Node steht nach der Installation erst in neuen Shells im PATH, daher auch der
+# Standardpfad.
+$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $node -and (Test-Path 'C:\Program Files\nodejs\node.exe')) { $node = 'C:\Program Files\nodejs\node.exe' }
+if (-not $node) {
+    '== node =='
+    'Node.js nicht gefunden (winget install OpenJS.NodeJS.LTS)'
+    $failed = $true
+} else {
+    $scripts = Get-ChildItem "$package\frontend" -Recurse -Filter *.js
+    Invoke-Check 'node --check' { foreach ($file in $scripts) { & $node --check $file.FullName; if ($LASTEXITCODE) { break } } }
+    if (Test-Path 'tests\frontend') {
+        Invoke-Check 'node --test' { & $node --test --test-reporter=dot 'tests/frontend/**/*.test.mjs' }
+    }
 }
 
 if ($failed) { exit 1 }
