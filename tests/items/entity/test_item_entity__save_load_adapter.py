@@ -177,12 +177,12 @@ def test_ha_rejection_is_error_source(setup: Setup) -> None:
     assert info.value.code == "ha_rejected"
 
 
-def test_entity_category_only_external(setup: Setup) -> None:
+def test_entity_category_settable_only_with_known_values(setup: Setup) -> None:
     setup.source_file.set_values(ENTITIES, "r2", {"entity_category": {"value": "diagnostic", "original": None}})
     entity = setup.adapter.load("r2")
-    assert not entity.can_set_info(KEY.ENTITY_CATEGORY)
+    assert entity.can_set_info(KEY.ENTITY_CATEGORY)
     with pytest.raises(ErrorRule):
-        entity.set_info(KEY.ENTITY_CATEGORY, "config")
+        entity.set_category("system")
     entity.accept_external_info(KEY.ENTITY_CATEGORY, setup.adapter.ha_info("r2", KEY.ENTITY_CATEGORY))
     assert entity.get(KEY.ENTITY_CATEGORY) == InfoOverridden("diagnostic", original="config")
 

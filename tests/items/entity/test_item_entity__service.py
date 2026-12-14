@@ -10,7 +10,7 @@ import pytest
 
 from custom_components.device_manager.framework.api import api_commands
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
-from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRelation
+from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRelation, ErrorRule
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.device import SaveLoadAdapterDevice
 from custom_components.device_manager.items.entity import EntityMemberKey, SaveLoadAdapterEntity
@@ -201,9 +201,26 @@ async def test_api_answers(source_file: SourceFile) -> None:
     assert [(msg_id, code) for msg_id, code, _ in connection.errors] == [(3, "not_found")]
     assert setup.registry.entities["sensor.temp"].labels == {"marc", "urlaub"}
 
+async def test_set_category_overrides_and_back_to_original_releases(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.set_category(["sensor.temp"], "diagnostic")
+    assert setup.registry.entities["sensor.temp"].entity_category == "diagnostic"
+    assert setup.stored("r1") == {"entity_category": {"value": "diagnostic", "original": None}}
+    temp = setup.registry.entities["sensor.temp"]
+    setup.registry.entities["sensor.temp"] = replace(temp, entity_category=None)
+    await setup.service.handle_info_changed("sensor.temp", [KEY.ENTITY_CATEGORY])
+    assert setup.registry.entities["sensor.temp"].entity_category == "diagnostic"
+    await setup.service.set_category(["sensor.temp"], None)
+    assert setup.registry.entities["sensor.temp"].entity_category is None
+    assert setup.stored("r1") == {}
+    with pytest.raises(ErrorRule):
+        await setup.service.set_category(["sensor.temp"], "system")
+
 
 def test_api_commands() -> None:
-    assert sorted(name for name, _, _ in api_commands(ApiEntity)) == ["entity/move", "entity/set_labels"]
+    assert sorted(name for name, _, _ in api_commands(ApiEntity)) == ["entity/move",
+                                                                      "entity/set_category",
+                                                                      "entity/set_labels"]
 
 
 async def test_listener_routes_events(source_file: SourceFile) -> None:

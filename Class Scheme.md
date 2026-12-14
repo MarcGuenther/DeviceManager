@@ -1533,7 +1533,7 @@ dienen nur der Anzeige (siehe 9).
 | Member | Bedeutung |
 |---|---|
 | `device_id` | Gerät der Entität. Original = Gerät, das die Integration vergeben hat; Wert = Gerät, an dem sie hängen soll |
-| `entity_category` | `None` / `config` / `diagnostic`. Heute nur über den Import aus Device Tools gesetzt; `can_set_info` ist deshalb falsch (hängt am Migrationsweg, siehe 9) |
+| `entity_category` | `None` / `config` / `diagnostic`. Gesetzt über `ItemEntity.set_category()` (andere Werte → `ErrorRule("value_invalid")`), Befehl `entity/set_category`, im Panel per Drag & Drop auf die Entitätsgruppen der Geräteseite und des Baums. Ohne Kategorie entscheidet die Domäne über die Gruppe (Sensoren, Ereignisse, Steuerelemente) |
 
 Das Original im Info ersetzt die frühere Notiz „Zurück beim Auflösen“:
 Wohin eine Entität zurückkehrt, steht in `get(EntityMemberKey.DEVICE_ID)`.

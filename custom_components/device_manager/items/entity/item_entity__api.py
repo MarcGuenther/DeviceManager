@@ -30,6 +30,18 @@ class ApiEntity(Api):
                            msg,
                            call)
 
+    @command("entity/set_category", {"entity_ids": list, "category": str | None})
+    async def set_category(self,
+                           connection: Connection,
+                           msg: Msg) -> None:
+        async def call() -> JsonValueType:
+            await self._service_entity.set_category(msg["entity_ids"],
+                                                    msg["category"])
+            return None
+        await self._answer(connection,
+                           msg,
+                           call)
+
     @command("entity/set_labels", {"entity_ids": list, Optional("add"): list, Optional("remove"): list})
     async def set_labels(self,
                          connection: Connection,

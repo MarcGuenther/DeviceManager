@@ -72,6 +72,16 @@ class ServiceEntity(Service):
                 self._save_load_adapter_entity.save(entity)
         await self._run(work)
 
+    async def set_category(self,
+                           entity_ids: list[str],
+                           category: str | None) -> None:
+        """Kategorie setzen (2.3.4); bleibt wie das Gerät gegen die Integration bestehen (3.14.3)."""
+        async def work() -> None:
+            for entity in self._save_load_adapter_entity.load_by_entity_ids(entity_ids):
+                entity.set_category(category)
+                self._save_load_adapter_entity.save(entity)
+        await self._run(work)
+
     async def set_labels(self,
                          entity_ids: list[str],
                          add: frozenset[str],

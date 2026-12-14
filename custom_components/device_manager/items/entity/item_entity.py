@@ -13,6 +13,7 @@ from ..info.info_overridden import InfoOverridden
 from .item_entity__member_key import EntityMemberKey
 
 _KEY: Final = EntityMemberKey
+CATEGORIES: Final = (None, "config", "diagnostic")
 
 
 class ItemEntity(Item):
@@ -135,8 +136,19 @@ class ItemEntity(Item):
     # Info
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
-        """Nur ``DEVICE_ID``; ``ENTITY_CATEGORY`` setzt heute nur der Import (2.3.4)."""
-        return key is _KEY.DEVICE_ID
+        """``DEVICE_ID`` und ``ENTITY_CATEGORY`` (2.3.4)."""
+        return key in _KEY.INFOS
+
+    def set_category(self, category: str | None) -> None:
+        """Kategorie in HA: ``None``, ``config`` oder ``diagnostic`` (2.3.4).
+
+        Gleich dem Wert der Integration → nicht mehr überschrieben.
+        """
+        if category not in CATEGORIES:
+            raise ErrorRule(code="value_invalid",
+                            message=f"Unbekannte Entitätskategorie: {category}")
+        self.set_info(_KEY.ENTITY_CATEGORY,
+                      category)
 
     def set_info(self,
                  key: MemberKey[Info],
