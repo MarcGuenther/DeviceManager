@@ -8,11 +8,11 @@ from uuid import uuid4
 from ...const import DOMAIN
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE, JsonValueType
-from ...framework.error import ErrorNotFound, ErrorSource
+from ...framework.error import ErrorSource
 from ...framework.ha import ConfigEntries, DeviceEntry, DeviceRegistry, EnumDeviceEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey
 from ...framework.naming import checked_name
-from ...framework.save_load_adapter import SaveLoadAdapter
+from ...framework.save_load_adapter import SaveLoadAdapterDeletable
 from ...framework.source import EnumSourceFileSection, SourceFile
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
@@ -44,7 +44,7 @@ _INFO_VALUE: Final[dict[MemberKey[Info], _InfoValue]] = {_KEY.MANUFACTURER: lamb
 """Wert jeder Info im HA-Eintrag."""
 
 
-class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
+class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
     """Quellen: HAs DeviceRegistry und Abschnitt ``devices`` in ``SourceFile``.
 
     Ein Gerät gibt es, wenn es in HA oder in unserer Datei steht; fehlt es in
@@ -59,16 +59,11 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
                  config_entry_id: str,
                  source_file: SourceFile,
                  conflict_guard: ConflictGuard) -> None:
+        super().__init__(source_file=source_file, section=_SECTION)
         self._device_registry: Final[DeviceRegistry] = device_registry
         self._config_entries: Final[ConfigEntries] = config_entries
         self._config_entry_id: Final[str] = config_entry_id
-        self._source_file: Final[SourceFile] = source_file
         self._conflict_guard: Final[ConflictGuard] = conflict_guard
-
-    @override
-    def exists(self, id: str) -> bool:
-        return (self._device_registry.async_get(id) is not None
-                or self._source_file.entry(_SECTION, id) is not None)
 
     def load_by_merged_into(self, target_id: str) -> list[ItemDevice]:
         """Alle Geräte, die in ``target_id`` zusammengefasst sind."""
@@ -97,6 +92,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
         entry = self._device_registry.async_get(device_id)
         return None if entry is None else _INFO_VALUE[key](entry)
 
+    @override
     def apply_overridden(self, device: ItemDevice) -> bool:
         """Soll gegen Ist (3.14.3): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
 
@@ -145,32 +141,13 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
         """Gerät in HA löschen; nur eigene Geräte, das prüft ``ServiceDevice``."""
         self._device_registry.async_remove_device(device.id)
 
-    def purge(self, device: ItemDevice) -> None:
-        """Unseren Eintrag endgültig entfernen."""
-        self._source_file.remove_entry(_SECTION,
-                                       device.id)
+    @override
+    def _ha_entry(self, id: str) -> DeviceEntry | None:
+        return self._device_registry.async_get(id)
 
     @override
-    def _read(self, id: str) -> ItemDevice:
-        entry = self._device_registry.async_get(id)
-        data = self._source_file.entry(_SECTION, id)
-        if entry is None and data is None:
-            raise ErrorNotFound(code="not_found",
-                                message=f"Gerät {id} gibt es nicht")
-        return self._from_sources(id,
-                                  entry,
-                                  data)
-
-    @override
-    def _read_all(self) -> list[ItemDevice]:
-        """Alle Geräte aus HA, dazu die nur in unserer Datei (in HA gelöscht)."""
-        section = self._source_file.section(_SECTION)
-        devices = [self._from_sources(entry.id, entry, section.get(entry.id))
-                   for entry in self._device_registry.devices]
-        in_ha = {device.id for device in devices}
-        devices += [self._from_sources(id, None, data)
-                    for id, data in section.items() if id not in in_ha]
-        return devices
+    def _ha_entries(self) -> dict[str, DeviceEntry]:
+        return {entry.id: entry for entry in self._device_registry.devices}
 
     @override
     def _write(self, item: ItemDevice) -> None:
@@ -214,6 +191,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapter[ItemDevice]):
                                for device_id, data in self._source_file.section(_SECTION).items()
                                if data.get(key.name) == id])
 
+    @override
     def _from_sources(self,
                       id: str,
                       entry: DeviceEntry | None,

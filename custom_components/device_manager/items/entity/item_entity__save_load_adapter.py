@@ -9,7 +9,7 @@ from ...framework.converter import CONVERTER_JSON_BOOL, CONVERTER_JSON_DATETIME_
 from ...framework.error import ErrorNotFound, ErrorSource
 from ...framework.ha import EntityEntry, EntityRegistry, EnumRegistryEntryDisabler
 from ...framework.item import EnumMemberSource, MemberKey
-from ...framework.save_load_adapter import SaveLoadAdapter
+from ...framework.save_load_adapter import SaveLoadAdapterDeletable
 from ...framework.source import EnumSourceFileSection, SourceFile
 from ..info.converter_json_info import CONVERTER_JSON_INFO
 from ..info.info import Info
@@ -29,7 +29,7 @@ _INFO_VALUE: Final[dict[MemberKey[Info], _InfoValue]] = {_KEY.DEVICE_ID: lambda 
 """Wert jeder Info im HA-Eintrag."""
 
 
-class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
+class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
     """Quellen: HAs EntityRegistry und Abschnitt ``entities`` in ``SourceFile``.
 
     ``id`` ist die Registry-ID; Panel und HA-Events nennen die sichtbare
@@ -43,13 +43,9 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
                  entity_registry: EntityRegistry,
                  source_file: SourceFile,
                  conflict_guard: ConflictGuard) -> None:
+        super().__init__(source_file=source_file, section=_SECTION)
         self._entity_registry: Final[EntityRegistry] = entity_registry
-        self._source_file: Final[SourceFile] = source_file
         self._conflict_guard: Final[ConflictGuard] = conflict_guard
-
-    @override
-    def exists(self, id: str) -> bool:
-        return self._entry(id) is not None or self._source_file.entry(_SECTION, id) is not None
 
     def load_by_entity_ids(self, entity_ids: list[str]) -> list[ItemEntity]:
         """Entitäten zu sichtbaren IDs; nur solche, die es in HA gibt (sonst ``ErrorNotFound``)."""
@@ -72,9 +68,10 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
                 id: str,
                 key: MemberKey[Info]) -> str | None:
         """Aktueller Wert einer Info im HA-Eintrag; bei ``InfoOverridden`` steht im Item nur Soll und Original."""
-        entry = self._entry(id)
+        entry = self._ha_entry(id)
         return None if entry is None else _INFO_VALUE[key](entry)
 
+    @override
     def apply_overridden(self, entity: ItemEntity) -> bool:
         """Soll gegen Ist (3.14.3): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
 
@@ -82,7 +79,7 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
         (Start, ``create``, ``update``); sonst schreibt ``save()`` nur
         Geändertes. Liefert, ob etwas geschrieben wurde. Aufgegebene Entitäten (3.14.2) bleiben, wie sie sind.
         """
-        entry = self._entry(entity.id)
+        entry = self._ha_entry(entity.id)
         if entry is None or self._conflict_guard.is_given_up(conflict_key(entity.id)):
             return False
         ha_values: dict[str, Any] = {key.name: info.value
@@ -101,33 +98,6 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
             raise ErrorSource(code="ha_rejected",
                               message=f"HA lehnt die Entität ab: {err}") from err
         return True
-
-    def purge(self, entity: ItemEntity) -> None:
-        """Unseren Eintrag endgültig entfernen."""
-        self._source_file.remove_entry(_SECTION,
-                                       entity.id)
-
-    @override
-    def _read(self, id: str) -> ItemEntity:
-        entry = self._entry(id)
-        data = self._source_file.entry(_SECTION, id)
-        if entry is None and data is None:
-            raise ErrorNotFound(code="not_found",
-                                message=f"Entität {id} gibt es nicht")
-        return _from_sources(id,
-                             entry,
-                             data)
-
-    @override
-    def _read_all(self) -> list[ItemEntity]:
-        """Alle Entitäten aus HA, dazu die nur in unserer Datei (in HA gelöscht)."""
-        entries = {entry.id: entry for entry in self._entity_registry.entities.values()}
-        section = self._source_file.section(_SECTION)
-        entities = [_from_sources(id, entry, section.get(id))
-                    for id, entry in entries.items()]
-        entities += [_from_sources(id, None, data)
-                     for id, data in section.items() if id not in entries]
-        return entities
 
     @override
     def _write(self, item: ItemEntity) -> None:
@@ -165,37 +135,43 @@ class SaveLoadAdapterEntity(SaveLoadAdapter[ItemEntity]):
                                             item.id,
                                             file_removed)
 
-    def _entry(self, id: str) -> EntityEntry | None:
+    @override
+    def _ha_entry(self, id: str) -> EntityEntry | None:
         """HA-Eintrag zur Registry-ID; ``async_get`` nimmt auch sichtbare IDs, die zählen hier nicht."""
         entry = self._entity_registry.async_get(id)
         return entry if entry is not None and entry.id == id else None
+
+    @override
+    def _ha_entries(self) -> dict[str, EntityEntry]:
+        return {entry.id: entry for entry in self._entity_registry.entities.values()}
+
+    @override
+    def _from_sources(self,
+                      id: str,
+                      entry: EntityEntry | None,
+                      data: dict[str, JsonValueType] | None) -> ItemEntity:
+        """``ItemEntity`` aus HA-Eintrag und unserem Eintrag (beide dürfen fehlen, nicht zugleich)."""
+        data = data or {}
+        infos = {key: _info(entry, data, key) for key in _KEY.INFOS}
+        return ItemEntity(id=id,
+                          exists=entry is not None,
+                          entity_id="" if entry is None else entry.entity_id,
+                          name=None if entry is None else entry.name,
+                          original_name=None if entry is None else entry.original_name,
+                          icon=None if entry is None else entry.icon,
+                          original_icon=None if entry is None else entry.original_icon,
+                          label_ids=frozenset() if entry is None else frozenset(entry.labels),
+                          disabled_by=_disabled_by(entry),
+                          hidden_by=None if entry is None else entry.hidden_by,
+                          device_pinned=CONVERTER_JSON_BOOL.from_json(data.get(_KEY.DEVICE_PINNED.name, False)),
+                          deleted_at=CONVERTER_JSON_DATETIME_NULLABLE.from_json(data.get(_KEY.DELETED_AT.name)),
+                          device_id=infos[_KEY.DEVICE_ID],
+                          entity_category=infos[_KEY.ENTITY_CATEGORY])
 
 
 def conflict_key(entity_id: str) -> str:
     """Schlüssel der Entität im ``ConflictGuard`` (3.14.2); ``entity_id`` ist die Registry-ID."""
     return f"entity:{entity_id}"
-
-
-def _from_sources(id: str,
-                  entry: EntityEntry | None,
-                  data: dict[str, JsonValueType] | None) -> ItemEntity:
-    """``ItemEntity`` aus HA-Eintrag und unserem Eintrag (beide dürfen fehlen, nicht zugleich)."""
-    data = data or {}
-    infos = {key: _info(entry, data, key) for key in _KEY.INFOS}
-    return ItemEntity(id=id,
-                      exists=entry is not None,
-                      entity_id="" if entry is None else entry.entity_id,
-                      name=None if entry is None else entry.name,
-                      original_name=None if entry is None else entry.original_name,
-                      icon=None if entry is None else entry.icon,
-                      original_icon=None if entry is None else entry.original_icon,
-                      label_ids=frozenset() if entry is None else frozenset(entry.labels),
-                      disabled_by=_disabled_by(entry),
-                      hidden_by=None if entry is None else entry.hidden_by,
-                      device_pinned=CONVERTER_JSON_BOOL.from_json(data.get(_KEY.DEVICE_PINNED.name, False)),
-                      deleted_at=CONVERTER_JSON_DATETIME_NULLABLE.from_json(data.get(_KEY.DELETED_AT.name)),
-                      device_id=infos[_KEY.DEVICE_ID],
-                      entity_category=infos[_KEY.ENTITY_CATEGORY])
 
 
 def _disabled_by(entry: EntityEntry | None) -> EnumRegistryEntryDisabler | None:

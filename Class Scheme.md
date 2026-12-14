@@ -477,7 +477,8 @@ custom_components/device_manager/
 │   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
 │   ├── save_load_adapter/
 │   │   ├── __init__.py
-│   │   └── save_load_adapter.py                    class SaveLoadAdapter
+│   │   ├── save_load_adapter.py                    class SaveLoadAdapter
+│   │   └── save_load_adapter_deletable.py          class SaveLoadAdapterDeletable
 │   ├── service/
 │   │   ├── __init__.py
 │   │   └── service.py                              class Service
@@ -1553,7 +1554,7 @@ ItemEntity  : ItemDeletable                        items/entity/item_entity.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
+SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
                ConflictGuard                       _conflict_guard
@@ -2560,7 +2561,33 @@ Person legt nur HA an). Wo es sie gibt, heißen und verhalten sie sich gleich:
 |---|---|---|
 | `create(…) → T` | neues Item in seiner Quelle anlegen, mit fertiger ID | Category, Area, SubArea, Floor, Label; beim Gerät `create_own` |
 | `remove(item)` | Item ganz löschen: in HA und unseren Eintrag | Device, Category, Area, SubArea, Floor, Label |
-| `purge(item)` | nur **unseren** Eintrag löschen, weil das Objekt in HA schon weg ist | Device, Entity, Person, Label |
+| `purge(item)` | nur **unseren** Eintrag löschen, weil das Objekt in HA schon weg ist | Device, Entity (beide aus `SaveLoadAdapterDeletable`), Person, Label |
+
+**`SaveLoadAdapterDeletable[T: ItemDeletable, E]`** (Festgelegt): Basis der
+SaveLoadAdapter für `ItemDeletable` (3.4), heute Device und Entity. `E` ist
+der Typ des HA-Eintrags (`DeviceEntry`, `EntityEntry`), damit
+`_from_sources` voll typisiert bleibt.
+
+```
+SaveLoadAdapterDeletable[T: ItemDeletable, E]  : SaveLoadAdapter[T]  (abstrakt)
+                                                   framework/save_load_adapter/save_load_adapter_deletable.py
+    Member:    SourceFile                          _source_file
+               EnumSourceFileSection               _section
+    New:       (SourceFile source_file, EnumSourceFileSection section)
+    Methoden:  bool                                exists(str id)                 fertig: in HA oder in unserer Datei
+               None                                purge(T item)                  fertig
+               bool                                apply_overridden(T item)       abstrakt (für ServiceDeletable)
+               T                                   _read(str id)                  fertig; fehlen beide: ErrorNotFound mit _item_name
+               list[T]                             _read_all()                    fertig: alle aus HA, dazu die nur in der Datei
+               E | None                            _ha_entry(str id)              abstrakt
+               dict[str, E]                        _ha_entries()                  abstrakt, nach ID in der Reihenfolge von HA
+               T                                   _from_sources(str id, E | None entry, dict | None data)   abstrakt
+```
+
+Die Ableitung sagt nur, wie sie einen und alle HA-Einträge holt und wie
+daraus ein Item entsteht. Die gemeinsame Behandlung der Infos
+(`apply_overridden`, `ha_info`, Info-Teil von `_write`) gehört nicht zur
+Aufbewahrung und wird ein eigener Baustein.
 
 **Zusätzliche Lademethoden** (Festgelegt): Abgeleitete SaveLoadAdapter
 dürfen weitere Lademethoden anbieten. Die Vorsilbe sagt, was passiert, wenn
@@ -2591,7 +2618,7 @@ genutzt, die Geräte brauchen (`ServiceDevice`, `ServiceCategory`,
 `DEVICES`).
 
 ```
-SaveLoadAdapterDevice                              items/device/item_device__save_load_adapter.py
+SaveLoadAdapterDevice  : SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]   items/device/item_device__save_load_adapter.py
     Member:    DeviceRegistry                      _device_registry
                ConfigEntries                       _config_entries
                str                                 _config_entry_id
@@ -4143,7 +4170,7 @@ ItemEntity  : ItemDeletable                        items/entity/item_entity.py
                None                                reset_info(MemberKey[Info] key)
                None                                accept_external_info(MemberKey[Info] key, str | None value)
 
-SaveLoadAdapterEntity  : SaveLoadAdapter[ItemEntity]   items/entity/item_entity__save_load_adapter.py
+SaveLoadAdapterEntity  : SaveLoadAdapterDeletable[ItemEntity, EntityEntry]   items/entity/item_entity__save_load_adapter.py
     Member:    EntityRegistry                      _entity_registry
                SourceFile                          _source_file
                ConflictGuard                       _conflict_guard
