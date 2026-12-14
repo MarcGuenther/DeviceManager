@@ -24,6 +24,8 @@ class ItemDevice(Item):
     Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
     """
 
+    # region new
+
     def __init__(self, *,
                  id: str,
                  exists: bool,
@@ -70,9 +72,9 @@ class ItemDevice(Item):
         self._add_member(DeviceMemberKey.HW_VERSION, hw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.SERIAL_NUMBER, serial_number, CONVERTER_JSON_INFO)
 
-    # region Allgemein
+    # endregion
 
-    # region Getter
+    # region getter
 
     @property
     def effective_area(self) -> str | None:
@@ -84,11 +86,7 @@ class ItemDevice(Item):
 
     # endregion
 
-    # endregion
-
-    # region Home Assistant
-
-    # region Getter
+    # region getter home assistant
 
     @property
     def display_name(self) -> str:
@@ -125,7 +123,7 @@ class ItemDevice(Item):
 
     # endregion
 
-    # region Methoden
+    # region methods home assistant
 
     def rename(self, name: str) -> None:
         """Neuer Name nach ``checked_name()``: bei eigenen Geräten ``name``, sonst ``name_by_user``."""
@@ -162,11 +160,7 @@ class ItemDevice(Item):
 
     # endregion
 
-    # endregion
-
-    # region Device Manager
-
-    # region Getter
+    # region getter device manager
 
     @property
     def is_merged(self) -> bool:
@@ -175,7 +169,7 @@ class ItemDevice(Item):
 
     # endregion
 
-    # region Methoden
+    # region methods device manager
 
     def is_expired(self, now: datetime) -> bool:
         """Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
@@ -202,14 +196,6 @@ class ItemDevice(Item):
     def restore(self) -> None:
         """Gerät ist mit derselben ID wieder da."""
         self._member(DeviceMemberKey.DELETED_AT).set(None)
-
-    # endregion
-
-    # endregion
-
-    # region Info
-
-    # region Methoden
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
         """Nur die Info-Schlüssel aus ``DeviceMemberKey``."""
@@ -241,7 +227,5 @@ class ItemDevice(Item):
         if not self.can_set_info(key):
             raise ErrorRule(code="key_invalid", message=f"{key.name} ist keine Geräteinformation")
         return self._member(key)
-
-    # endregion
 
     # endregion
