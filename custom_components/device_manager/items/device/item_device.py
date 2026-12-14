@@ -70,7 +70,9 @@ class ItemDevice(Item):
         self._add_member(DeviceMemberKey.HW_VERSION, hw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.SERIAL_NUMBER, serial_number, CONVERTER_JSON_INFO)
 
-    # Allgemein
+    # region Allgemein
+
+    # region Getter
 
     @property
     def effective_area(self) -> str | None:
@@ -80,7 +82,13 @@ class ItemDevice(Item):
             return sub_area_id
         return self.get(DeviceMemberKey.AREA_ID)
 
-    # Home Assistant
+    # endregion
+
+    # endregion
+
+    # region Home Assistant
+
+    # region Getter
 
     @property
     def display_name(self) -> str:
@@ -115,6 +123,10 @@ class ItemDevice(Item):
         """Nicht, solange der Integrationseintrag deaktiviert ist."""
         return self.get(DeviceMemberKey.DISABLED_BY) != DISABLED_BY_CONFIG_ENTRY
 
+    # endregion
+
+    # region Methoden
+
     def rename(self, name: str) -> None:
         """Neuer Name nach ``checked_name()``: bei eigenen Geräten ``name``, sonst ``name_by_user``."""
         checked = checked_name(name)
@@ -148,12 +160,22 @@ class ItemDevice(Item):
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(DISABLED_BY_USER)
 
-    # Device Manager
+    # endregion
+
+    # endregion
+
+    # region Device Manager
+
+    # region Getter
 
     @property
     def is_merged(self) -> bool:
         """Ist in ein anderes Gerät zusammengefasst."""
         return self.get(DeviceMemberKey.MERGED_INTO_ID) is not None
+
+    # endregion
+
+    # region Methoden
 
     def is_expired(self, now: datetime) -> bool:
         """Seit ``deleted_at`` sind ``DELETED_KEEP_DAYS`` Tage vergangen."""
@@ -181,7 +203,13 @@ class ItemDevice(Item):
         """Gerät ist mit derselben ID wieder da."""
         self._member(DeviceMemberKey.DELETED_AT).set(None)
 
-    # Info
+    # endregion
+
+    # endregion
+
+    # region Info
+
+    # region Methoden
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
         """Nur die Info-Schlüssel aus ``DeviceMemberKey``."""
@@ -213,3 +241,7 @@ class ItemDevice(Item):
         if not self.can_set_info(key):
             raise ErrorRule(code="key_invalid", message=f"{key.name} ist keine Geräteinformation")
         return self._member(key)
+
+    # endregion
+
+    # endregion
