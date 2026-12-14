@@ -280,10 +280,18 @@ def _info(entry: DeviceEntry | None,
 
 
 def _disabled_by(entry: DeviceEntry | None) -> EnumDeviceEntryDisabler | None:
-    """HA liefert sein eigenes ``DeviceEntryDisabler``; wir übernehmen den Wert in unser Enum."""
+    """HA liefert sein eigenes ``DeviceEntryDisabler``; wir übernehmen den Wert in unser Enum.
+    Unbekannter Wert (neue HA-Version) → ``UNKNOWN`` und Warnung, damit das Laden nicht scheitert.
+    """
     if entry is None or entry.disabled_by is None:
         return None
-    return EnumDeviceEntryDisabler(entry.disabled_by)
+    try:
+        return EnumDeviceEntryDisabler(entry.disabled_by)
+    except ValueError:
+        _LOGGER.warning("Gerät %s: unbekannter disabled_by-Wert %r, EnumDeviceEntryDisabler prüfen",
+                        entry.id,
+                        entry.disabled_by)
+        return EnumDeviceEntryDisabler.UNKNOWN
 
 
 def _str_nullable(data: dict[str, JsonValueType],

@@ -4,7 +4,9 @@ from enum import StrEnum
 
 
 class EnumDeviceEntryDisabler(StrEnum):
-    """Abbild von HAs ``DeviceEntryDisabler``; HA nimmt den Wert wie Text an."""
+    """Abbild von HAs ``DeviceEntryDisabler``; HA nimmt den Wert wie Text an.
+    Bewusste Abweichung: ``UNKNOWN`` gibt es in HA nicht (Tolerant Reader).
+    """
 
     CONFIG_ENTRY = "config_entry"
     """Der Integrationseintrag ist deaktiviert und mit ihm alle seine Geräte."""
@@ -12,3 +14,5 @@ class EnumDeviceEntryDisabler(StrEnum):
     """Die Integration hat das Gerät selbst deaktiviert."""
     USER = "user"
     """Ein Nutzer hat das Gerät deaktiviert; welcher, speichert HA nicht."""
+    UNKNOWN = "unknown"
+    """Wert von HA, den dieses Abbild noch nicht kennt; deaktiviert, Grund unbekannt (siehe Log)."""

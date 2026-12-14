@@ -126,6 +126,14 @@ def test_disabled_by_becomes_our_enum(setup: Setup) -> None:
     assert setup.adapter.load("r2").get(KEY.DISABLED_BY) is None
 
 
+def test_unknown_disabled_by_becomes_unknown_with_warning(setup: Setup, caplog: pytest.LogCaptureFixture) -> None:
+    setup.registry.entities["sensor.temp"] = replace(TEMP, disabled_by="neu")
+    entity = setup.adapter.load("r1")
+    assert entity.get(KEY.DISABLED_BY) is EnumRegistryEntryDisabler.UNKNOWN
+    assert entity.disabled
+    assert "'neu'" in caplog.text
+
+
 def test_load_by_entity_ids_and_device(setup: Setup) -> None:
     assert [entity.id for entity in setup.adapter.load_by_entity_ids(["light.flur", "sensor.temp"])] == ["r2", "r1"]
     with pytest.raises(ErrorNotFound):

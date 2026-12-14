@@ -1088,7 +1088,7 @@ Alles, was mehrere Quellen verbindet.
 | `via_device_id` | `str \| None` | „Verbunden über“ ein anderes Gerät |
 | `configuration_url` | `str \| None` | Link zur Konfiguration |
 | `label_ids` | `frozenset[str]` | Labels in HA |
-| `disabled_by` | `EnumDeviceEntryDisabler \| None` | Wer deaktiviert hat (nur der Grund, nicht welcher Nutzer): `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
+| `disabled_by` | `EnumDeviceEntryDisabler \| None` | Wer deaktiviert hat (nur der Grund, nicht welcher Nutzer); einen Wert, den das Enum nicht kennt (neue HA-Version), lädt der SaveLoadAdapter als `UNKNOWN` mit Warnung im Log (Tolerant Reader, nicht in HA vorhanden): `user` (Nutzer), `integration`, `config_entry` (Integrationseintrag ist deaktiviert); `None` = aktiv |
 | `integration_id` | `str \| None` | **Haupt-Integration** des Geräts (HA: `config_entry_id`), z. B. `hue`; bei eigenen Geräten `device_manager`. Ein Gerät kann in HA zu mehreren Integrationen gehören. |
 
 Fehlt das Gerät in HA (`exists` ist `False`), sind diese Member leer.
@@ -1531,7 +1531,7 @@ ListenerEntity  : Listener                         items/entity/item_entity__lis
 | `name` / `original_name` | `str \| None` | Vom Nutzer vergebener Name / Name der Integration |
 | `icon` / `original_icon` | `str \| None` | Vom Nutzer vergebenes Icon / Icon der Integration |
 | `label_ids` | `frozenset[str]` | Labels in HA (eigene und gepflegte, wie beim Gerät) |
-| `disabled_by` | `EnumRegistryEntryDisabler \| None` | Wer deaktiviert hat: `user`, `integration`, `config_entry`, `device` (Gerät deaktiviert), `hass`; `None` = aktiv |
+| `disabled_by` | `EnumRegistryEntryDisabler \| None` | Wer deaktiviert hat: `user`, `integration`, `config_entry`, `device` (Gerät deaktiviert), `hass`; unbekannter Wert → `UNKNOWN` mit Warnung (wie beim Gerät); `None` = aktiv |
 | `hidden_by` | `str \| None` | Wer ausgeblendet hat; `None` = sichtbar |
 
 `display_name` = `name`, sonst `original_name`; `display_icon` ebenso.

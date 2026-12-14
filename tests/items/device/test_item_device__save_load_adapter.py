@@ -12,6 +12,7 @@ import pytest
 from custom_components.device_manager.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorSource
 from custom_components.device_manager.framework.ha import EnumDeviceEntryDisabler
+from custom_components.device_manager.framework.item import EnumMemberSource
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.device import DeviceMemberKey, SaveLoadAdapterDevice, conflict_key
 from custom_components.device_manager.items.info import InfoIntegration, InfoOverridden, InfoOwn
@@ -148,6 +149,17 @@ def test_disabled_by_becomes_our_enum(setup: Setup) -> None:
     setup.registry.entries["hue1"] = replace(HUE, disabled_by="user")
     assert setup.adapter.load("hue1").get(KEY.DISABLED_BY) is EnumDeviceEntryDisabler.USER
     assert setup.adapter.load("own1").get(KEY.DISABLED_BY) is None
+
+
+def test_unknown_disabled_by_becomes_unknown_with_warning(setup: Setup, caplog: pytest.LogCaptureFixture) -> None:
+    setup.registry.entries["hue1"] = replace(HUE, disabled_by="neu")
+    device = setup.adapter.load("hue1")
+    assert device.get(KEY.DISABLED_BY) is EnumDeviceEntryDisabler.UNKNOWN
+    assert device.disabled
+    assert device.can_enable
+    assert "'neu'" in caplog.text
+    device.disable()
+    assert not device.changes(EnumMemberSource.HA)
 
 
 def test_disable_writes_enum_to_ha(setup: Setup) -> None:

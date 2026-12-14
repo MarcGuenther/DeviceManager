@@ -199,10 +199,18 @@ def _from_sources(id: str,
 
 
 def _disabled_by(entry: EntityEntry | None) -> EnumRegistryEntryDisabler | None:
-    """HA liefert sein eigenes ``RegistryEntryDisabler``; wir übernehmen den Wert in unser Enum."""
+    """HA liefert sein eigenes ``RegistryEntryDisabler``; wir übernehmen den Wert in unser Enum.
+    Unbekannter Wert (neue HA-Version) → ``UNKNOWN`` und Warnung, damit das Laden nicht scheitert.
+    """
     if entry is None or entry.disabled_by is None:
         return None
-    return EnumRegistryEntryDisabler(entry.disabled_by)
+    try:
+        return EnumRegistryEntryDisabler(entry.disabled_by)
+    except ValueError:
+        _LOGGER.warning("Entität %s: unbekannter disabled_by-Wert %r, EnumRegistryEntryDisabler prüfen",
+                        entry.entity_id,
+                        entry.disabled_by)
+        return EnumRegistryEntryDisabler.UNKNOWN
 
 
 def _info(entry: EntityEntry | None,
