@@ -64,9 +64,10 @@ Kommentare und Docstrings dürfen deutsch sein.
 
 > **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) –
 > Umbruch erst über 120 Zeichen, keine Kürzel, Regionen, Docstrings – sind
-> bisher nur in `items/device/item_device.py` umgesetzt; der übrige Code
-> wird später nachgezogen. Die Regeln zu Konstanten und Enums gelten schon
-> überall.
+> bisher nur in `items/device/item_device.py` und
+> `items/category/item_category.py` umgesetzt. Sie werden erst an ein, zwei
+> weiteren Dateien erprobt, bevor der übrige Code nachgezogen wird. Die
+> Regeln zu Konstanten und Enums gelten schon überall.
 
 **Parameter umbrechen** (bei Definitionen und Aufrufen):
 
@@ -158,6 +159,11 @@ class ItemDevice(Item):
 - **Docstring des Konstruktors:** wer die Klasse baut und was die Parameter
   bedeuten (z. B. „Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die
   Geräte-ID von HA.“).
+- **Docstring einer Methode:** was sie tut und was ihre Parameter bedeuten,
+  nicht woher der Aufrufer die Werte holt (kein Verweis wie
+  „(`SaveLoadAdapterCategory.load_ancestors()`)“) – das zeigt die
+  Verwendung. Haben mehrere Methoden denselben Parameter, erklärt ihn jede
+  selbst, statt „gilt für alle“ an einer Stelle.
 - **Zugehörigkeit:** Getter und Methoden eines Items beginnen mit dem
   Kennzeichen der Quelle, deren Member sie betreffen – `[HA]`, `[DM]` oder
   `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere
