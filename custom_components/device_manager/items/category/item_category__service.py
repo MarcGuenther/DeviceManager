@@ -16,7 +16,7 @@ from ..device.item_device__member_key import DeviceMemberKey
 from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
 from .item_category import ItemCategory
 from .item_category__member_key import CategoryMemberKey
-from .item_category__save_load_adapter import DEFAULT_ICON, SaveLoadAdapterCategory
+from .item_category__save_load_adapter import SaveLoadAdapterCategory
 
 UNASSIGNED_NAME: Final = "Nicht zugeordnet"
 DEFAULT_CATEGORIES: Final = (("Geräte", "mdi:devices"),
@@ -150,7 +150,7 @@ class ServiceCategory(Service):
                 category.rename(name)
             elif key == _KEY.ICON.name:
                 category.set(_KEY.ICON,
-                             CONVERTER_JSON_STR_NULLABLE.from_json(value) or DEFAULT_ICON)
+                             CONVERTER_JSON_STR_NULLABLE.from_json(value) or SaveLoadAdapterCategory.DEFAULT_ICON)
             elif key == _KEY.COLOR.name:
                 category.set(_KEY.COLOR,
                              CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)

@@ -10,7 +10,6 @@ from custom_components.device_manager.framework.error import ErrorNotFound, Erro
 from custom_components.device_manager.framework.item import EnumMemberSource
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.items.category import CategoryMemberKey, SaveLoadAdapterCategory
-from custom_components.device_manager.items.category.item_category__save_load_adapter import DEFAULT_ICON
 
 CATEGORIES = EnumSourceFileSection.CATEGORIES
 
@@ -83,7 +82,7 @@ def test_create_writes_entry_without_defaults(source_file: SourceFile) -> None:
                               position=2)
     assert len(category.id) == 32
     assert source_file.entry(CATEGORIES, category.id) == {"name": "Licht",
-                                                          "icon": DEFAULT_ICON,
+                                                          "icon": SaveLoadAdapterCategory.DEFAULT_ICON,
                                                           "position": 2}
     assert not category.changes(EnumMemberSource.DM)
     assert adapter.load(category.id).get(CategoryMemberKey.NAME) == "Licht"
