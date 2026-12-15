@@ -13,7 +13,6 @@ class ApiCategory(Api):
     # member
     # region
     _VALUE_KEYS: Final = ("name", "icon", "parent_id", "ha_label", "color")
-    _OFFER_PREFIX: Final = "offer_"
     # endregion
 
     # new
@@ -78,6 +77,6 @@ class ApiCategory(Api):
         """Nur die vorhandenen Schlüssel; aus ``offer: {"areas": x}`` wird ``offer_areas: x``."""
         values: dict[str, JsonValueType] = {key: msg[key] for key in self._VALUE_KEYS if key in msg}
         for view, on in msg.get("offer", {}).items():
-            values[self._OFFER_PREFIX + view] = on
+            values[f"offer_{view}"] = on
         return values
     # endregion
