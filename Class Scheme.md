@@ -63,9 +63,9 @@ Klassennamen sind englisch (wie in Home Assistant und Python),
 Kommentare und Docstrings dürfen deutsch sein.
 
 > **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) sind in
-> `framework/` und `items/` umgesetzt (2026-12-15). `panel/`, `device_manager.py`
-> und die übrigen Dateien daneben folgen noch; dort gelten schon die Regeln zu
-> Konstanten und Enums.
+> `framework/`, `items/`, `device_manager.py` und den Dateien daneben umgesetzt
+> (2026-12-15). `panel/` folgt erst, wenn das Panel selbst bearbeitet wird; dort
+> gelten schon die Regeln zu Konstanten und Enums.
 
 **Parameter umbrechen** (bei Definitionen und Aufrufen):
 

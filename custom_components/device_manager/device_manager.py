@@ -1,4 +1,9 @@
-"""Composition Root: erzeugt alle dauerhaften Objekte und verbindet sie (Class Scheme.md, 3.12)."""
+"""Erzeugt alle dauerhaften Objekte und verbindet sie (Class Scheme.md, 3.12).
+Composition Root: Dependency Injection von Hand, ohne Container (C#: Objekte in ``Program.cs`` selbst
+verbinden). ``start()`` baut alles in fester Reihenfolge, jede Stufe bekommt die Objekte der vorherigen.
+Behalten werden nur Datei, Apis (für die Befehle) und ``ListenerSystem`` (zum Abmelden; es hält die
+übrigen Listener). Nur mit HA prüfbar (Testebene 3).
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -62,60 +67,65 @@ from .items.settings.item_settings__service import ServiceSettings
 from .panel.api_panel import ApiPanel
 from .panel.service_panel import ServicePanel
 
-_CONFLICT_LIMIT: Final = 5
-_CONFLICT_WINDOW_SECONDS: Final = 30.0
-_MAINTENANCE_INTERVAL: Final = timedelta(days=1)
-
-# Alle Api-Klassen, deren @command-Methoden async_setup bei HA anmeldet (3.10)
-API_KINDS: Final[tuple[type[Api], ...]] = (ApiDevice,
-                                           ApiEntity,
-                                           ApiCategory,
-                                           ApiArea,
-                                           ApiFloor,
-                                           ApiLabel,
-                                           ApiPerson,
-                                           ApiSettings,
-                                           ApiPanel)
-
 
 class _Frame(TypedDict):
-    """Was jeder Service für seinen Rahmen bekommt (1.9, 1.11); für alle dieselben Objekte."""
+    """Was jeder Service für seinen Rahmen bekommt, für alle dieselben Objekte (Class Scheme.md, 1.9, 1.11)."""
 
+    # member
+    # region
     lock: asyncio.Lock
     syncs: tuple[Sync, ...]
     notify_updated: Callable[[], None]
+    # endregion
 
 
 class DeviceManager:
-    """Baut in ``start()`` alles in fester Reihenfolge, jede Stufe per Injection aus der vorherigen.
+    """Erzeugt alle dauerhaften Objekte und verbindet sie (Class Scheme.md, 3.12)."""
 
-    Behalten werden nur Datei, Apis (für die Befehle) und ``ListenerSystem``
-    (zum Abmelden; es hält die übrigen Listener). Dependency Injection von
-    Hand, ohne Container (C#: Objekte in ``Program.cs`` selbst verbinden).
-    Nur mit HA prüfbar (Testebene 3).
-    """
+    # member
+    # region
+    API_KINDS: Final[tuple[type[Api], ...]] = (ApiDevice,
+                                               ApiEntity,
+                                               ApiCategory,
+                                               ApiArea,
+                                               ApiFloor,
+                                               ApiLabel,
+                                               ApiPerson,
+                                               ApiSettings,
+                                               ApiPanel)
+    """Alle Api-Klassen; ihre ``@command``-Methoden sind die Befehle des Panels (3.10)."""
+    _CONFLICT_LIMIT: Final = 5
+    """So viele fremde Änderungen an einem Ziel sind im Zeitfenster erlaubt (3.14.2)."""
+    _CONFLICT_WINDOW_SECONDS: Final = 30.0
+    """Länge dieses Zeitfensters."""
+    _MAINTENANCE_INTERVAL: Final = timedelta(days=1)
+    """Abstand zwischen zwei Wartungsläufen."""
+    # endregion
 
-    def __init__(self, *,
-                 hass: HomeAssistant,
-                 config_entry_id: str) -> None:
+    # new
+    # region
+    def __init__(self, *, hass: HomeAssistant, config_entry_id: str) -> None:
+        """``hass`` ist das laufende Home Assistant.
+        ``config_entry_id`` ist unser Integrationseintrag, an ihm hängen eigene Geräte (3.2).
+        """
         self._hass: Final[HomeAssistant] = hass
         self._config_entry_id: Final[str] = config_entry_id
-        migration = MigrationVersion2(device_registry=dr.async_get(hass),
-                                      area_registry=ar.async_get(hass))
-        self._source_file: Final[SourceFile] = SourceFile(store=StoreSourceFile(hass=hass,
-                                                                                migration=migration))
+        migration = MigrationVersion2(device_registry=dr.async_get(hass), area_registry=ar.async_get(hass))
+        self._source_file: Final[SourceFile] = SourceFile(store=StoreSourceFile(hass=hass, migration=migration))
         self._apis: tuple[Api, ...] = ()
         self._listener_system: ListenerSystem | None = None
+    # endregion
 
+    # methods
+    # region
     def api[T: Api](self, kind: type[T]) -> T:
-        """Die Api der Klasse ``kind`` (für die Anmeldung der Befehle)."""
+        """Die laufende Api der Klasse ``kind``; vor ``start()`` gibt es keine (``KeyError``)."""
         for api in self._apis:
-            if isinstance(api, kind):
-                return api
+            if isinstance(api, kind): return api
         raise KeyError(f"{kind.__name__} gibt es nicht; start() schon aufgerufen?")
 
     async def start(self) -> None:
-        """Einmal beim Einrichten der Integration."""
+        """Datei laden, alle Objekte bauen, Listener starten; beim ersten Start Standardkategorien anlegen."""
         hass = self._hass
         create_task = hass.async_create_task
 
@@ -124,8 +134,7 @@ class DeviceManager:
         source_file = self._source_file
         device_registry = dr.async_get(hass)
         notifier = NotifierHa(hass=hass)
-        conflict_guard = ConflictGuard(limit=_CONFLICT_LIMIT,
-                                       window_seconds=_CONFLICT_WINDOW_SECONDS)
+        conflict_guard = ConflictGuard(limit=self._CONFLICT_LIMIT, window_seconds=self._CONFLICT_WINDOW_SECONDS)
         version = (await async_get_integration(hass, DOMAIN)).version
 
         # 2. SaveLoadAdapter
@@ -141,8 +150,7 @@ class DeviceManager:
         area = SaveLoadAdapterArea(area_registry=ar.async_get(hass))
         sub_area = SaveLoadAdapterSubArea(source_file=source_file)
         floor = SaveLoadAdapterFloor(floor_registry=fr.async_get(hass))
-        label = SaveLoadAdapterLabel(label_registry=lr.async_get(hass),
-                                     source_file=source_file)
+        label = SaveLoadAdapterLabel(label_registry=lr.async_get(hass), source_file=source_file)
         person = SaveLoadAdapterPerson(states=hass.states,
                                        is_started=lambda: hass.state is CoreState.running,
                                        source_file=source_file)
@@ -152,8 +160,7 @@ class DeviceManager:
         syncs = (SyncEntity(save_load_adapter_entity=entity,
                             save_load_adapter_device=device,
                             conflict_guard=conflict_guard),
-                 SyncPerson(save_load_adapter_person=person,
-                            save_load_adapter_device=device),
+                 SyncPerson(save_load_adapter_person=person, save_load_adapter_device=device),
                  SyncArea(save_load_adapter_area=area,
                           save_load_adapter_sub_area=sub_area,
                           save_load_adapter_device=device,
@@ -165,9 +172,7 @@ class DeviceManager:
                            save_load_adapter_sub_area=sub_area,
                            save_load_adapter_settings=settings))
         lock = asyncio.Lock()
-        frame: _Frame = {"lock": lock,
-                         "syncs": syncs,
-                         "notify_updated": self._notify_updated}
+        frame: _Frame = {"lock": lock, "syncs": syncs, "notify_updated": self._notify_updated}
 
         # 4. Services
         service_device = ServiceDevice(**frame,
@@ -197,17 +202,14 @@ class DeviceManager:
                                    save_load_adapter_floor=floor,
                                    save_load_adapter_device=device,
                                    save_load_adapter_settings=settings)
-        service_floor = ServiceFloor(**frame,
-                                     save_load_adapter_floor=floor)
+        service_floor = ServiceFloor(**frame, save_load_adapter_floor=floor)
         service_label = ServiceLabel(**frame,
                                      save_load_adapter_label=label,
                                      save_load_adapter_person=person,
                                      save_load_adapter_category=category,
                                      save_load_adapter_sub_area=sub_area,
                                      notifier=notifier)
-        service_person = ServicePerson(**frame,
-                                       save_load_adapter_person=person,
-                                       save_load_adapter_device=device)
+        service_person = ServicePerson(**frame, save_load_adapter_person=person, save_load_adapter_device=device)
         service_settings = ServiceSettings(**frame,
                                            save_load_adapter_settings=settings,
                                            save_load_adapter_sub_area=sub_area,
@@ -246,8 +248,8 @@ class DeviceManager:
                      ListenerPerson(create_task=create_task, bus=bus, service_person=service_person),
                      ListenerLabel(create_task=create_task, bus=bus, service_label=service_label))
         self._listener_system = ListenerSystem(create_task=create_task,
-                                               listen_started=lambda call: _listen_started(hass, call),
-                                               listen_daily=lambda call: _listen_daily(hass, call),
+                                               listen_started=self._listen_started,
+                                               listen_daily=self._listen_daily,
                                                started=(service_device.apply_all_overridden,
                                                         service_entity.apply_all_overridden),
                                                maintenance=(service_device.discard_expired,
@@ -262,7 +264,7 @@ class DeviceManager:
             await service_category.create_defaults()
 
     async def stop(self) -> None:
-        """Beim Entladen: Listener abmelden, dann ausstehende Änderungen sofort schreiben."""
+        """Listener abmelden, dann ausstehende Änderungen sofort schreiben."""
         if self._listener_system is not None:
             self._listener_system.stop()
             self._listener_system = None
@@ -276,32 +278,28 @@ class DeviceManager:
     async def _integration_names(self, domains: set[str]) -> dict[str, str]:
         """domain → Anzeigename; unbekannte Integrationen fehlen."""
         integrations = await async_get_integrations(self._hass, domains)
-        return {domain: integration.name
-                for domain, integration in integrations.items()
+        return {domain: integration.name for domain, integration in integrations.items()
                 if isinstance(integration, Integration)}
 
+    def _listen_started(self, call: Callable[[], None]) -> Callable[[], None]:
+        """``call``, sobald HA fertig gestartet ist (bei laufendem HA sofort); liefert die Abmelde-Funktion.
+        Als ``@callback``, damit es in der Event-Loop läuft: Aus dem fremden Thread, den HA sonst nimmt,
+        dürften wir keine Tasks anlegen.
+        """
+        @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
+        def started(_hass: HomeAssistant) -> None:
+            call()
+        unsubscribe: Callable[[], None] = async_at_started(self._hass, started)
+        return unsubscribe
 
-# HA ruft Rückrufe ohne @callback in einem fremden Thread auf; von dort darf
-# ListenerSystem keine Tasks anlegen. Deshalb laufen beide in der Event-Loop.
-
-def _listen_started(hass: HomeAssistant,
-                    call: Callable[[], None]) -> Callable[[], None]:
-    """``call`` sobald HA fertig gestartet ist (bei laufendem HA sofort)."""
-    @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
-    def started(_hass: HomeAssistant) -> None:
-        call()
-    unsubscribe: Callable[[], None] = async_at_started(hass,
-                                                       started)
-    return unsubscribe
-
-
-def _listen_daily(hass: HomeAssistant,
-                  call: Callable[[], None]) -> Callable[[], None]:
-    """``call`` einmal am Tag."""
-    @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
-    def daily(_now: object) -> None:
-        call()
-    unsubscribe: Callable[[], None] = async_track_time_interval(hass,
-                                                                daily,
-                                                                _MAINTENANCE_INTERVAL)
-    return unsubscribe
+    def _listen_daily(self, call: Callable[[], None]) -> Callable[[], None]:
+        """``call`` einmal am Tag; liefert die Abmelde-Funktion.
+        Als ``@callback``, damit es in der Event-Loop läuft: Aus dem fremden Thread, den HA sonst nimmt,
+        dürften wir keine Tasks anlegen.
+        """
+        @callback  # type: ignore[untyped-decorator]  # HA ist für mypy Any
+        def daily(_now: object) -> None:
+            call()
+        unsubscribe: Callable[[], None] = async_track_time_interval(self._hass, daily, self._MAINTENANCE_INTERVAL)
+        return unsubscribe
+    # endregion

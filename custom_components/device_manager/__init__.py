@@ -1,5 +1,4 @@
 """Device Manager: eigene Geräteverwaltung (Class Scheme.md, 3.12).
-
 Die drei Pflichtfunktionen von HA rufen nur ``DeviceManager`` auf.
 """
 
@@ -15,7 +14,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import BRAND_URL, DOMAIN, PANEL_ELEMENT, PANEL_ICON, PANEL_JS, PANEL_TITLE, PANEL_URL_PATH, STATIC_URL
-from .device_manager import API_KINDS, DeviceManager
+from .device_manager import DeviceManager
 from .framework.api import Api
 from .framework.api.api_command_ha import register_commands
 
@@ -25,8 +24,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 type DeviceManagerConfigEntry = ConfigEntry[DeviceManager]
 
 
-async def async_setup(hass: HomeAssistant,
-                      config: ConfigType) -> bool:
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Einmal beim Laden: Frontend-Dateien bereitstellen, alle ``@command``-Methoden anmelden (3.10)."""
     # Die Version im Pfad gilt auch für die Teildateien, die das Panel per
     # import nachlädt: Nach einem Update holt der Browser alle neu.
@@ -35,21 +33,14 @@ async def async_setup(hass: HomeAssistant,
     await hass.http.async_register_static_paths([StaticPathConfig(f"{STATIC_URL}/v{version}",
                                                                   str(root / "frontend"),
                                                                   cache_headers=False),
-                                                 StaticPathConfig(BRAND_URL,
-                                                                  str(root / "brand"),
-                                                                  cache_headers=False)])
-    register_commands(hass,
-                      DOMAIN,
-                      API_KINDS,
-                      _find_api(hass))
+                                                 StaticPathConfig(BRAND_URL, str(root / "brand"), cache_headers=False)])
+    register_commands(hass, DOMAIN, DeviceManager.API_KINDS, _find_api(hass))
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant,
-                            entry: DeviceManagerConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: DeviceManagerConfigEntry) -> bool:
     """Beim Einrichten: ``DeviceManager`` starten, Panel anmelden."""
-    manager = DeviceManager(hass=hass,
-                            config_entry_id=entry.entry_id)  # für eigene Geräte (3.2)
+    manager = DeviceManager(hass=hass, config_entry_id=entry.entry_id)
     await manager.start()
     entry.runtime_data = manager
     await panel_custom.async_register_panel(hass,
@@ -62,12 +53,10 @@ async def async_setup_entry(hass: HomeAssistant,
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant,
-                             entry: DeviceManagerConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: DeviceManagerConfigEntry) -> bool:
     """Beim Entladen: ``DeviceManager`` anhalten, Panel löschen."""
     await entry.runtime_data.stop()
-    frontend.async_remove_panel(hass,
-                                PANEL_URL_PATH)
+    frontend.async_remove_panel(hass, PANEL_URL_PATH)
     return True
 
 
