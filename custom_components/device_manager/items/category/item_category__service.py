@@ -176,12 +176,10 @@ class ServiceCategory(Service):
         """Elternteil muss existieren und darf weder die Kategorie selbst noch eine ihrer Unterkategorien sein.
         ``category_id`` ist ``None`` bei einer neuen Kategorie.
         """
-        if parent_id is None:
-            return
+        if parent_id is None: return
         if not self._save_load_adapter_category.exists(parent_id):
             raise ErrorNotFound(code="not_found", message=f"Kategorie {parent_id} gibt es nicht")
-        if category_id is None:
-            return
+        if category_id is None: return
         ancestors = self._save_load_adapter_category.load_ancestors(parent_id)
         if category_id == parent_id or any(ancestor.id == category_id for ancestor in ancestors):
             raise ErrorRule(code="move_into_self",

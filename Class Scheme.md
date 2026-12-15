@@ -171,6 +171,12 @@ class ItemDevice(Item):
   `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere
   Quellen (`effective_area`), steht kein Kennzeichen.
 
+**`if` mit nur einem `return`** steht in einer Zeile, auch mit Rückgabewert,
+solange sie höchstens 120 Zeichen hat und kein `elif`/`else` folgt:
+`if parent_id is None: return`. Alles andere (`raise`, Zuweisungen, Aufrufe)
+bleibt in einer eigenen Zeile. ruff lässt dafür `E701` aus und prüft den
+Unterschied nicht.
+
 **`match` statt langer `elif`-Ketten** (C#: `switch`): Ab drei Zweigen, die
 denselben Wert vergleichen, steht `match`/`case`; bei zwei Zweigen oder
 verschiedenen Bedingungen bleibt `if`. Hinter `case` steht ein fester Wert

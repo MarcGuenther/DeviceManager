@@ -63,8 +63,7 @@ class ItemCategory(Item):
         """
         for category in (self, *ancestors):
             own = category.get(CategoryMemberKey.HA_LABEL)
-            if own is not None:
-                return own
+            if own is not None: return own
         return True
 
     def effective_color(self, *, ancestors: tuple["ItemCategory", ...], default: str | None) -> str | None:
@@ -73,8 +72,7 @@ class ItemCategory(Item):
         """
         for category in (self, *ancestors):
             own = category.get(CategoryMemberKey.COLOR)
-            if own is not None:
-                return own
+            if own is not None: return own
         return default
 
     def effective_offer(self, *, key: MemberKeySettable[bool | None], ancestors: tuple["ItemCategory", ...]) -> bool:
@@ -85,8 +83,7 @@ class ItemCategory(Item):
             raise ErrorRule(code="offer_key_invalid", message=f"{key.name} ist kein Schlüssel für „Geräte anbieten“")
         for category in (self, *ancestors):
             own = category.get(key)
-            if own is not None:
-                return own
+            if own is not None: return own
         return False
 
     def rename(self, name: str) -> None:

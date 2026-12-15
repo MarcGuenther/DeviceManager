@@ -28,16 +28,14 @@ class ItemDevice(ItemDeletable):
     def effective_area(self) -> str | None:
         """Unterbereich, falls gesetzt, sonst HA-Bereich."""
         sub_area_id = self.get(DeviceMemberKey.SUB_AREA_ID)
-        if sub_area_id is not None:
-            return sub_area_id
+        if sub_area_id is not None: return sub_area_id
         return self.get(DeviceMemberKey.AREA_ID)
 
     @property
     def display_name(self) -> str:
         """[HA] ``name_by_user``, sonst ``name``."""
         name_by_user = self.get(DeviceMemberKey.NAME_BY_USER)
-        if name_by_user is not None:
-            return name_by_user
+        if name_by_user is not None: return name_by_user
         return self.get(DeviceMemberKey.NAME)
 
     @property
