@@ -171,6 +171,12 @@ class ItemDevice(Item):
   `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere
   Quellen (`effective_area`), steht kein Kennzeichen.
 
+**`match` statt langer `elif`-Ketten** (C#: `switch`): Ab drei Zweigen, die
+denselben Wert vergleichen, steht `match`/`case`; bei zwei Zweigen oder
+verschiedenen Bedingungen bleibt `if`. Hinter `case` steht ein fester Wert
+oder ein Name mit Punkt (`case CategoryMemberKey.NAME.name:`) – ein einfacher
+Name vergleicht nicht, sondern passt immer.
+
 **Konstanten** stehen bei der Klasse, die die zugehörige Regel umsetzt
 (`ItemDeletable.DELETED_KEEP_DAYS`). `const.py` enthält nur Werte der ganzen
 Integration (`DOMAIN`, URLs, Speicherschlüssel, Event-Namen).

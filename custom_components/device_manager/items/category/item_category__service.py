@@ -129,19 +129,20 @@ class ServiceCategory(Service):
             if parent_id != category.get(CategoryMemberKey.PARENT_ID):
                 self._move(category, parent_id, None)
         for key, value in values.items():
-            if key == CategoryMemberKey.PARENT_ID.name:
-                continue
-            if key == CategoryMemberKey.NAME.name:
-                name = checked_name(CONVERTER_JSON_STR.from_json(value))
-                self._check_name_free(name, parent_id=category.get(CategoryMemberKey.PARENT_ID), own_id=category.id)
-                category.rename(name)
-            elif key == CategoryMemberKey.ICON.name:
-                category.set(CategoryMemberKey.ICON,
-                             CONVERTER_JSON_STR_NULLABLE.from_json(value) or SaveLoadAdapterCategory.DEFAULT_ICON)
-            elif key == CategoryMemberKey.COLOR.name:
-                category.set(CategoryMemberKey.COLOR, CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
-            else:
-                category.set(self._FLAGS[key], CONVERTER_JSON_BOOL_NULLABLE.from_json(value))
+            match key:
+                case CategoryMemberKey.PARENT_ID.name:
+                    pass  # schon oben erledigt
+                case CategoryMemberKey.NAME.name:
+                    name = checked_name(CONVERTER_JSON_STR.from_json(value))
+                    self._check_name_free(name, parent_id=category.get(CategoryMemberKey.PARENT_ID), own_id=category.id)
+                    category.rename(name)
+                case CategoryMemberKey.ICON.name:
+                    category.set(CategoryMemberKey.ICON,
+                                 CONVERTER_JSON_STR_NULLABLE.from_json(value) or SaveLoadAdapterCategory.DEFAULT_ICON)
+                case CategoryMemberKey.COLOR.name:
+                    category.set(CategoryMemberKey.COLOR, CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
+                case _:
+                    category.set(self._FLAGS[key], CONVERTER_JSON_BOOL_NULLABLE.from_json(value))
 
     def _move(self, category: ItemCategory, parent_id: str | None, index: int | None) -> None:
         """Verschieben und beide Geschwisterreihen neu nummerieren; speichert alle Betroffenen."""
