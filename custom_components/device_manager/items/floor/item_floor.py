@@ -1,4 +1,6 @@
-"""Eine Etage aus HA (Class Scheme.md, 2.6)."""
+"""Eine Etage aus HA (Class Scheme.md, 2.6).
+Alle Member stammen aus HA.
+"""
 
 from ...framework.item import Item
 from ...framework.naming import checked_name
@@ -6,23 +8,26 @@ from .item_floor__member_key import FloorMemberKey
 
 
 class ItemFloor(Item):
-    """``id`` ist die ID der Etage in HA; alle Member stammen aus HA."""
+    """Eine Etage aus HA (Class Scheme.md, 2.6)."""
 
+    # member
+    # region
     ITEM_NAME = "Etage"
+    # endregion
 
-    def __init__(self, *,
-                 id: str,
-                 name: str,
-                 icon: str | None,
-                 level: int | None) -> None:
+    # new
+    # region
+    def __init__(self, *, id: str, name: str, icon: str | None, level: int | None) -> None:
+        """``id`` ist die ID der Etage in HA, ``level`` das Stockwerk (``0`` = Erdgeschoss)."""
         super().__init__(id=id)
-        self._add_member(FloorMemberKey.NAME,
-                         name)
-        self._add_member(FloorMemberKey.ICON,
-                         icon)
-        self._add_member(FloorMemberKey.LEVEL,
-                         level)
+        self._add_member(FloorMemberKey.NAME, name)
+        self._add_member(FloorMemberKey.ICON, icon)
+        self._add_member(FloorMemberKey.LEVEL, level)
+    # endregion
 
+    # methods
+    # region
     def rename(self, name: str) -> None:
-        """Neuer Name nach ``checked_name()``; Eindeutigkeit prüft ``ServiceFloor``."""
+        """[HA] Neuer Name nach ``checked_name()``, ohne Prüfung auf Eindeutigkeit."""
         self._member(FloorMemberKey.NAME).set(checked_name(name))
+    # endregion

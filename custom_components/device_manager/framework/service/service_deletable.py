@@ -20,7 +20,7 @@ class ServiceDeletable[T: ItemDeletable](Service):
     @property
     @abstractmethod
     def _save_load_adapter_deletable(self) -> SaveLoadAdapterDeletable[T, Any]:
-        """[DM] SaveLoadAdapter der Ableitung; sie hält ihn mit vollem Typ."""
+        """SaveLoadAdapter der Ableitung; sie hält ihn mit vollem Typ."""
     # endregion
 
     # new
@@ -30,7 +30,9 @@ class ServiceDeletable[T: ItemDeletable](Service):
                  syncs: tuple[Sync, ...],
                  notify_updated: Callable[[], None],
                  now: Callable[[], datetime]) -> None:
-        """Baut die Ableitung; ``now`` liefert die Zeit für Löschzeitpunkt und Frist."""
+        """``now`` liefert die aktuelle Zeit für Löschzeitpunkt und Frist.
+        ``lock``, ``syncs`` und ``notify_updated`` gehören zum Rahmen von ``Service``.
+        """
         super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated)
         self._now: Final = now
     # endregion
@@ -38,7 +40,7 @@ class ServiceDeletable[T: ItemDeletable](Service):
     # methods
     # region
     async def discard_expired(self) -> None:
-        """[DM] Daten aller in HA gelöschten Items mit abgelaufener Frist endgültig entfernen."""
+        """Daten aller in HA gelöschten Items mit abgelaufener Frist endgültig entfernen."""
         async def work() -> None:
             now = self._now()
             for item in self._save_load_adapter_deletable.load_all():
@@ -47,7 +49,7 @@ class ServiceDeletable[T: ItemDeletable](Service):
         await self._run(work)
 
     def _mark_deleted(self, items: list[T]) -> bool:
-        """[DM] Kern von ``handle_removed``: in HA fehlende Items bekommen ``deleted_at``; ``True`` bei Änderung."""
+        """In HA fehlende Items bekommen ``deleted_at``; ``True``, wenn sich etwas geändert hat."""
         now = self._now()
         changed = False
         for item in items:
@@ -57,7 +59,7 @@ class ServiceDeletable[T: ItemDeletable](Service):
         return changed
 
     def _restore(self, item: T) -> None:
-        """[DM] Kern von ``handle_returned``: ``deleted_at`` zurücksetzen, danach Soll gegen Ist (3.14.3)."""
+        """Item ist wieder in HA: ``deleted_at`` zurücksetzen, danach Soll gegen Ist (3.14.3)."""
         if item.restore():
             self._save_load_adapter_deletable.save(item)
         self._save_load_adapter_deletable.apply_overridden(item)

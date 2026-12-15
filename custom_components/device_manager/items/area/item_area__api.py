@@ -1,4 +1,12 @@
-"""Panel-Befehle für Bereiche und Unterbereiche (Class Scheme.md, 2.5, 3.10)."""
+"""Panel-Befehle für Bereiche und Unterbereiche (Class Scheme.md, 2.5, 3.10).
+``area/create``, ``area/update``, ``area/delete``, ``area/move``,
+``area/create_sub``, ``area/update_sub``, ``area/delete_sub``.
+Nimmt das heutige Format des Frontends an (flache Nachricht; fehlt ein
+Schlüssel, bleibt der Wert) und übersetzt es in ``values`` des Service.
+``area_id`` ist bei Unterbereichen deren eigene ID. Die Schemas sind
+vorerst einfache Dictionaries; bei der Anmeldung in HA werden sie zu
+``vol.Required``/``vol.Optional``.
+"""
 
 from typing import Final
 
@@ -6,124 +14,95 @@ from ...framework.api import Api, Connection, Msg, Optional, command
 from ...framework.converter import JsonValueType
 from .item_area__service import ServiceArea
 
-_AREA_KEYS: Final = ("name", "icon", "floor_id")
-_SUB_KEYS: Final = ("name", "icon", "color")
-
 
 class ApiArea(Api):
-    """``area/create``, ``area/update``, ``area/delete``, ``area/move``,
-    ``area/create_sub``, ``area/update_sub``, ``area/delete_sub``.
+    """Panel-Befehle für Bereiche und Unterbereiche (Class Scheme.md, 2.5, 3.10)."""
 
-    Nimmt das heutige Format des Frontends an (flache Nachricht; fehlt ein
-    Schlüssel, bleibt der Wert) und übersetzt es in ``values`` des Service.
-    ``area_id`` ist bei Unterbereichen deren eigene ID. Die Schemas sind
-    vorerst einfache Dictionaries; bei der Anmeldung in HA werden sie zu
-    ``vol.Required``/``vol.Optional``.
-    """
+    # member
+    # region
+    _AREA_KEYS: Final = ("name", "icon", "floor_id")
+    _SUB_KEYS: Final = ("name", "icon", "color")
+    # endregion
 
-    def __init__(self, *,
-                 service_area: ServiceArea) -> None:
+    # new
+    # region
+    def __init__(self, *, service_area: ServiceArea) -> None:
+        """``service_area`` führt die Befehle aus."""
         self._service_area: Final[ServiceArea] = service_area
+    # endregion
 
+    # methods
+    # region
     @command("area/create", {"name": str, Optional("icon"): str | None, Optional("floor_id"): str | None})
-    async def create(self,
-                     connection: Connection,
-                     msg: Msg) -> None:
-        """Antwort: ``{"area_id": …}``."""
+    async def create(self, connection: Connection, msg: Msg) -> None:
+        """Neuer Hauptbereich; Antwort: ``{"area_id": …}``."""
         async def call() -> JsonValueType:
-            area = await self._service_area.create(name=msg["name"],
-                                                   icon=msg.get("icon"),
-                                                   floor_id=msg.get("floor_id"))
+            area = await self._service_area.create(name=msg["name"], icon=msg.get("icon"), floor_id=msg.get("floor_id"))
             return {"area_id": area.id}
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
-    @command("area/update", {"area_id": str, Optional("name"): str, Optional("icon"): str | None,
+    @command("area/update", {"area_id": str,
+                             Optional("name"): str,
+                             Optional("icon"): str | None,
                              Optional("floor_id"): str | None})
-    async def update(self,
-                     connection: Connection,
-                     msg: Msg) -> None:
+    async def update(self, connection: Connection, msg: Msg) -> None:
+        """Name, Icon und Etage eines Hauptbereichs; fehlt ein Schlüssel, bleibt der Wert."""
         async def call() -> JsonValueType:
-            await self._service_area.update(msg["area_id"],
-                                            _values(msg,
-                                                    _AREA_KEYS))
+            await self._service_area.update(msg["area_id"], _values(msg, self._AREA_KEYS))
             return None
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
     @command("area/delete", {"area_id": str, Optional("delete_subs"): bool})
-    async def delete(self,
-                     connection: Connection,
-                     msg: Msg) -> None:
-        """``delete_subs`` fehlt = ``True`` (wie heute)."""
+    async def delete(self, connection: Connection, msg: Msg) -> None:
+        """Hauptbereich löschen; fehlt ``delete_subs``, auch seine Unterbereiche."""
         async def call() -> JsonValueType:
-            await self._service_area.delete(msg["area_id"],
-                                            bool(msg.get("delete_subs", True)))
+            await self._service_area.delete(msg["area_id"], bool(msg.get("delete_subs", True)))
             return None
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
     @command("area/move", {"area_id": str, "parent_id": str | None, Optional("floor_id"): str | None})
-    async def move(self,
-                   connection: Connection,
-                   msg: Msg) -> None:
-        """``floor_id`` fehlt = Etage bleibt."""
+    async def move(self, connection: Connection, msg: Msg) -> None:
+        """Unter einen Hauptbereich oder (``parent_id`` ``null``) nach oben; fehlt ``floor_id``, bleibt die Etage."""
         async def call() -> JsonValueType:
-            await self._service_area.move(msg["area_id"],
-                                          msg.get("parent_id"),
-                                          _values(msg,
-                                                  ("floor_id",)))
+            await self._service_area.move(msg["area_id"], msg.get("parent_id"), _values(msg, ("floor_id",)))
             return None
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
-    @command("area/create_sub", {"parent_id": str, "name": str, Optional("icon"): str | None,
+    @command("area/create_sub", {"parent_id": str,
+                                 "name": str,
+                                 Optional("icon"): str | None,
                                  Optional("color"): str | None})
-    async def create_sub(self,
-                         connection: Connection,
-                         msg: Msg) -> None:
-        """Antwort: ``{"area_id": …}`` mit der eigenen ID des Unterbereichs."""
+    async def create_sub(self, connection: Connection, msg: Msg) -> None:
+        """Neuer Unterbereich; Antwort: ``{"area_id": …}`` mit dessen eigener ID."""
         async def call() -> JsonValueType:
             sub_area = await self._service_area.create_sub(parent_id=msg["parent_id"],
                                                            name=msg["name"],
                                                            icon=msg.get("icon"),
                                                            color=msg.get("color"))
             return {"area_id": sub_area.id}
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
-    @command("area/update_sub", {"area_id": str, Optional("name"): str, Optional("icon"): str | None,
+    @command("area/update_sub", {"area_id": str,
+                                 Optional("name"): str,
+                                 Optional("icon"): str | None,
                                  Optional("color"): str | None})
-    async def update_sub(self,
-                         connection: Connection,
-                         msg: Msg) -> None:
+    async def update_sub(self, connection: Connection, msg: Msg) -> None:
+        """Kurzname, Icon und Farbe eines Unterbereichs; fehlt ein Schlüssel, bleibt der Wert."""
         async def call() -> JsonValueType:
-            await self._service_area.update_sub(msg["area_id"],
-                                                _values(msg,
-                                                        _SUB_KEYS))
+            await self._service_area.update_sub(msg["area_id"], _values(msg, self._SUB_KEYS))
             return None
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
 
     @command("area/delete_sub", {"area_id": str})
-    async def delete_sub(self,
-                         connection: Connection,
-                         msg: Msg) -> None:
+    async def delete_sub(self, connection: Connection, msg: Msg) -> None:
+        """Unterbereich löschen; seine Geräte bleiben im Hauptbereich."""
         async def call() -> JsonValueType:
             await self._service_area.delete_sub(msg["area_id"])
             return None
-        await self._answer(connection,
-                           msg,
-                           call)
+        await self._answer(connection, msg, call)
+    # endregion
 
 
-def _values(msg: Msg,
-            keys: tuple[str, ...]) -> dict[str, JsonValueType]:
+def _values(msg: Msg, keys: tuple[str, ...]) -> dict[str, JsonValueType]:
     """Vorhandene Schlüssel übernehmen; fehlende bleiben unverändert."""
     return {key: msg[key] for key in keys if key in msg}

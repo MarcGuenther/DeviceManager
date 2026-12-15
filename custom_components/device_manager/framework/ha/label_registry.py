@@ -1,4 +1,10 @@
-"""Was wir von HAs ``LabelRegistry`` brauchen (Class Scheme.md, 2.8)."""
+"""Was wir von HAs ``LabelRegistry`` brauchen (Class Scheme.md, 2.8).
+Strukturelles Interface (C#: ``interface ILabelRegistry``).
+HAs ``label_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
+``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
+im Event-Loop aufrufbar. ``async_create``/``async_update`` werfen
+``ValueError``, wenn der Name schon vergeben ist.
+"""
 
 from collections.abc import Iterable
 from typing import Protocol
@@ -7,14 +13,10 @@ from .label_entry import LabelEntry
 
 
 class LabelRegistry(Protocol):
-    """Strukturelles Interface (C#: ``interface ILabelRegistry``).
+    """Was wir von HAs ``LabelRegistry`` brauchen (Class Scheme.md, 2.8)."""
 
-    HAs ``label_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
-    ``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
-    im Event-Loop aufrufbar. ``async_create``/``async_update`` werfen
-    ``ValueError``, wenn der Name schon vergeben ist.
-    """
-
+    # methods
+    # region
     def async_get_label(self, label_id: str) -> LabelEntry | None:
         """Label oder ``None``."""
 
@@ -40,3 +42,4 @@ class LabelRegistry(Protocol):
 
     def async_delete(self, label_id: str) -> None:
         """Label löschen; HA entfernt es dabei von allen Geräten und Entitäten."""
+    # endregion

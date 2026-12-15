@@ -7,8 +7,10 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonFrozenset(ConverterJson[frozenset[str]]):
-    """``frozenset[str]`` als sortierte Liste (gleiche Menge, gleiche Datei)."""
+    """``frozenset[str]`` als sortierte Liste (gleiche Menge, gleiche Datei) (Class Scheme.md, 3.7)."""
 
+    # methods
+    # region
     @override
     def to_json(self, value: frozenset[str]) -> JsonValueType:
         result: list[JsonValueType] = list(sorted(value))
@@ -24,6 +26,7 @@ class ConverterJsonFrozenset(ConverterJson[frozenset[str]]):
                 raise TypeError(f"Liste von Strings erwartet, Eintrag ist {type(entry).__name__}")
             result.add(entry)
         return frozenset(result)
+    # endregion
 
 
 CONVERTER_JSON_FROZENSET: Final = ConverterJsonFrozenset()

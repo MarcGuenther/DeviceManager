@@ -1,15 +1,17 @@
-"""Was wir von HAs ``FloorEntry`` lesen (Class Scheme.md, 2.6)."""
+"""Was wir von HAs ``FloorEntry`` lesen (Class Scheme.md, 2.6).
+Strukturelles Interface (C#: ``interface IFloorEntry``), nur lesend.
+HAs ``floor_registry.FloorEntry`` (eingefrorene Dataclass) erfüllt es;
+Properties statt Felder, damit es kovariant bleibt.
+"""
 
 from typing import Protocol
 
 
 class FloorEntry(Protocol):
-    """Strukturelles Interface (C#: ``interface IFloorEntry``), nur lesend.
+    """Was wir von HAs ``FloorEntry`` lesen (Class Scheme.md, 2.6)."""
 
-    HAs ``floor_registry.FloorEntry`` (eingefrorene Dataclass) erfüllt es;
-    Properties statt Felder, damit es kovariant bleibt.
-    """
-
+    # getter
+    # region
     @property
     def floor_id(self) -> str:
         """Feste ID der Etage in HA."""
@@ -25,3 +27,4 @@ class FloorEntry(Protocol):
     @property
     def level(self) -> int | None:
         """Stockwerk, z. B. ``0`` für das Erdgeschoss."""
+    # endregion

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-import custom_components.device_manager.framework.listener.listener as listener_module
+from custom_components.device_manager.framework.listener import Listener
 from custom_components.device_manager.framework.api import api_commands
 from custom_components.device_manager.framework.error import ErrorNotFound, ErrorRule
 from custom_components.device_manager.framework.source import EnumSourceFileSection, SourceFile
@@ -157,7 +157,7 @@ def test_api_commands() -> None:
 
 async def test_listener_calls_handle_removed_delayed_only_on_remove(source_file: SourceFile,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(listener_module, "_DELAY", 0.01)
+    monkeypatch.setattr(Listener, "_DELAY", 0.01)
     setup = Setup(source_file)
     bus = EventBusTest()
     tasks: list[asyncio.Task[None]] = []

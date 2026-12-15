@@ -1,18 +1,20 @@
-"""Was wir von HAs ``RegistryEntry`` einer Entität lesen (Class Scheme.md, 2.3)."""
+"""Was wir von HAs ``RegistryEntry`` einer Entität lesen (Class Scheme.md, 2.3).
+Strukturelles Interface (C#: ``interface IEntityEntry``), nur lesend.
+HAs ``entity_registry.RegistryEntry`` erfüllt es; Properties statt Felder,
+damit es kovariant bleibt. ``disabled_by``, ``hidden_by`` und
+``entity_category`` sind in HA ``StrEnum``; ``disabled_by`` übersetzt der
+SaveLoadAdapter in ``EnumRegistryEntryDisabler``.
+"""
 
 from collections.abc import Set
 from typing import Protocol
 
 
 class EntityEntry(Protocol):
-    """Strukturelles Interface (C#: ``interface IEntityEntry``), nur lesend.
+    """Was wir von HAs ``RegistryEntry`` einer Entität lesen (Class Scheme.md, 2.3)."""
 
-    HAs ``entity_registry.RegistryEntry`` erfüllt es; Properties statt Felder,
-    damit es kovariant bleibt. ``disabled_by``, ``hidden_by`` und
-    ``entity_category`` sind in HA ``StrEnum``; ``disabled_by`` übersetzt der
-    SaveLoadAdapter in ``EnumRegistryEntryDisabler``.
-    """
-
+    # getter
+    # region
     @property
     def id(self) -> str:
         """Feste Registry-ID der Entität."""
@@ -56,3 +58,4 @@ class EntityEntry(Protocol):
     @property
     def entity_category(self) -> str | None:
         """``None``, ``config`` oder ``diagnostic``."""
+    # endregion

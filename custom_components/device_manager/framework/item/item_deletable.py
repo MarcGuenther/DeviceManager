@@ -30,11 +30,10 @@ class ItemDeletable(Item):  # noqa: B024 – abstrakt ohne abstrakte Methode, nu
 
     # new
     # region
-    def __init__(self, *,
-                 id: str,
-                 exists: bool,
-                 deleted_at: datetime | None) -> None:
-        """Fehlt der Eintrag in HA (``exists`` ist ``False``), sind die HA-Member der Ableitung leer."""
+    def __init__(self, *, id: str, exists: bool, deleted_at: datetime | None) -> None:
+        """``exists``: Gibt es den Eintrag gerade in HA? Wenn nicht, sind die HA-Member der Ableitung leer.
+        ``deleted_at`` ist der Zeitpunkt, zu dem wir das bemerkt haben, sonst ``None``.
+        """
         super().__init__(id=id)
         self._exists: Final = exists
         self._add_member(ItemDeletable.DELETED_AT, deleted_at, CONVERTER_JSON_DATETIME_NULLABLE)
@@ -50,16 +49,14 @@ class ItemDeletable(Item):  # noqa: B024 – abstrakt ohne abstrakte Methode, nu
     def mark_deleted(self, now: datetime) -> bool:
         """[DM] Eintrag fehlt in HA; der erste Zeitpunkt bleibt, die Daten bleiben. ``True``, wenn neu markiert."""
         member = self._member(ItemDeletable.DELETED_AT)
-        if member.value is not None:
-            return False
+        if member.value is not None: return False
         member.set(now)
         return True
 
     def restore(self) -> bool:
         """[DM] Eintrag ist mit derselben ID wieder in HA. ``True``, wenn er markiert war."""
         member = self._member(ItemDeletable.DELETED_AT)
-        if member.value is None:
-            return False
+        if member.value is None: return False
         member.set(None)
         return True
     # endregion

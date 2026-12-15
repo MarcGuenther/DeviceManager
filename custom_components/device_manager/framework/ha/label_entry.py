@@ -1,15 +1,17 @@
-"""Was wir von HAs ``LabelEntry`` lesen (Class Scheme.md, 2.8)."""
+"""Was wir von HAs ``LabelEntry`` lesen (Class Scheme.md, 2.8).
+Strukturelles Interface (C#: ``interface ILabelEntry``), nur lesend.
+HAs ``label_registry.LabelEntry`` (eingefrorene Dataclass) erfüllt es;
+Properties statt Felder, damit es kovariant bleibt.
+"""
 
 from typing import Protocol
 
 
 class LabelEntry(Protocol):
-    """Strukturelles Interface (C#: ``interface ILabelEntry``), nur lesend.
+    """Was wir von HAs ``LabelEntry`` lesen (Class Scheme.md, 2.8)."""
 
-    HAs ``label_registry.LabelEntry`` (eingefrorene Dataclass) erfüllt es;
-    Properties statt Felder, damit es kovariant bleibt.
-    """
-
+    # getter
+    # region
     @property
     def label_id(self) -> str:
         """Feste ID des Labels in HA."""
@@ -29,3 +31,4 @@ class LabelEntry(Protocol):
     @property
     def description(self) -> str | None:
         """Freier Text."""
+    # endregion

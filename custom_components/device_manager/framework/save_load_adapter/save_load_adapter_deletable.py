@@ -15,10 +15,8 @@ class SaveLoadAdapterDeletable[T: ItemDeletable, E](SaveLoadAdapter[T]):
 
     # new
     # region
-    def __init__(self, *,
-                 source_file: SourceFile,
-                 section: EnumSourceFileSection) -> None:
-        """Quellen: HA-Registry der Ableitung (Typ ``E`` = HA-Eintrag) und unser Abschnitt ``section``."""
+    def __init__(self, *, source_file: SourceFile, section: EnumSourceFileSection) -> None:
+        """``section`` ist der Abschnitt in ``source_file``; die zweite Quelle, HAs Registry, hält die Ableitung."""
         self._source_file: Final = source_file
         self._section: Final = section
     # endregion

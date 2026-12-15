@@ -1,4 +1,11 @@
-"""Umstellung unserer Datei von Version 1 auf 2 (Class Scheme.md, 3.9.1)."""
+"""Umstellung unserer Datei von Version 1 auf 2 (Class Scheme.md, 3.9.1).
+Altes JSON rein, neues JSON raus; ändert weder ``old_data`` noch HA.
+Die Registries dienen nur zum Nachschlagen (``ha_name`` der Unterbereiche,
+Geräte in Unterbereichen). Was der Device Manager nicht mehr selbst
+auswertet, wandert unverändert in ``device_tools["overrides"]``: bei
+``overrides.active`` = ``false`` der ganze Block, sonst alles außer den
+umgewandelten Infos und Zusammenführungen.
+"""
 
 import copy
 from typing import Final
@@ -9,64 +16,64 @@ from .enum_source_file_section import EnumSourceFileSection
 
 type JsonObject = dict[str, JsonValueType]
 
-_DEFAULT_ICON: Final = "mdi:devices"
-"""Wie ``DEFAULT_ICON`` der Kategorien; das Framework importiert keine Items."""
-_SETTINGS_ID: Final = "main"
-_DEVICE_TOOLS_ID: Final = "overrides"
-_AREA_MODES: Final = frozenset({"prefixed", "own_name"})
-_DEFAULT_MODE: Final = "prefixed"
-_DEVICE_INFOS: Final = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
-_ENTITY_INFOS: Final = ("device_id", "entity_category")
-_OFFERS: Final = {"areas": "offer_areas",
-                  "labels": "offer_labels",
-                  "persons": "offer_persons"}
-_MANAGED_KINDS: Final = {"person": "person",
-                         "cat": "category",
-                         "sub": "sub_area"}
-_CONVERTED_OVERRIDES: Final = ("devices", "entities", "originals")
-_CONVERTED_DEVICE_KEYS: Final = ("attrs", "merge_from")
-
 
 class MigrationVersion2:
-    """Altes JSON rein, neues JSON raus; ändert weder ``old_data`` noch HA.
+    """Umstellung unserer Datei von Version 1 auf 2 (Class Scheme.md, 3.9.1)."""
 
-    Die Registries dienen nur zum Nachschlagen (``ha_name`` der Unterbereiche,
-    Geräte in Unterbereichen). Was der Device Manager nicht mehr selbst
-    auswertet, wandert unverändert in ``device_tools["overrides"]``: bei
-    ``overrides.active`` = ``false`` der ganze Block, sonst alles außer den
-    umgewandelten Infos und Zusammenführungen.
-    """
+    # member
+    # region
+    _SETTINGS_ID: Final = "main"
+    _DEVICE_TOOLS_ID: Final = "overrides"
+    _DEFAULT_ICON: Final = "mdi:devices"
+    """Wie ``DEFAULT_ICON`` der Kategorien; das Framework importiert keine Items."""
+    _DEVICE_INFOS: Final = ("manufacturer", "model", "model_id", "sw_version", "hw_version", "serial_number")
+    _ENTITY_INFOS: Final = ("device_id", "entity_category")
+    _OFFERS: Final = {"areas": "offer_areas",
+                      "labels": "offer_labels",
+                      "persons": "offer_persons"}
+    _MANAGED_KINDS: Final = {"person": "person",
+                             "cat": "category",
+                             "sub": "sub_area"}
+    _CONVERTED_OVERRIDES: Final = ("devices", "entities", "originals")
+    _CONVERTED_DEVICE_KEYS: Final = ("attrs", "merge_from")
+    _AREA_MODES: Final = frozenset({"prefixed", "own_name"})
+    _DEFAULT_MODE: Final = "prefixed"
+    # endregion
 
-    def __init__(self, *,
-                 device_registry: DeviceRegistry,
-                 area_registry: AreaRegistry) -> None:
+    # new
+    # region
+    def __init__(self, *, device_registry: DeviceRegistry, area_registry: AreaRegistry) -> None:
+        """Beide Registries werden nur gelesen: Name der HA-Bereiche, Bereich der Geräte."""
         self._device_registry: Final[DeviceRegistry] = device_registry
         self._area_registry: Final[AreaRegistry] = area_registry
+    # endregion
 
+    # methods
+    # region
     def migrate(self, old_data: JsonObject) -> JsonObject:
         """Ganzen Dateiinhalt (Feld ``data``) von Version 1 in Version 2 umwandeln."""
         old = copy.deepcopy(old_data)
         overrides = _object(old.get("overrides"))
         active = overrides.get("active") is True
-        categories = _categories(old.get("categories"))
+        categories = self._categories(old.get("categories"))
         sub_areas = self._sub_areas(old.get("sub_areas"))
         settings = _object(old.get("settings"))
         devices = self._devices(old,
                                 category_ids=set(categories),
                                 sub_areas=sub_areas,
-                                mode=settings.get("subarea_mode", _DEFAULT_MODE))
+                                mode=settings.get("subarea_mode", self._DEFAULT_MODE))
         entities: dict[str, JsonObject] = {}
         if active:
-            _add_device_overrides(devices, overrides)
-            entities = _entities(overrides)
+            self._add_device_overrides(devices, overrides)
+            entities = self._entities(overrides)
         return {EnumSourceFileSection.DEVICES.value: _json(devices),
                 EnumSourceFileSection.ENTITIES.value: _json(entities),
                 EnumSourceFileSection.CATEGORIES.value: _json(categories),
                 EnumSourceFileSection.PERSONS.value: _json(_persons(old)),
                 EnumSourceFileSection.SUB_AREAS.value: _json(sub_areas),
-                EnumSourceFileSection.MANAGED_LABELS.value: _json(_managed_labels(old)),
-                EnumSourceFileSection.SETTINGS.value: {_SETTINGS_ID: settings} if settings else {},
-                EnumSourceFileSection.DEVICE_TOOLS.value: _device_tools(overrides, active)}
+                EnumSourceFileSection.MANAGED_LABELS.value: _json(self._managed_labels(old)),
+                EnumSourceFileSection.SETTINGS.value: {self._SETTINGS_ID: settings} if settings else {},
+                EnumSourceFileSection.DEVICE_TOOLS.value: self._device_tools(overrides, active)}
 
     def _sub_areas(self, raw: JsonValueType) -> dict[str, JsonObject]:
         """Alte Einträge ohne ``ha_area_id``: der Schlüssel ist der HA-Bereich."""
@@ -99,10 +106,9 @@ class MigrationVersion2:
             devices.setdefault(device_id, {})["person_id"] = person_id
         for device_id, description in _texts(old.get("device_descriptions")).items():
             devices.setdefault(device_id, {})["description"] = description
-        if mode in _AREA_MODES:
+        if mode in self._AREA_MODES:
             # Sonst verschöbe SyncArea beim ersten Lauf alle Geräte zurück in den Hauptbereich.
-            by_ha_area = {entry["ha_area_id"]: sub_id
-                          for sub_id, entry in sub_areas.items()
+            by_ha_area = {entry["ha_area_id"]: sub_id for sub_id, entry in sub_areas.items()
                           if isinstance(entry["ha_area_id"], str)}
             for device in self._device_registry.devices:
                 sub_id = None if device.area_id is None else by_ha_area.get(device.area_id)
@@ -114,37 +120,111 @@ class MigrationVersion2:
                     devices.setdefault(device_id, {})["sub_area_id"] = sub_id
         return devices
 
+    def _categories(self, raw: JsonValueType) -> dict[str, JsonObject]:
+        """Liste → nach ID; ``position`` = Platz unter den Geschwistern."""
+        old = [category for category in _list(raw)
+               if isinstance(category, dict) and _text(category.get("id")) is not None]
+        parents = _parents(old)
+        positions: dict[str | None, int] = {}
+        categories: dict[str, JsonObject] = {}
+        for category in old:
+            id = str(category["id"])
+            parent_id = parents[id]
+            position = positions.get(parent_id, 0)
+            positions[parent_id] = position + 1
+            entry: JsonObject = {"name": _text(category.get("name")) or "",
+                                 "icon": _text(category.get("icon")) or self._DEFAULT_ICON,
+                                 "position": position}
+            if parent_id is not None:
+                entry["parent_id"] = parent_id
+            color = _text(category.get("color"))
+            if color is not None:
+                entry["color"] = color
+            ha_label = category.get("ha_label")
+            if isinstance(ha_label, bool):
+                entry["ha_label"] = ha_label
+            offer = _object(category.get("offer"))
+            for view, key in self._OFFERS.items():
+                value = offer.get(view)
+                if isinstance(value, bool):
+                    entry[key] = value
+            categories[id] = entry
+        return categories
 
-def _categories(raw: JsonValueType) -> dict[str, JsonObject]:
-    """Liste → nach ID; ``position`` = Platz unter den Geschwistern."""
-    old = [category for category in _list(raw)
-           if isinstance(category, dict) and _text(category.get("id")) is not None]
-    parents = _parents(old)
-    positions: dict[str | None, int] = {}
-    categories: dict[str, JsonObject] = {}
-    for category in old:
-        id = str(category["id"])
-        parent_id = parents[id]
-        position = positions.get(parent_id, 0)
-        positions[parent_id] = position + 1
-        entry: JsonObject = {"name": _text(category.get("name")) or "",
-                             "icon": _text(category.get("icon")) or _DEFAULT_ICON,
-                             "position": position}
-        if parent_id is not None:
-            entry["parent_id"] = parent_id
-        color = _text(category.get("color"))
-        if color is not None:
-            entry["color"] = color
-        ha_label = category.get("ha_label")
-        if isinstance(ha_label, bool):
-            entry["ha_label"] = ha_label
-        offer = _object(category.get("offer"))
-        for view, key in _OFFERS.items():
-            value = offer.get(view)
-            if isinstance(value, bool):
-                entry[key] = value
-        categories[id] = entry
-    return categories
+    def _add_device_overrides(self, devices: dict[str, JsonObject], overrides: JsonObject) -> None:
+        """Infos als Wert und Original; ``merge_from`` am Ziel → ``merged_into_id`` an der Quelle."""
+        originals = _object(_object(overrides.get("originals")).get("devices"))
+        for device_id, record in _object(overrides.get("devices")).items():
+            if not isinstance(record, dict):
+                continue
+            infos = _infos(_object(record.get("attrs")), _object(originals.get(device_id)), self._DEVICE_INFOS)
+            if infos:
+                devices.setdefault(device_id, {}).update(infos)
+            for source_id in _list(record.get("merge_from")):
+                if isinstance(source_id, str):
+                    devices.setdefault(source_id, {})["merged_into_id"] = device_id
+
+    def _entities(self, overrides: JsonObject) -> dict[str, JsonObject]:
+        """Eigenes Gerät gesetzt → ``device_pinned``."""
+        originals = _object(_object(overrides.get("originals")).get("entities"))
+        entities: dict[str, JsonObject] = {}
+        for entity_id, record in _object(overrides.get("entities")).items():
+            if not isinstance(record, dict):
+                continue
+            entry = _infos(record, _object(originals.get(entity_id)), self._ENTITY_INFOS)
+            if "device_id" in entry:
+                entry["device_pinned"] = True
+            if entry:
+                entities[entity_id] = entry
+        return entities
+
+    def _device_tools(self, overrides: JsonObject, active: bool) -> JsonObject:
+        """Was der Device Manager nicht mehr auswertet, unverändert unter ``overrides``."""
+        if not overrides: return {}
+        if not active: return {self._DEVICE_TOOLS_ID: overrides}
+        kept = _without(overrides, self._CONVERTED_OVERRIDES)
+        devices: JsonObject = {}
+        for device_id, record in _object(overrides.get("devices")).items():
+            if not isinstance(record, dict):
+                continue
+            rest = _without(record, self._CONVERTED_DEVICE_KEYS)
+            attrs = _without(_object(record.get("attrs")), self._DEVICE_INFOS)
+            if attrs:
+                rest["attrs"] = attrs
+            if rest:
+                devices[device_id] = rest
+        entities: JsonObject = {}
+        for entity_id, record in _object(overrides.get("entities")).items():
+            rest = _without(_object(record), self._ENTITY_INFOS)
+            if rest:
+                entities[entity_id] = rest
+        originals = _object(overrides.get("originals"))
+        kept["devices"] = devices
+        kept["entities"] = entities
+        kept["originals"] = {"devices": _without_each(_object(originals.get("devices")), self._DEVICE_INFOS),
+                             "entities": _without_each(_object(originals.get("entities")), self._ENTITY_INFOS)}
+        return {self._DEVICE_TOOLS_ID: kept}
+
+    def _managed_labels(self, old: JsonObject) -> dict[str, JsonObject]:
+        """``"cat:lampen" = {label_id, created}`` → ``label_id = {managed_kind, managed_target_id, created}``.
+        Ältere Dateien hatten die Personen-Labels in ``person_labels``.
+        """
+        raw = dict(_object(old.get("managed_labels")))
+        for person_id, value in _object(old.get("person_labels")).items():
+            raw.setdefault(f"person:{person_id}", value)
+        labels: dict[str, JsonObject] = {}
+        for key, value in raw.items():
+            prefix, _, target_id = key.partition(":")
+            kind = self._MANAGED_KINDS.get(prefix)
+            record = _object(value)
+            label_id = _text(record.get("label_id"))
+            if kind is None or not target_id or label_id is None:
+                continue
+            labels[label_id] = {"managed_kind": kind,
+                                "managed_target_id": target_id,
+                                "created": record.get("created") is True}
+        return labels
+    # endregion
 
 
 def _parents(categories: list[JsonObject]) -> dict[str, str | None]:
@@ -162,79 +242,10 @@ def _parents(categories: list[JsonObject]) -> dict[str, str | None]:
     return parents
 
 
-def _add_device_overrides(devices: dict[str, JsonObject],
-                          overrides: JsonObject) -> None:
-    """Infos als Wert und Original; ``merge_from`` am Ziel → ``merged_into_id`` an der Quelle."""
-    originals = _object(_object(overrides.get("originals")).get("devices"))
-    for device_id, record in _object(overrides.get("devices")).items():
-        if not isinstance(record, dict):
-            continue
-        infos = _infos(_object(record.get("attrs")),
-                       _object(originals.get(device_id)),
-                       _DEVICE_INFOS)
-        if infos:
-            devices.setdefault(device_id, {}).update(infos)
-        for source_id in _list(record.get("merge_from")):
-            if isinstance(source_id, str):
-                devices.setdefault(source_id, {})["merged_into_id"] = device_id
-
-
-def _entities(overrides: JsonObject) -> dict[str, JsonObject]:
-    """Eigenes Gerät gesetzt → ``device_pinned``."""
-    originals = _object(_object(overrides.get("originals")).get("entities"))
-    entities: dict[str, JsonObject] = {}
-    for entity_id, record in _object(overrides.get("entities")).items():
-        if not isinstance(record, dict):
-            continue
-        entry = _infos(record,
-                       _object(originals.get(entity_id)),
-                       _ENTITY_INFOS)
-        if "device_id" in entry:
-            entry["device_pinned"] = True
-        if entry:
-            entities[entity_id] = entry
-    return entities
-
-
-def _infos(desired: JsonObject,
-           originals: JsonObject,
-           keys: tuple[str, ...]) -> JsonObject:
+def _infos(desired: JsonObject, originals: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     """Fehlt das Original, stimmte der Wert in HA schon (heute wird es dann nicht gemerkt)."""
-    return {key: {"value": desired[key],
-                  "original": originals.get(key, desired[key])}
-            for key in keys
+    return {key: {"value": desired[key], "original": originals.get(key, desired[key])} for key in keys
             if key in desired}
-
-
-def _device_tools(overrides: JsonObject,
-                  active: bool) -> JsonObject:
-    """Was der Device Manager nicht mehr auswertet, unverändert unter ``overrides``."""
-    if not overrides:
-        return {}
-    if not active:
-        return {_DEVICE_TOOLS_ID: overrides}
-    kept = _without(overrides, _CONVERTED_OVERRIDES)
-    devices: JsonObject = {}
-    for device_id, record in _object(overrides.get("devices")).items():
-        if not isinstance(record, dict):
-            continue
-        rest = _without(record, _CONVERTED_DEVICE_KEYS)
-        attrs = _without(_object(record.get("attrs")), _DEVICE_INFOS)
-        if attrs:
-            rest["attrs"] = attrs
-        if rest:
-            devices[device_id] = rest
-    entities: JsonObject = {}
-    for entity_id, record in _object(overrides.get("entities")).items():
-        rest = _without(_object(record), _ENTITY_INFOS)
-        if rest:
-            entities[entity_id] = rest
-    originals = _object(overrides.get("originals"))
-    kept["devices"] = devices
-    kept["entities"] = entities
-    kept["originals"] = {"devices": _without_each(_object(originals.get("devices")), _DEVICE_INFOS),
-                         "entities": _without_each(_object(originals.get("entities")), _ENTITY_INFOS)}
-    return {_DEVICE_TOOLS_ID: kept}
 
 
 def _persons(old: JsonObject) -> dict[str, JsonObject]:
@@ -246,35 +257,11 @@ def _persons(old: JsonObject) -> dict[str, JsonObject]:
     return persons
 
 
-def _managed_labels(old: JsonObject) -> dict[str, JsonObject]:
-    """``"cat:lampen" = {label_id, created}`` → ``label_id = {managed_kind, managed_target_id, created}``.
-
-    Ältere Dateien hatten die Personen-Labels in ``person_labels``.
-    """
-    raw = dict(_object(old.get("managed_labels")))
-    for person_id, value in _object(old.get("person_labels")).items():
-        raw.setdefault(f"person:{person_id}", value)
-    labels: dict[str, JsonObject] = {}
-    for key, value in raw.items():
-        prefix, _, target_id = key.partition(":")
-        kind = _MANAGED_KINDS.get(prefix)
-        record = _object(value)
-        label_id = _text(record.get("label_id"))
-        if kind is None or not target_id or label_id is None:
-            continue
-        labels[label_id] = {"managed_kind": kind,
-                            "managed_target_id": target_id,
-                            "created": record.get("created") is True}
-    return labels
-
-
-def _without(data: JsonObject,
-             keys: tuple[str, ...]) -> JsonObject:
+def _without(data: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     return {key: value for key, value in data.items() if key not in keys}
 
 
-def _without_each(data: JsonObject,
-                  keys: tuple[str, ...]) -> JsonObject:
+def _without_each(data: JsonObject, keys: tuple[str, ...]) -> JsonObject:
     """``_without`` je Eintrag; leere Einträge fallen weg."""
     result: JsonObject = {}
     for id, entry in data.items():

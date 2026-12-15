@@ -1,17 +1,19 @@
-"""Was wir von HAs ``DeviceEntry`` lesen (Class Scheme.md, 2.1)."""
+"""Was wir von HAs ``DeviceEntry`` lesen (Class Scheme.md, 2.1).
+Strukturelles Interface (C#: ``interface IDeviceEntry``), nur lesend.
+HAs ``device_registry.DeviceEntry`` erfüllt es; Properties statt Felder,
+damit es kovariant bleibt. ``disabled_by`` ist in HA ein eigenes ``StrEnum``; der SaveLoadAdapter
+übersetzt es in ``EnumDeviceEntryDisabler``.
+"""
 
 from collections.abc import Set
 from typing import Protocol
 
 
 class DeviceEntry(Protocol):
-    """Strukturelles Interface (C#: ``interface IDeviceEntry``), nur lesend.
+    """Was wir von HAs ``DeviceEntry`` lesen (Class Scheme.md, 2.1)."""
 
-    HAs ``device_registry.DeviceEntry`` erfüllt es; Properties statt Felder,
-    damit es kovariant bleibt. ``disabled_by`` ist in HA ein eigenes ``StrEnum``; der SaveLoadAdapter
-    übersetzt es in ``EnumDeviceEntryDisabler``.
-    """
-
+    # getter
+    # region
     @property
     def id(self) -> str:
         """Feste ID des Geräts in HA."""
@@ -71,3 +73,4 @@ class DeviceEntry(Protocol):
     @property
     def serial_number(self) -> str | None:
         """Seriennummer."""
+    # endregion

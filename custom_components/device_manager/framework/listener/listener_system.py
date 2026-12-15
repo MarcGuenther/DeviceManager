@@ -1,4 +1,8 @@
-"""Eingang für alles ohne Item: Start von HA und täglicher Zeitgeber (Class Scheme.md, 3.11)."""
+"""Eingang für alles ohne Item: Start von HA und täglicher Zeitgeber (Class Scheme.md, 3.11).
+Startet als einziger Listener direkt; die übrigen startet er, sobald HA fertig ist.
+Das Framework kennt hier weder HA noch die Items. Jeder Aufruf läuft im Rahmen seines
+Services und damit mit allen Syncs: Der erste ist der volle Abgleich nach dem Start.
+"""
 
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any, Final, override
@@ -10,17 +14,10 @@ type Listen = Callable[[Callable[[], None]], Callable[[], None]]
 
 
 class ListenerSystem(Listener):
-    """Startet als einziger Listener direkt; die übrigen startet es, sobald HA fertig ist.
+    """Eingang für alles ohne Item: Start von HA und täglicher Zeitgeber (Class Scheme.md, 3.11)."""
 
-    ``listen_started`` (in HA ``async_at_started``, bei laufendem HA sofort)
-    und ``listen_daily`` (täglicher Zeitgeber) kommen per Injection, ebenso
-    die Aufrufe ``started`` (einmal nach dem Start: Soll gegen Ist von Gerät
-    und Entität, 3.14.3) und die Wartungsaufrufe ``maintenance``
-    (``discard_expired`` von Gerät und Entität). So kennt das Framework weder
-    HA noch die Items. Jeder Aufruf läuft im Rahmen seines Services und damit
-    mit allen Syncs: Der erste ist der volle Abgleich nach dem Start.
-    """
-
+    # new
+    # region
     def __init__(self, *,
                  create_task: Callable[[Coroutine[Any, Any, None]], object],
                  listen_started: Listen,
@@ -28,13 +25,20 @@ class ListenerSystem(Listener):
                  started: tuple[Callable[[], Awaitable[None]], ...],
                  maintenance: tuple[Callable[[], Awaitable[None]], ...],
                  listeners: tuple[Listener, ...]) -> None:
+        """``listen_started`` meldet einmalig, dass HA fertig gestartet ist (bei laufendem HA sofort), ``listen_daily``
+        meldet täglich. ``started`` läuft einmal nach dem Start (Soll gegen Ist, 3.14.3), ``maintenance`` nach dem
+        Start und dann täglich (abgelaufene Daten entfernen). ``listeners`` sind die übrigen Listener.
+        """
         super().__init__(create_task=create_task)
         self._listen_started: Final[Listen] = listen_started
         self._listen_daily: Final[Listen] = listen_daily
         self._started: Final[tuple[Callable[[], Awaitable[None]], ...]] = started
         self._maintenance: Final[tuple[Callable[[], Awaitable[None]], ...]] = maintenance
         self._listeners: Final[tuple[Listener, ...]] = listeners
+    # endregion
 
+    # methods
+    # region
     @override
     def start(self) -> None:
         self._unsubscribes.append(self._listen_started(self._on_started))
@@ -59,3 +63,4 @@ class ListenerSystem(Listener):
         """Abgelaufene Daten entfernen, nebenbei alles abgleichen."""
         for call in self._maintenance:
             self._call(call)
+    # endregion

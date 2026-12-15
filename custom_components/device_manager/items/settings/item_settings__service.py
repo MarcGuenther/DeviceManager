@@ -1,4 +1,8 @@
-"""Ändert die Einstellungen und beschreibt vorab die Folgen (Class Scheme.md, 2.2, 3.3)."""
+"""Ändert die Einstellungen und beschreibt vorab die Folgen (Class Scheme.md, 2.2, 3.3).
+``update`` setzt nur die Werte; Unterbereiche und Labels gleichen ``SyncArea`` und ``SyncLabel`` im Rahmen an.
+``preview`` ist ein Getter ohne Rahmen: Es setzt die Werte an einem
+geladenen Item, speichert es aber nicht.
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -23,21 +27,19 @@ from .item_settings__enum_subarea_mode import CONVERTER_JSON_ENUM_SUBAREA_MODE, 
 from .item_settings__member_key import SettingsMemberKey
 from .item_settings__save_load_adapter import SaveLoadAdapterSettings
 
-_KEY: Final = SettingsMemberKey
-_COLORS: Final = {key.name: key for key in (_KEY.SUBAREA_COLOR, _KEY.CATEGORY_COLOR)}
-_FLAGS: Final = {key.name: key for key in (_KEY.PERSON_LABELS, _KEY.CATEGORY_LABELS, _KEY.SHOW_COUNTS)}
-_LABEL_FLAGS: Final[tuple[tuple[MemberKeySettable[bool], EnumManagedLabelKind, str], ...]] = (
-    (_KEY.PERSON_LABELS, EnumManagedLabelKind.PERSON, "Personen"),
-    (_KEY.CATEGORY_LABELS, EnumManagedLabelKind.CATEGORY, "Kategorien"))
-
 
 class ServiceSettings(Service):
-    """``update`` setzt nur die Werte; Unterbereiche und Labels gleichen ``SyncArea`` und ``SyncLabel`` im Rahmen an.
+    """Ändert die Einstellungen und beschreibt vorab die Folgen (Class Scheme.md, 2.2, 3.3)."""
 
-    ``preview`` ist ein Getter ohne Rahmen: Es setzt die Werte an einem
-    geladenen Item, speichert es aber nicht.
-    """
+    # member
+    # region
+    _LABEL_FLAGS: Final[tuple[tuple[MemberKeySettable[bool], EnumManagedLabelKind, str], ...]] = (
+        (SettingsMemberKey.PERSON_LABELS, EnumManagedLabelKind.PERSON, "Personen"),
+        (SettingsMemberKey.CATEGORY_LABELS, EnumManagedLabelKind.CATEGORY, "Kategorien"))
+    # endregion
 
+    # new
+    # region
     def __init__(self, *,
                  lock: asyncio.Lock,
                  syncs: tuple[Sync, ...],
@@ -47,21 +49,24 @@ class ServiceSettings(Service):
                  save_load_adapter_label: SaveLoadAdapterLabel,
                  save_load_adapter_device: SaveLoadAdapterDevice,
                  save_load_adapter_area: SaveLoadAdapterArea) -> None:
-        super().__init__(lock=lock,
-                         syncs=syncs,
-                         notify_updated=notify_updated)
+        """Die SaveLoadAdapter neben ``save_load_adapter_settings`` liefern nur Zahlen und Namen für ``preview``.
+        ``lock``, ``syncs`` und ``notify_updated`` gehören zum Rahmen von ``Service``.
+        """
+        super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated)
         self._save_load_adapter_settings: Final[SaveLoadAdapterSettings] = save_load_adapter_settings
         self._save_load_adapter_sub_area: Final[SaveLoadAdapterSubArea] = save_load_adapter_sub_area
         self._save_load_adapter_label: Final[SaveLoadAdapterLabel] = save_load_adapter_label
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_area: Final[SaveLoadAdapterArea] = save_load_adapter_area
+    # endregion
 
+    # methods
+    # region
     async def update(self, values: dict[str, JsonValueType]) -> ItemSettings:
         """Schlüssel wie in der Datei; ein unbekannter → ``ErrorRule("key_invalid")``."""
         async def work() -> ItemSettings:
             settings = self._save_load_adapter_settings.load_main()
-            _apply(settings,
-                   values)
+            _apply(settings, values)
             self._save_load_adapter_settings.save(settings)
             return settings
         return await self._run(work)
@@ -70,11 +75,9 @@ class ServiceSettings(Service):
         """Hinweistexte für den Dialog, was sich in HA ändern würde; ändert nichts."""
         old = self._save_load_adapter_settings.load_main()
         new = self._save_load_adapter_settings.load_main()
-        _apply(new,
-               values)
-        lines = self._sub_area_lines(old,
-                                     new)
-        for key, kind, title in _LABEL_FLAGS:
+        _apply(new, values)
+        lines = self._sub_area_lines(old, new)
+        for key, kind, title in self._LABEL_FLAGS:
             if new.get(key) == old.get(key):
                 continue
             if new.get(key):
@@ -85,14 +88,11 @@ class ServiceSettings(Service):
                 lines.append(f"{_count(count, f'{title}-Label wird', f'{title}-Labels werden')} aus HA entfernt.")
         return lines
 
-    def _sub_area_lines(self,
-                        old: ItemSettings,
-                        new: ItemSettings) -> list[str]:
-        """Texte wie heute (``_settings_changes``); nur bei Moduswechsel und vorhandenen Unterbereichen."""
-        old_mode, new_mode = old.get(_KEY.SUBAREA_MODE), new.get(_KEY.SUBAREA_MODE)
+    def _sub_area_lines(self, old: ItemSettings, new: ItemSettings) -> list[str]:
+        """Hinweistexte zum Moduswechsel; ohne Wechsel oder ohne Unterbereiche keine."""
+        old_mode, new_mode = old.get(SettingsMemberKey.SUBAREA_MODE), new.get(SettingsMemberKey.SUBAREA_MODE)
         sub_areas = self._save_load_adapter_sub_area.load_all()
-        if new_mode == old_mode or not sub_areas:
-            return []
+        if new_mode == old_mode or not sub_areas: return []
         n = len(sub_areas)
         old_area, new_area = old.subareas_are_areas, new.subareas_are_areas
         if old_area and not new_area:
@@ -115,12 +115,11 @@ class ServiceSettings(Service):
                     f"{'den Unterbereich' if n == 1 else 'die Unterbereiche'} gibt es dann nur noch im Device Manager."]
         example = sub_areas[0]
         parent_id = example.get(SubAreaMemberKey.PARENT_ID)
-        parent_name = (self._save_load_adapter_area.load(parent_id).get(AreaMemberKey.NAME)
-                       if self._save_load_adapter_area.exists(parent_id) else "")
-        old_name = example.ha_base_name(parent_name=parent_name,
-                                        mode=old_mode)
-        new_name = example.ha_base_name(parent_name=parent_name,
-                                        mode=new_mode)
+        parent_name = ""
+        if self._save_load_adapter_area.exists(parent_id):
+            parent_name = self._save_load_adapter_area.load(parent_id).get(AreaMemberKey.NAME)
+        old_name = example.ha_base_name(parent_name=parent_name, mode=old_mode)
+        new_name = example.ha_base_name(parent_name=parent_name, mode=new_mode)
         return [f"{_count(n, 'Bereich', 'Bereiche')} in HA {'wird' if n == 1 else 'werden'} umbenannt, "
                 f"z. B. „{old_name}“ → „{new_name}“ (bei gleichen Namen mit Zähler)."]
 
@@ -129,28 +128,29 @@ class ServiceSettings(Service):
         return sum(1 for sub_area in sub_areas
                    for device in self._save_load_adapter_device.load_by_sub_area(sub_area.id)
                    if device.exists)
+    # endregion
 
 
-def _apply(settings: ItemSettings,
-           values: dict[str, JsonValueType]) -> None:
-    """Je Schlüssel Converter; bei Farben gilt ``""`` als keine Farbe (wie heute)."""
+def _apply(settings: ItemSettings, values: dict[str, JsonValueType]) -> None:
+    """Nur die Schlüssel in ``values`` setzen; bei Farben gilt ``""`` als keine Farbe."""
     for key, value in values.items():
-        if key == _KEY.SUBAREA_MODE.name:
-            settings.set(_KEY.SUBAREA_MODE,
-                         CONVERTER_JSON_ENUM_SUBAREA_MODE.from_json(value))
-        elif key in _COLORS:
-            settings.set(_COLORS[key],
-                         CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
-        elif key in _FLAGS:
-            settings.set(_FLAGS[key],
-                         CONVERTER_JSON_BOOL.from_json(value))
-        else:
-            raise ErrorRule(code="key_invalid",
-                            message=f"{key} ist keine Einstellung")
+        match key:
+            case SettingsMemberKey.SUBAREA_MODE.name:
+                settings.set(SettingsMemberKey.SUBAREA_MODE, CONVERTER_JSON_ENUM_SUBAREA_MODE.from_json(value))
+            case SettingsMemberKey.SUBAREA_COLOR.name:
+                settings.set(SettingsMemberKey.SUBAREA_COLOR, CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
+            case SettingsMemberKey.CATEGORY_COLOR.name:
+                settings.set(SettingsMemberKey.CATEGORY_COLOR, CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
+            case SettingsMemberKey.PERSON_LABELS.name:
+                settings.set(SettingsMemberKey.PERSON_LABELS, CONVERTER_JSON_BOOL.from_json(value))
+            case SettingsMemberKey.CATEGORY_LABELS.name:
+                settings.set(SettingsMemberKey.CATEGORY_LABELS, CONVERTER_JSON_BOOL.from_json(value))
+            case SettingsMemberKey.SHOW_COUNTS.name:
+                settings.set(SettingsMemberKey.SHOW_COUNTS, CONVERTER_JSON_BOOL.from_json(value))
+            case _:
+                raise ErrorRule(code="key_invalid", message=f"{key} ist keine Einstellung")
 
 
-def _count(n: int,
-           one: str,
-           many: str) -> str:
+def _count(n: int, one: str, many: str) -> str:
     """Anzahl mit passender Ein- oder Mehrzahl, z. B. „1 Gerät kommt“ / „3 Geräte kommen“."""
     return f"{n} {one if n == 1 else many}"

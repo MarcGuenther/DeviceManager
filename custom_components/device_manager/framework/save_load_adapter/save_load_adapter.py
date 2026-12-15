@@ -1,4 +1,10 @@
-"""Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1)."""
+"""Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1).
+Lädt und speichert eine Art von Item (C#: ``SaveLoadAdapter<T> where T : Item``).
+Bekommt seine Quellen per Konstruktor (Injection), hält keine Daten von
+Items. Laden und Speichern sind Schablonenmethoden: ``load()``,
+``load_all()`` und ``save()`` stehen nur hier, die Ableitung setzt
+``_read()``, ``_read_all()``, ``_write()`` und ``exists()`` um.
+"""
 
 import logging
 from abc import ABC, abstractmethod
@@ -11,17 +17,24 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 
 class SaveLoadAdapter[T: Item](ABC):
-    """Lädt und speichert eine Art von Item (C#: ``SaveLoadAdapter<T> where T : Item``).
+    """Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1)."""
 
-    Bekommt seine Quellen per Konstruktor (Injection), hält keine Daten von
-    Items. Laden und Speichern sind Schablonenmethoden: ``load()``,
-    ``load_all()`` und ``save()`` stehen nur hier, die Ableitung setzt
-    ``_read()``, ``_read_all()``, ``_write()`` und ``exists()`` um.
-    """
-
+    # member
+    # region
     _item_class: ClassVar[type[Item]]
     """Gespeicherte Item-Klasse; liest ``__init_subclass__`` aus dem Typparameter (wie ``typeof(T)`` in C#)."""
+    # endregion
 
+    # getter
+    # region
+    @property
+    def _item_name(self) -> str:
+        """``ITEM_NAME`` der gespeicherten Item-Klasse, für Meldungen („Gerät … gibt es nicht“)."""
+        return self._item_class.ITEM_NAME
+    # endregion
+
+    # methods
+    # region
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Nimmt die Item-Klasse aus ``SaveLoadAdapter[ItemDevice]``; offene Typparameter zählen nicht."""
         super().__init_subclass__(**kwargs)
@@ -30,11 +43,6 @@ class SaveLoadAdapter[T: Item](ABC):
                 if isinstance(arg, type) and issubclass(arg, Item):
                     cls._item_class = arg
                     return
-
-    @property
-    def _item_name(self) -> str:
-        """``ITEM_NAME`` der gespeicherten Item-Klasse, für Meldungen („Gerät … gibt es nicht“)."""
-        return self._item_class.ITEM_NAME
 
     def load(self, id: str) -> T:
         """Item erzeugen und befüllen; fehlt es, wirft ``_read()`` ``ErrorNotFound``."""
@@ -60,18 +68,13 @@ class SaveLoadAdapter[T: Item](ABC):
 
     def save(self, item: T) -> None:
         """Geänderte Member in ihre Quellen schreiben, danach bestätigen.
-
         Wirft ``_write()``, bleiben die Änderungen offen.
         """
         if _LOGGER.isEnabledFor(logging.DEBUG):
-            changed = [f"{key.name}={value!r}"
-                       for source in EnumMemberSource
+            changed = [f"{key.name}={value!r}" for source in EnumMemberSource
                        for key, value in item.changes(source).items()]
             if changed:
-                _LOGGER.debug("Speichern %s %s: %s",
-                              type(item).__name__,
-                              item.id,
-                              ", ".join(changed))
+                _LOGGER.debug("Speichern %s %s: %s", type(item).__name__, item.id, ", ".join(changed))
         self._write(item)
         item.accept_changes()
 
@@ -89,5 +92,6 @@ class SaveLoadAdapter[T: Item](ABC):
 
     @staticmethod
     def _data_invalid(err: TypeError) -> ErrorSource:
-        return ErrorSource(code="data_invalid",
-                           message=f"Ungültige Daten in der Quelle: {err}")
+        """Falscher Typ in der Quelle → ``data_invalid``."""
+        return ErrorSource(code="data_invalid", message=f"Ungültige Daten in der Quelle: {err}")
+    # endregion

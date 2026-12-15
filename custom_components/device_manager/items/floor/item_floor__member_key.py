@@ -1,18 +1,18 @@
-"""Schlüssel der Member einer Etage (Class Scheme.md, 2.6)."""
+"""Schlüssel der Member einer Etage (Class Scheme.md, 2.6).
+Nur HA-Member; ``NAME`` hat Regeln und ändert sich nur über ``ItemFloor.rename()``.
+"""
 
 from typing import Final
 
 from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
-_HA: Final = EnumMemberSource.HA
-
 
 class FloorMemberKey:
-    """Nur HA-Member; ``NAME`` ändert nur ``ItemFloor.rename()``."""
+    """Schlüssel der Member einer Etage (Class Scheme.md, 2.6)."""
 
-    NAME: Final = MemberKey[str](source=_HA,
-                                 name="name")
-    ICON: Final = MemberKeySettable[str | None](source=_HA,
-                                                name="icon")
-    LEVEL: Final = MemberKeySettable[int | None](source=_HA,
-                                                 name="level")
+    # member
+    # region
+    NAME: Final = MemberKey[str](source=EnumMemberSource.HA, name="name")
+    ICON: Final = MemberKeySettable[str | None](source=EnumMemberSource.HA, name="icon")
+    LEVEL: Final = MemberKeySettable[int | None](source=EnumMemberSource.HA, name="level")
+    # endregion

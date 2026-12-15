@@ -62,11 +62,10 @@ zu eins abbilden.
 Klassennamen sind englisch (wie in Home Assistant und Python),
 Kommentare und Docstrings dürfen deutsch sein.
 
-> **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) –
-> Umbruch erst über 120 Zeichen, keine Kürzel, Regionen, Docstrings – sind
-> bisher nur in `items/device/item_device.py` und im ganzen Ordner
-> `items/category/` umgesetzt. Sie werden erst erprobt, bevor der übrige Code nachgezogen wird. Die
-> Regeln zu Konstanten und Enums gelten schon überall.
+> **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) sind in
+> `framework/` und `items/` umgesetzt (2026-12-15). `panel/`, `device_manager.py`
+> und die übrigen Dateien daneben folgen noch; dort gelten schon die Regeln zu
+> Konstanten und Enums.
 
 **Parameter umbrechen** (bei Definitionen und Aufrufen):
 
@@ -1995,7 +1994,7 @@ ListenerArea  : Listener                           items/area/item_area__listene
   `ValueError` von HA in `ErrorSource("ha_rejected")`. Namen prüft
   `checked_name()` aus `framework/naming/`. `ha_base_name()` wirft im Modus
   `label` `ErrorRule("mode_without_area")`; das Trennzeichen ist
-  `PREFIX_SEPARATOR` („ · “). `load_children()` sortiert nach Name.
+  `ItemSubArea.PREFIX_SEPARATOR` („ · “). `load_children()` sortiert nach Name.
   `create()` des SaveLoadAdapters schreibt keine `None`-Werte; in der Datei
   sind nur `parent_id` und `name` Pflicht.
 

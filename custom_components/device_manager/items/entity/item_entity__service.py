@@ -1,4 +1,8 @@
-"""Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.3, 3.3)."""
+"""Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.3, 3.3).
+Panel-Befehle und HA-Ereignisse für Entitäten; ``entity_id`` ist immer die sichtbare ID.
+Bei Mehrfachauswahl eine Work für alle; Befehle verlangen Entitäten, die
+es in HA gibt (``ErrorNotFound``).
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -21,16 +25,19 @@ from .item_entity import ItemEntity
 from .item_entity__member_key import EntityMemberKey
 from .item_entity__save_load_adapter import SaveLoadAdapterEntity, conflict_key
 
-_KEY: Final = EntityMemberKey
-
 
 class ServiceEntity(ServiceDeletable[ItemEntity]):
-    """Panel-Befehle und HA-Ereignisse für Entitäten; ``entity_id`` ist immer die sichtbare ID.
+    """Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.3, 3.3)."""
 
-    Bei Mehrfachauswahl eine Work für alle; Befehle verlangen Entitäten, die
-    es in HA gibt (``ErrorNotFound``).
-    """
+    # getter
+    # region
+    @property
+    def _save_load_adapter_deletable(self) -> SaveLoadAdapterDeletable[ItemEntity, Any]:
+        return self._save_load_adapter_entity
+    # endregion
 
+    # new
+    # region
     def __init__(self, *,
                  lock: asyncio.Lock,
                  syncs: tuple[Sync, ...],
@@ -41,22 +48,22 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
                  conflict_guard: ConflictGuard,
                  notifier: Notifier,
                  now: Callable[[], datetime]) -> None:
+        """``save_load_adapter_device`` prüft Zielgeräte, ``save_load_adapter_label`` die Labels.
+        ``conflict_guard`` zählt fremde Änderungen, ``notifier`` meldet eine aufgegebene Entität.
+        Alle übrigen gehören zum Rahmen von ``ServiceDeletable``.
+        """
         super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated, now=now)
         self._save_load_adapter_entity: Final[SaveLoadAdapterEntity] = save_load_adapter_entity
         self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
         self._save_load_adapter_label: Final[SaveLoadAdapterLabel] = save_load_adapter_label
         self._conflict_guard: Final[ConflictGuard] = conflict_guard
         self._notifier: Final[Notifier] = notifier
+    # endregion
 
-    @property
-    def _save_load_adapter_deletable(self) -> SaveLoadAdapterDeletable[ItemEntity, Any]:
-        return self._save_load_adapter_entity
-
-    async def move(self,
-                   entity_ids: list[str],
-                   device_id: str) -> None:
+    # methods
+    # region
+    async def move(self, entity_ids: list[str], device_id: str) -> None:
         """An ein Gerät hängen und festhalten (2.3.5).
-
         Landet eine Entität dort, wo sie nach der Regel ohnehin wäre
         (Original-Gerät bzw. dessen Ziel beim Zusammenfassen), wird sie nur
         losgelassen; das Gerät setzt dann ``SyncEntity``.
@@ -65,19 +72,14 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
             self._check_target(device_id)
             for entity in self._save_load_adapter_entity.load_by_entity_ids(entity_ids):
                 if device_id == self._natural_device_id(entity.home_device_id):
-                    entity.set(_KEY.DEVICE_PINNED,
-                               False)
+                    entity.set(EntityMemberKey.DEVICE_PINNED, False)
                 else:
-                    entity.set_info(_KEY.DEVICE_ID,
-                                    device_id)
-                    entity.set(_KEY.DEVICE_PINNED,
-                               True)
+                    entity.set_info(EntityMemberKey.DEVICE_ID, device_id)
+                    entity.set(EntityMemberKey.DEVICE_PINNED, True)
                 self._save_load_adapter_entity.save(entity)
         await self._run(work)
 
-    async def set_category(self,
-                           entity_ids: list[str],
-                           category: str | None) -> None:
+    async def set_category(self, entity_ids: list[str], category: str | None) -> None:
         """Kategorie setzen (2.3.4); bleibt wie das Gerät gegen die Integration bestehen (3.14.3)."""
         async def work() -> None:
             for entity in self._save_load_adapter_entity.load_by_entity_ids(entity_ids):
@@ -85,10 +87,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
                 self._save_load_adapter_entity.save(entity)
         await self._run(work)
 
-    async def set_labels(self,
-                         entity_ids: list[str],
-                         add: frozenset[str],
-                         remove: frozenset[str]) -> None:
+    async def set_labels(self, entity_ids: list[str], add: frozenset[str], remove: frozenset[str]) -> None:
         """Normale Labels ergänzen und entfernen; gepflegte Labels bleiben geschützt."""
         async def work() -> None:
             self._check_labels(add)
@@ -101,7 +100,6 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
 
     async def handle_removed(self) -> None:
         """Eine Entität wurde in HA gelöscht.
-
         HA nennt dann nur noch die sichtbare ID; unsere Datei kennt die
         Registry-ID. Deshalb bekommt jede Entität mit Eintrag bei uns, die in
         HA fehlt, ``deleted_at``; ohne Eintrag bei uns passiert nichts, auch
@@ -113,7 +111,6 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
 
     async def handle_returned(self, entity_id: str) -> None:
         """Entität mit derselben Registry-ID wieder in HA: unsere Daten gelten wieder.
-
         Die Integration hat sie neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
         """
         async def work() -> None:
@@ -121,11 +118,8 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
             self._restore(entity)
         await self._run(work)
 
-    async def handle_info_changed(self,
-                                  entity_id: str,
-                                  keys: list[MemberKey[Info]]) -> None:
+    async def handle_info_changed(self, entity_id: str, keys: list[MemberKey[Info]]) -> None:
         """Die Integration hat Gerät oder Kategorie der Entität in HA geändert.
-
         Wie bei Geräten (2.1.5, 3.14.2): Nur überschriebene Werte zählen, und
         nur wenn HA nicht schon unseren Sollwert zeigt. Bei ``True`` von
         ``ConflictGuard.register`` wird der neue Wert das Original und der
@@ -138,12 +132,10 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
             external: dict[MemberKey[Info], str | None] = {}
             for key in keys:
                 info = entity.get(key)
-                value = self._save_load_adapter_entity.ha_info(entity.id,
-                                                               key)
+                value = self._save_load_adapter_entity.ha_info(entity.id, key)
                 if isinstance(info, InfoOverridden) and value != info.value:
                     external[key] = value
-            if not external:
-                return False
+            if not external: return False
             target_key = conflict_key(entity.id)
             was_given_up = self._conflict_guard.is_given_up(target_key)
             if not self._conflict_guard.register(target_key):
@@ -155,8 +147,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
                                           "Device Manager überschreibt sie bis zum nächsten Neustart nicht mehr.")
                 return False
             for key, value in external.items():
-                entity.accept_external_info(key,
-                                            value)
+                entity.accept_external_info(key, value)
             self._save_load_adapter_entity.save(entity)
             self._save_load_adapter_entity.apply_overridden(entity)
             return True
@@ -164,7 +155,6 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
 
     async def apply_all_overridden(self) -> None:
         """Nach dem Start einmal Soll gegen Ist für alle Entitäten (3.14.3).
-
         Integrationen setzen ihre Werte, bevor unsere Listener laufen.
         """
         async def work() -> None:
@@ -175,27 +165,24 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
     def _check_target(self, device_id: str) -> None:
         """Zielgerät muss es in HA geben und darf nicht selbst zusammengefasst sein."""
         if not self._save_load_adapter_device.exists(device_id):
-            raise ErrorNotFound(code="not_found",
-                                message=f"Gerät {device_id} gibt es nicht")
+            raise ErrorNotFound(code="not_found", message=f"Gerät {device_id} gibt es nicht")
         device = self._save_load_adapter_device.load(device_id)
         if not device.exists:
-            raise ErrorNotFound(code="not_found",
-                                message=f"Gerät {device_id} gibt es in HA nicht")
+            raise ErrorNotFound(code="not_found", message=f"Gerät {device_id} gibt es in HA nicht")
         if device.is_merged:
-            raise ErrorRelation(code="merged",
-                                message="Das Zielgerät ist selbst zusammengefasst.")
+            raise ErrorRelation(code="merged", message="Das Zielgerät ist selbst zusammengefasst.")
 
     def _natural_device_id(self, home_id: str | None) -> str | None:
         """Gerät nach der Regel: Ziel des Original-Geräts beim Zusammenfassen, sonst das Original."""
-        if home_id is None or not self._save_load_adapter_device.exists(home_id):
-            return home_id
+        if home_id is None or not self._save_load_adapter_device.exists(home_id): return home_id
         merged_into_id = self._save_load_adapter_device.load(home_id).get(DeviceMemberKey.MERGED_INTO_ID)
         return home_id if merged_into_id is None else merged_into_id
 
     def _check_labels(self, label_ids: frozenset[str]) -> None:
         """Nur normale Labels, die es gibt; gepflegte gelten als nicht vorhanden (wie heute)."""
         for label_id in label_ids:
-            if (not self._save_load_adapter_label.exists(label_id)
-                    or self._save_load_adapter_label.load(label_id).is_managed):
-                raise ErrorNotFound(code="not_found",
-                                    message=f"Label {label_id} gibt es nicht")
+            is_normal = (self._save_load_adapter_label.exists(label_id)
+                         and not self._save_load_adapter_label.load(label_id).is_managed)
+            if not is_normal:
+                raise ErrorNotFound(code="not_found", message=f"Label {label_id} gibt es nicht")
+    # endregion

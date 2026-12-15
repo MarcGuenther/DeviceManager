@@ -1,4 +1,10 @@
-"""Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels`` (Class Scheme.md, 2.8, 3.1)."""
+"""Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels`` (Class Scheme.md, 2.8, 3.1).
+Quellen: HAs LabelRegistry (lesen und schreiben) und Abschnitt ``managed_labels``.
+Einen Eintrag in unserer Datei gibt es nur für gepflegte Labels, mit allen
+drei DM-Membern; fehlt er, ist das Label normal. Lehnt HA ab
+(``ValueError``, z. B. Name vergeben), wird daraus
+``ErrorSource("ha_rejected")`` (1.10).
+"""
 
 from typing import Final, override
 
@@ -13,25 +19,25 @@ from .item_label import ItemLabel
 from .item_label__enum_managed_label_kind import CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND, EnumManagedLabelKind
 from .item_label__member_key import LabelMemberKey
 
-_SECTION: Final = EnumSourceFileSection.MANAGED_LABELS
-_KEY: Final = LabelMemberKey
-
 
 class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
-    """Quellen: HAs LabelRegistry (lesen und schreiben) und Abschnitt ``managed_labels``.
+    """Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels`` (Class Scheme.md, 2.8, 3.1)."""
 
-    Einen Eintrag in unserer Datei gibt es nur für gepflegte Labels, mit allen
-    drei DM-Membern; fehlt er, ist das Label normal. Lehnt HA ab
-    (``ValueError``, z. B. Name vergeben), wird daraus
-    ``ErrorSource("ha_rejected")`` (1.10).
-    """
+    # member
+    # region
+    _SECTION: Final = EnumSourceFileSection.MANAGED_LABELS
+    # endregion
 
-    def __init__(self, *,
-                 label_registry: LabelRegistry,
-                 source_file: SourceFile) -> None:
+    # new
+    # region
+    def __init__(self, *, label_registry: LabelRegistry, source_file: SourceFile) -> None:
+        """``label_registry`` ist die Quelle aller Labels, ``source_file`` kennt dazu die gepflegten."""
         self._label_registry: Final[LabelRegistry] = label_registry
         self._source_file: Final[SourceFile] = source_file
+    # endregion
 
+    # methods
+    # region
     @override
     def exists(self, id: str) -> bool:
         return self._label_registry.async_get_label(id) is not None
@@ -42,35 +48,26 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
 
     def stored_ids(self) -> list[str]:
         """IDs aller Einträge in unserer Datei, auch solcher ohne Label in HA."""
-        return list(self._source_file.section(_SECTION))
+        return list(self._source_file.section(self._SECTION))
 
     def stored_target(self, label_id: str) -> tuple[EnumManagedLabelKind, str] | None:
         """Art und Ziel aus unserem Eintrag, auch wenn das Label in HA fehlt; ``None`` ohne Eintrag."""
-        stored = self._source_file.entry(_SECTION, label_id)
-        if stored is None:
-            return None
+        stored = self._source_file.entry(self._SECTION, label_id)
+        if stored is None: return None
         try:
-            return (CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.from_json(stored.get(_KEY.MANAGED_KIND.name)),
-                    CONVERTER_JSON_STR.from_json(stored.get(_KEY.MANAGED_TARGET_ID.name)))
+            return (CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.from_json(stored.get(LabelMemberKey.MANAGED_KIND.name)),
+                    CONVERTER_JSON_STR.from_json(stored.get(LabelMemberKey.MANAGED_TARGET_ID.name)))
         except TypeError as err:
             raise self._data_invalid(err) from err
 
-    def create(self, *,
-               name: str,
-               icon: str | None,
-               color: str | None,
-               description: str | None) -> ItemLabel:
+    def create(self, *, name: str, icon: str | None, color: str | None, description: str | None) -> ItemLabel:
         """Neues normales Label in HA; Name nach ``checked_name()``, HA vergibt die ID.
-
         Ein alter Eintrag mit derselben ID (Label in HA gelöscht, ID neu
         vergeben) wird entfernt.
         """
         name = checked_name(name)
         try:
-            entry = self._label_registry.async_create(name,
-                                                      color=color,
-                                                      icon=icon,
-                                                      description=description)
+            entry = self._label_registry.async_create(name, color=color, icon=icon, description=description)
         except ValueError as err:
             raise _ha_rejected(err) from err
         self.discard(entry.label_id)
@@ -83,21 +80,18 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
 
     def discard(self, label_id: str) -> None:
         """Nur unseren Eintrag entfernen (Label in HA schon gelöscht, es gibt kein Item mehr)."""
-        self._source_file.remove_entry(_SECTION,
-                                       label_id)
+        self._source_file.remove_entry(self._SECTION, label_id)
 
     @override
     def _read(self, id: str) -> ItemLabel:
         entry = self._label_registry.async_get_label(id)
         if entry is None:
-            raise ErrorNotFound(code="not_found",
-                                message=f"Label {id} gibt es nicht")
+            raise ErrorNotFound(code="not_found", message=f"Label {id} gibt es nicht")
         return self._from_entry(entry)
 
     @override
     def _read_all(self) -> list[ItemLabel]:
-        return [self._from_entry(entry)
-                for entry in self._label_registry.async_list_labels()]
+        return [self._from_entry(entry) for entry in self._label_registry.async_list_labels()]
 
     @override
     def _write(self, item: ItemLabel) -> None:
@@ -105,30 +99,27 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
         if item.changes(EnumMemberSource.HA):
             try:
                 self._label_registry.async_update(item.id,
-                                                  name=item.get(_KEY.NAME),
-                                                  icon=item.get(_KEY.ICON),
-                                                  color=item.get(_KEY.COLOR),
-                                                  description=item.get(_KEY.DESCRIPTION))
+                                                  name=item.get(LabelMemberKey.NAME),
+                                                  icon=item.get(LabelMemberKey.ICON),
+                                                  color=item.get(LabelMemberKey.COLOR),
+                                                  description=item.get(LabelMemberKey.DESCRIPTION))
             except ValueError as err:
                 raise _ha_rejected(err) from err
-        if not item.changes(EnumMemberSource.DM):
-            return
+        if not item.changes(EnumMemberSource.DM): return
         if item.is_managed:
-            self._source_file.set_values(_SECTION,
-                                         item.id,
-                                         _managed_json(item))
+            self._source_file.set_values(self._SECTION, item.id, _managed_json(item))
         else:
             self.discard(item.id)
 
     def _from_entry(self, entry: LabelEntry) -> ItemLabel:
         """HA-Werte aus dem Eintrag, DM-Werte aus unserer Datei (fehlt er: normales Label)."""
-        stored = self._source_file.entry(_SECTION, entry.label_id)
-        if stored is None:
-            return _item(entry)
-        return _item(entry,
-                     managed_kind=CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.from_json(stored.get(_KEY.MANAGED_KIND.name)),
-                     managed_target_id=CONVERTER_JSON_STR.from_json(stored.get(_KEY.MANAGED_TARGET_ID.name)),
-                     created=CONVERTER_JSON_BOOL.from_json(stored.get(_KEY.CREATED.name)))
+        stored = self._source_file.entry(self._SECTION, entry.label_id)
+        if stored is None: return _item(entry)
+        managed_kind = CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.from_json(stored.get(LabelMemberKey.MANAGED_KIND.name))
+        managed_target_id = CONVERTER_JSON_STR.from_json(stored.get(LabelMemberKey.MANAGED_TARGET_ID.name))
+        created = CONVERTER_JSON_BOOL.from_json(stored.get(LabelMemberKey.CREATED.name))
+        return _item(entry, managed_kind=managed_kind, managed_target_id=managed_target_id, created=created)
+    # endregion
 
 
 def _item(entry: LabelEntry,
@@ -136,6 +127,7 @@ def _item(entry: LabelEntry,
           managed_kind: EnumManagedLabelKind | None = None,
           managed_target_id: str | None = None,
           created: bool = False) -> ItemLabel:
+    """Label aus dem HA-Eintrag; ohne weitere Angaben ein normales."""
     return ItemLabel(id=entry.label_id,
                      name=entry.name,
                      icon=entry.icon,
@@ -147,16 +139,15 @@ def _item(entry: LabelEntry,
 
 
 def _managed_json(item: ItemLabel) -> dict[str, JsonValueType]:
-    """Alle drei DM-Member; nur für gepflegte Labels (``manage()`` setzt Art und Ziel zusammen)."""
-    kind = item.get(_KEY.MANAGED_KIND)
-    target_id = item.get(_KEY.MANAGED_TARGET_ID)
+    """Alle drei DM-Member; nur für gepflegte Labels."""
+    kind = item.get(LabelMemberKey.MANAGED_KIND)
+    target_id = item.get(LabelMemberKey.MANAGED_TARGET_ID)
     if kind is None or target_id is None:
         raise RuntimeError(f"Label {item.id} ist nicht gepflegt")
-    return {_KEY.MANAGED_KIND.name: CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.to_json(kind),
-            _KEY.MANAGED_TARGET_ID.name: CONVERTER_JSON_STR.to_json(target_id),
-            _KEY.CREATED.name: CONVERTER_JSON_BOOL.to_json(item.get(_KEY.CREATED))}
+    return {LabelMemberKey.MANAGED_KIND.name: CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND.to_json(kind),
+            LabelMemberKey.MANAGED_TARGET_ID.name: CONVERTER_JSON_STR.to_json(target_id),
+            LabelMemberKey.CREATED.name: CONVERTER_JSON_BOOL.to_json(item.get(LabelMemberKey.CREATED))}
 
 
 def _ha_rejected(err: ValueError) -> ErrorSource:
-    return ErrorSource(code="ha_rejected",
-                       message=f"HA lehnt das Label ab: {err}")
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt das Label ab: {err}")

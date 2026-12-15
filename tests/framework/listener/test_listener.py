@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from custom_components.device_manager.framework.error import ErrorRule
-from custom_components.device_manager.framework.listener import Listener, listener as listener_module
+from custom_components.device_manager.framework.listener import Listener
 
 
 class ListenerSample(Listener):
@@ -50,7 +50,7 @@ class ListenerSample(Listener):
 
 @pytest.fixture(autouse=True)
 def short_delay(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(listener_module, "_DELAY", 0.01)
+    monkeypatch.setattr(Listener, "_DELAY", 0.01)
 
 
 async def test_call_runs_service_as_task() -> None:

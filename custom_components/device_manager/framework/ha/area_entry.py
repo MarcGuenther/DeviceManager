@@ -1,15 +1,17 @@
-"""Was wir von HAs ``AreaEntry`` lesen (Class Scheme.md, 2.5)."""
+"""Was wir von HAs ``AreaEntry`` lesen (Class Scheme.md, 2.5).
+Strukturelles Interface (C#: ``interface IAreaEntry``), nur lesend.
+HAs ``area_registry.AreaEntry`` (eingefrorene Dataclass) erfüllt es;
+Properties statt Felder, damit es kovariant bleibt.
+"""
 
 from typing import Protocol
 
 
 class AreaEntry(Protocol):
-    """Strukturelles Interface (C#: ``interface IAreaEntry``), nur lesend.
+    """Was wir von HAs ``AreaEntry`` lesen (Class Scheme.md, 2.5)."""
 
-    HAs ``area_registry.AreaEntry`` (eingefrorene Dataclass) erfüllt es;
-    Properties statt Felder, damit es kovariant bleibt.
-    """
-
+    # getter
+    # region
     @property
     def id(self) -> str:
         """Feste ID des Bereichs in HA."""
@@ -25,3 +27,4 @@ class AreaEntry(Protocol):
     @property
     def floor_id(self) -> str | None:
         """Etage des Bereichs oder ``None``."""
+    # endregion

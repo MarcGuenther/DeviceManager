@@ -1,4 +1,7 @@
-"""Was die Api von HAs ``ActiveConnection`` braucht (Class Scheme.md, 3.10)."""
+"""Was die Api von HAs ``ActiveConnection`` braucht (Class Scheme.md, 3.10).
+Strukturelles Interface (C#: ``interface IConnection``).
+HAs ``ActiveConnection`` erfüllt es, ohne zu erben; Tests übergeben eine Test-Verbindung.
+"""
 
 from typing import Any, Protocol
 
@@ -8,18 +11,13 @@ type Msg = dict[str, Any]
 
 
 class Connection(Protocol):
-    """Strukturelles Interface (C#: ``interface IConnection``).
+    """Was die Api von HAs ``ActiveConnection`` braucht (Class Scheme.md, 3.10)."""
 
-    HAs ``ActiveConnection`` erfüllt es, ohne zu erben; Tests übergeben eine Test-Verbindung.
-    """
-
-    def send_result(self,
-                    msg_id: int,
-                    result: JsonValueType) -> None:
+    # methods
+    # region
+    def send_result(self, msg_id: int, result: JsonValueType) -> None:
         """Erfolg ans Panel."""
 
-    def send_error(self,
-                   msg_id: int,
-                   code: str,
-                   message: str) -> None:
+    def send_error(self, msg_id: int, code: str, message: str) -> None:
         """Fehler mit Code und Text ans Panel."""
+    # endregion

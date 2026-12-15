@@ -1,4 +1,8 @@
-"""Ein Member eines Items mit Startwert und aktuellem Wert (Class Scheme.md, 3.6)."""
+"""Ein Member eines Items mit Startwert und aktuellem Wert (Class Scheme.md, 3.6).
+Grundlage der Änderungsverfolgung (C#: ``Member<T>``).
+Werte müssen unveränderlich sein (``frozenset``, ``tuple``, ``Info``),
+sonst stimmt der Vergleich mit ``start`` nicht.
+"""
 
 from typing import Final
 
@@ -7,19 +11,10 @@ from ..converter.json_value_type import JsonValueType
 
 
 class Member[T]:
-    """Grundlage der Änderungsverfolgung (C#: ``Member<T>``).
+    """Ein Member eines Items mit Startwert und aktuellem Wert (Class Scheme.md, 3.6)."""
 
-    Werte müssen unveränderlich sein (``frozenset``, ``tuple``, ``Info``),
-    sonst stimmt der Vergleich mit ``start`` nicht.
-    """
-
-    def __init__(self, *,
-                 start: T,
-                 converter: ConverterJson[T] | None) -> None:
-        self.start: T = start
-        self.value: T = start
-        self._converter: Final[ConverterJson[T] | None] = converter
-
+    # getter
+    # region
     @property
     def changed(self) -> bool:
         """``value`` weicht von ``start`` ab; nur dann wird geschrieben."""
@@ -31,7 +26,19 @@ class Member[T]:
         if self._converter is None:
             raise RuntimeError("Member ohne Converter hat keinen JSON-Wert")
         return self._converter.to_json(self.value)
+    # endregion
 
+    # new
+    # region
+    def __init__(self, *, start: T, converter: ConverterJson[T] | None) -> None:
+        """``start`` ist Startwert und aktueller Wert; ``converter`` nur für Member, die in unsere Datei gehen."""
+        self.start: T = start
+        self.value: T = start
+        self._converter: Final[ConverterJson[T] | None] = converter
+    # endregion
+
+    # methods
+    # region
     def set(self, value: T) -> None:
         """Setzt ``value``; ``start`` bleibt."""
         self.value = value
@@ -39,3 +46,4 @@ class Member[T]:
     def accept(self) -> None:
         """Nach erfolgreichem Speichern: ``value`` wird neuer Startwert."""
         self.start = self.value
+    # endregion
