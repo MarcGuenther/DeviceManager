@@ -39,9 +39,9 @@ class ItemCategory(Item):
                  offer_areas: bool | None,
                  offer_labels: bool | None,
                  offer_persons: bool | None) -> None:
-        """Baut nur ``SaveLoadAdapterCategory``; ``id`` ist unsere eigene ID, ``position`` der Platz unter den
-        Geschwistern. ``None`` bei ``color``, ``ha_label`` und ``offer_…`` heißt: vom Elternteil erben. Die
-        Kategorie kennt ihre Eltern nicht; die Getter für geerbte Werte bekommen sie übergeben.
+        """``id`` ist unsere eigene ID, ``position`` der Platz unter den Geschwistern.
+        ``None`` bei ``color``, ``ha_label`` und ``offer_…`` heißt: vom Elternteil erben. Die Kategorie kennt ihre
+        Eltern nicht; die Methoden für geerbte Werte bekommen sie übergeben.
         """
         super().__init__(id=id)
         self._add_member(CategoryMemberKey.NAME, name, CONVERTER_JSON_STR)
@@ -68,7 +68,7 @@ class ItemCategory(Item):
         return True
 
     def effective_color(self, *, ancestors: tuple["ItemCategory", ...], default: str | None) -> str | None:
-        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``default`` (Einstellung ``category_color``).
+        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``default``.
         ``ancestors`` beginnt beim Elternteil und endet bei der Hauptkategorie.
         """
         for category in (self, *ancestors):
@@ -94,7 +94,7 @@ class ItemCategory(Item):
         self._member(CategoryMemberKey.NAME).set(checked_name(name))
 
     def move_to(self, *, parent_id: str | None, position: int) -> None:
-        """[DM] Neuer Elternteil und Platz; Kreise prüft ``ServiceCategory``."""
+        """[DM] Neuer Elternteil und Platz, ohne Prüfung auf Kreise."""
         self._member(CategoryMemberKey.PARENT_ID).set(parent_id)
         self._member(CategoryMemberKey.POSITION).set(position)
     # endregion

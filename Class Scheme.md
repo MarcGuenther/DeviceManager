@@ -156,14 +156,17 @@ class ItemDevice(Item):
   Datei den Klassen-Docstring wiederholt (einheitliches Schema).
 - **Klassen-Docstring:** was die Klasse ist, eine Zeile mit Verweis aufs
   Konzept.
-- **Docstring des Konstruktors:** wer die Klasse baut und was die Parameter
-  bedeuten (z. B. „Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die
-  Geräte-ID von HA.“).
-- **Docstring einer Methode:** was sie tut und was ihre Parameter bedeuten,
-  nicht woher der Aufrufer die Werte holt (kein Verweis wie
-  „(`SaveLoadAdapterCategory.load_ancestors()`)“) – das zeigt die
-  Verwendung. Haben mehrere Methoden denselben Parameter, erklärt ihn jede
-  selbst, statt „gilt für alle“ an einer Stelle.
+- **Docstring des Konstruktors:** was die Parameter bedeuten (z. B. „``id``
+  ist die Geräte-ID von HA.“).
+- **Docstring einer Methode:** was sie tut und was ihre Parameter bedeuten.
+  Haben mehrere Methoden denselben Parameter, erklärt ihn jede selbst,
+  statt „gilt für alle“ an einer Stelle.
+- **Keine Aufrufbezüge**, auch nicht im Konstruktor: Ein Docstring nennt
+  nicht, wer die Klasse baut oder die Methode aufruft und woher der Aufrufer
+  die Werte holt (nicht „Baut nur `SaveLoadAdapterDevice`“, nicht
+  „(`SaveLoadAdapterCategory.load_ancestors()`)“) – das zeigt die Verwendung.
+  Prüft eine Methode etwas bewusst nicht, steht genau das da („ohne Prüfung
+  auf Kreise“), nicht wer es stattdessen prüft.
 - **Zugehörigkeit:** Getter und Methoden eines Items beginnen mit dem
   Kennzeichen der Quelle, deren Member sie betreffen – `[HA]`, `[DM]` oder
   `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere

@@ -26,7 +26,7 @@ class ItemDevice(ItemDeletable):
     # region
     @property
     def effective_area(self) -> str | None:
-        """Unterbereich, falls gesetzt, sonst HA-Bereich (so zeigt es das Panel)."""
+        """Unterbereich, falls gesetzt, sonst HA-Bereich."""
         sub_area_id = self.get(DeviceMemberKey.SUB_AREA_ID)
         if sub_area_id is not None:
             return sub_area_id
@@ -91,7 +91,7 @@ class ItemDevice(ItemDeletable):
                  sw_version: Info,
                  hw_version: Info,
                  serial_number: Info) -> None:
-        """Baut nur ``SaveLoadAdapterDevice``; ``id`` ist die Geräte-ID von HA.
+        """``id`` ist die Geräte-ID von HA.
         Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
         """
         super().__init__(id=id, exists=exists, deleted_at=deleted_at)
@@ -131,12 +131,12 @@ class ItemDevice(ItemDeletable):
         self._member(DeviceMemberKey.NAME_BY_USER).set(None)
 
     def add_labels(self, label_ids: frozenset[str]) -> None:
-        """[HA] Labels ergänzen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
+        """[HA] Labels ergänzen, ohne Schutz gepflegter Labels."""
         member = self._member(DeviceMemberKey.LABEL_IDS)
         member.set(member.value | label_ids)
 
     def remove_labels(self, label_ids: frozenset[str]) -> None:
-        """[HA] Labels entfernen; den Schutz gepflegter Labels übernimmt ``ServiceDevice``."""
+        """[HA] Labels entfernen, ohne Schutz gepflegter Labels."""
         member = self._member(DeviceMemberKey.LABEL_IDS)
         member.set(member.value - label_ids)
 
