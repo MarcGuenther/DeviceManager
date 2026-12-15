@@ -60,7 +60,7 @@ class ItemCategory(Item):
     def effective_ha_label(self, *, ancestors: tuple["ItemCategory", ...]) -> bool:
         """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``True``.
         ``ancestors`` beginnt beim Elternteil und endet bei der Hauptkategorie
-        (``SaveLoadAdapterCategory.load_ancestors()``); gilt für alle ``effective_…``.
+        (``SaveLoadAdapterCategory.load_ancestors()``).
         """
         for category in (self, *ancestors):
             own = category.get(CategoryMemberKey.HA_LABEL)
@@ -69,7 +69,10 @@ class ItemCategory(Item):
         return True
 
     def effective_color(self, *, ancestors: tuple["ItemCategory", ...], default: str | None) -> str | None:
-        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``default`` (Einstellung ``category_color``)."""
+        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``default`` (Einstellung ``category_color``).
+        ``ancestors`` beginnt beim Elternteil und endet bei der Hauptkategorie
+        (``SaveLoadAdapterCategory.load_ancestors()``).
+        """
         for category in (self, *ancestors):
             own = category.get(CategoryMemberKey.COLOR)
             if own is not None:
@@ -77,7 +80,10 @@ class ItemCategory(Item):
         return default
 
     def effective_offer(self, *, key: MemberKeySettable[bool | None], ancestors: tuple["ItemCategory", ...]) -> bool:
-        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``False``; ``key`` aus ``OFFERS``."""
+        """[DM] Eigener Wert, sonst erster gesetzter Elternwert, sonst ``False``; ``key`` aus ``OFFERS``.
+        ``ancestors`` beginnt beim Elternteil und endet bei der Hauptkategorie
+        (``SaveLoadAdapterCategory.load_ancestors()``).
+        """
         if key not in CategoryMemberKey.OFFERS:
             raise ErrorRule(code="offer_key_invalid", message=f"{key.name} ist kein Schlüssel für „Geräte anbieten“")
         for category in (self, *ancestors):
