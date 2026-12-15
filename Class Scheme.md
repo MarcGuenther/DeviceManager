@@ -64,10 +64,8 @@ Kommentare und Docstrings dürfen deutsch sein.
 
 > **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) –
 > Umbruch erst über 120 Zeichen, keine Kürzel, Regionen, Docstrings – sind
-> bisher nur in `items/device/item_device.py`,
-> `items/category/item_category.py` und
-> `items/category/item_category__save_load_adapter.py` umgesetzt. Sie werden
-> erst erprobt, bevor der übrige Code nachgezogen wird. Die
+> bisher nur in `items/device/item_device.py` und in `items/category/` bei
+> Item, SaveLoadAdapter und Service umgesetzt. Sie werden erst erprobt, bevor der übrige Code nachgezogen wird. Die
 > Regeln zu Konstanten und Enums gelten schon überall.
 
 **Parameter umbrechen** (bei Definitionen und Aufrufen):
