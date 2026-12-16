@@ -105,10 +105,8 @@ Danach folgen die Aufgaben im zugehörigen Service.
 - **Getter** liefern eine Information und ändern nichts – auch Prüfungen
   wie `can_delete` oder `is_expired(now)`.
 - **Methoden** ändern Member und liefern keine Information.
-- Getter **ohne** Parameter werden im Code als `@property` geschrieben
-  (`device.can_delete`). Getter **mit** Parameter werden im Code als Methode
-  geschrieben (`device.is_expired(now)`), weil `@property` (wie die
-  C#-Property) keine Parameter kennt. Im Konzept sind beide Getter.
+- Auch was Parameter hat, aber nichts ändert, ist ein Getter
+  (`device.is_expired(now)`); Schreibweise im Code siehe 1.1.
 
 <br>
 
@@ -269,9 +267,7 @@ weil `Device` und `Label` keine Klassen sind (die Items heißen
 einen Namen, der nur ihre Aufgabe beschreibt (`TimestampHistory`, nicht
 `ConflictGuardHistory`).
 
-**Enums** beginnen mit `Enum`, gefolgt vom Zweck. Der Name des Enums steht
-in PascalCase (in Python ist ein Enum eine Klasse), die Werte in
-GROSS_MIT_UNTERSTRICH (Konstanten, wie in C#).
+**Enums** beginnen mit `Enum`, gefolgt vom Zweck.
 
 Bei den Fehlerklassen ist das eine **bewusste Abweichung von PEP 8**, das
 Exception-Namen mit `Error` am **Ende** empfiehlt (`NotFoundError`). Unser
@@ -462,12 +458,6 @@ items/settings/
 └── item_settings__service.py               class ServiceSettings
 ```
 
-- **Ordner und Dateien in snake_case** (in Python sind sie Module, PEP 8).
-  Der Klassenname bleibt PascalCase: `ItemDevice` steht in `item_device.py`,
-  `ServiceDevice` in `item_device__service.py`.
-- **Eine Klasse pro Datei.** Unter `framework/` und in Bausteinen wie
-  `info/` und `panel/` entspricht der Dateiname dem Klassennamen
-  (`save_load_adapter.py`).
 - **Dateien unter `items/`: erst das Item, dann die Rolle**, getrennt durch
   **zwei Unterstriche**: `item_<item>__<rolle>.py`, z. B.
   `item_sub_area__save_load_adapter.py` für `SaveLoadAdapterSubArea`. Der
