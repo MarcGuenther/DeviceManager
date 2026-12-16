@@ -45,158 +45,19 @@ gezielt über ihre Überschrift lesen, nicht die ganze Datei):
 
 ### 1.1 Schreibweise (Festgelegt)
 
-Wir halten uns an [PEP 8](https://peps.python.org/pep-0008/), den üblichen
-Stil in Python und in Home Assistant.
+Maßgeblich für den Stil sind zwei Skills, hier steht keine Regel mehr:
 
-| Was | Schreibweise | Beispiel | C#-Entsprechung |
-|---|---|---|---|
-| Klassen | PascalCase | `ItemDevice`, `SaveLoadAdapterDevice` | gleich |
-| Eigenschaften, Methoden, Variablen | snake_case | `name_by_user`, `merge_into()` | `NameByUser`, `MergeInto()` |
-| Konstanten | GROSS_MIT_UNTERSTRICH | `MAX_NAME_LENGTH` | `MaxNameLength` |
-| Intern (nicht für außen) | führender Unterstrich | `_store`, `_reconcile()` | `private` |
+- `code-style-python` (`~/.claude/skills`): Python in allen Projekten
+- `code-style-python-device-manager` (`.claude/skills` in diesem Projekt):
+  Ergänzungen für den Device Manager
 
-Gründe: Home Assistant nutzt durchgehend snake_case, Prüfwerkzeuge (Ruff,
-Pylint) erwarten es, und die JSON-Schlüssel der Speicherdatei lassen sich eins
-zu eins abbilden.
+Neue und geänderte Regeln entstehen nach dem Skill `code-style`
+(`~/.claude/skills`), der Vorlage für alle Sprachen.
 
-Klassennamen sind englisch (wie in Home Assistant und Python),
-Kommentare und Docstrings dürfen deutsch sein.
-
-> **Stand der Umsetzung:** Die Regeln aus dem Code-Review (2026-12-14) sind in
-> `framework/`, `items/`, `device_manager.py` und den Dateien daneben umgesetzt
-> (2026-12-15). `panel/` folgt erst, wenn das Panel selbst bearbeitet wird; dort
-> gelten schon die Regeln zu Konstanten und Enums.
-
-**Parameter umbrechen** (bei Definitionen und Aufrufen):
-
-- Eine Zeile bleibt einzeilig, solange sie höchstens **120 Zeichen** hat
-  (Grenze von ruff und pycodestyle in `check.ps1`).
-- Nur wenn sie länger wäre, wird umgebrochen, dann vollständig:
-  - Der erste Parameter steht direkt hinter `(`; bei Methoden ist das
-    `self`, mit `*` dahinter, wenn nur Schlüsselwort-Parameter folgen.
-  - Jeder weitere Parameter steht in einer eigenen Zeile, exakt in der
-    Spalte des ersten (PEP 8: „aligned with opening delimiter“).
-  - Die schließende Klammer steht hinter dem letzten Parameter, ohne Komma
-    davor.
-
-```python
-class ServiceDevice(Service):
-    def __init__(self, *,
-                 lock: asyncio.Lock,
-                 syncs: tuple[Sync, ...],
-                 notify_updated: Callable[[], None],
-                 save_load_adapter_device: SaveLoadAdapterDevice,
-                 save_load_adapter_category: SaveLoadAdapterCategory,
-                 save_load_adapter_person: SaveLoadAdapterPerson) -> None:
-        super().__init__(lock=lock, syncs=syncs, notify_updated=notify_updated)
-        self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
-        self._save_load_adapter_category: Final[SaveLoadAdapterCategory] = save_load_adapter_category
-        self._save_load_adapter_person: Final[SaveLoadAdapterPerson] = save_load_adapter_person
-```
-
-Kein automatischer Formatierer: `ruff format` und `black` können diese Form
-nicht und würden sie umbauen. Der Stil wird beim Schreiben eingehalten,
-`pycodestyle` prüft die Ausrichtung (Regeln E12x/E13x; `ruff` kennt
-diese Regeln nicht).
-
-**Keine Kürzel für Klassen:** Kein Alias wie `_KEY: Final = DeviceMemberKey`;
-an jeder Stelle steht der echte Klassenname (`DeviceMemberKey.NAME`), damit
-man dort sieht, was gemeint ist.
-
-**Regionen** gliedern eine Klasse und lassen sich im Editor (VS Code,
-PyCharm) einklappen. Über `# region` steht eine eigene Zeile mit dem Namen,
-damit er beim Zuklappen sichtbar bleibt:
-
-```python
-class ItemDevice(Item):
-    """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
-
-    # getter
-    # region
-    @property
-    def display_name(self) -> str:
-        """[HA] ``name_by_user``, sonst ``name``."""
-        ...
-    # endregion
-
-    # new
-    # region
-    def __init__(self, *,
-                 ...
-    # endregion
-
-    # methods
-    # region
-    def rename(self, name: str) -> None:
-        """[HA] Neuer Name nach ``checked_name()``: ..."""
-        ...
-    # endregion
-```
-
-- Direkt nach `# region` und direkt vor `# endregion` keine Leerzeile;
-  zwischen zwei Regionen eine Leerzeile.
-- Regionen sind flach (nicht verschachtelt), ihre Namen klein.
-- Reihenfolge: `member`, `getter`, `new`, `methods`; leere fallen weg.
-  - `member`: eigene Felder der Klasse (bei Items stehen die Member im
-    Konstruktor, dort entfällt die Region).
-  - `getter`: alle `@property` – ohne Parameter und ohne Nebenwirkung.
-  - `new`: der Konstruktor.
-  - `methods`: alles mit Parametern oder Änderung, auch private Helfer.
-- Keine Aufteilung nach Bereich (HA, Device Manager) in eigene Regionen;
-  die Zugehörigkeit steht im Docstring (siehe unten).
-
-**Docstrings:**
-
-- Ein Docstring steht immer als erste Anweisung im Rumpf; nur dort erkennt
-  Python ihn (`__doc__`, `help()`, Tooltip im Editor).
-- Keine Leerzeilen innerhalb eines Docstrings.
-- **Modul-Docstring** in jeder Datei, auch wenn er bei einer Klasse pro
-  Datei den Klassen-Docstring wiederholt (einheitliches Schema).
-- **Klassen-Docstring:** was die Klasse ist, eine Zeile mit Verweis aufs
-  Konzept.
-- **Docstring des Konstruktors:** was die Parameter bedeuten (z. B. „``id``
-  ist die Geräte-ID von HA.“).
-- **Docstring einer Methode:** was sie tut und was ihre Parameter bedeuten.
-  Haben mehrere Methoden denselben Parameter, erklärt ihn jede selbst,
-  statt „gilt für alle“ an einer Stelle.
-- **Keine Aufrufbezüge**, auch nicht im Konstruktor: Ein Docstring nennt
-  nicht, wer die Klasse baut oder die Methode aufruft und woher der Aufrufer
-  die Werte holt (nicht „Baut nur `SaveLoadAdapterDevice`“, nicht
-  „(`SaveLoadAdapterCategory.load_ancestors()`)“) – das zeigt die Verwendung.
-  Prüft eine Methode etwas bewusst nicht, steht genau das da („ohne Prüfung
-  auf Kreise“), nicht wer es stattdessen prüft.
-- **Zugehörigkeit:** Getter und Methoden eines Items beginnen mit dem
-  Kennzeichen der Quelle, deren Member sie betreffen – `[HA]`, `[DM]` oder
-  `[INFO]` (Werte von `EnumMemberSource`, 3.4). Betrifft ein Eintrag mehrere
-  Quellen (`effective_area`), steht kein Kennzeichen.
-
-**`if` mit nur einem `return`** steht in einer Zeile, auch mit Rückgabewert,
-solange sie höchstens 120 Zeichen hat und kein `elif`/`else` folgt:
-`if parent_id is None: return`. Alles andere (`raise`, Zuweisungen, Aufrufe)
-bleibt in einer eigenen Zeile. ruff lässt dafür `E701` aus und prüft den
-Unterschied nicht.
-
-**`match` statt langer `elif`-Ketten** (C#: `switch`): Ab drei Zweigen, die
-denselben Wert vergleichen, steht `match`/`case`; bei zwei Zweigen oder
-verschiedenen Bedingungen bleibt `if`. Hinter `case` steht ein fester Wert
-oder ein Name mit Punkt (`case CategoryMemberKey.NAME.name:`) – ein einfacher
-Name vergleicht nicht, sondern passt immer.
-
-**Konstanten** stehen bei der Klasse, die die zugehörige Regel umsetzt
-(`ItemDeletable.DELETED_KEEP_DAYS`). `const.py` enthält nur Werte der ganzen
-Integration (`DOMAIN`, URLs, Speicherschlüssel, Event-Namen).
-
-**Feste Wertemengen** sind ein `StrEnum`, keine losen Texte:
-
-- Abbilder von HA-Typen liegen in `framework/ha/enum_<ha_name>.py` und
-  heißen `Enum` + HA-Name (`EnumDeviceEntryDisabler` für HAs
-  `DeviceEntryDisabler`). Als `StrEnum` nimmt HA sie wie Text an.
-- Enums, die der Device Manager selbst festlegt, liegen beim Item
-  (`items/settings/item_settings__enum_subarea_mode.py`).
-- Werte von außen werden tolerant gelesen („Tolerant Reader“): Ein Wert,
-  den das Enum nicht kennt (z. B. nach einem HA-Update), wird zu `UNKNOWN`
-  mit Warnung im Log, statt das Laden scheitern zu lassen; `UNKNOWN` wird
-  nie zurückgeschrieben.
+> **Stand der Umsetzung:** Der Code folgt den Regeln vom 2026-12-15. Die am
+> 2026-12-16 geänderten Regeln (z. B. Getter mit Parametern, Typ für lokale
+> Variablen, Abkürzungen) sind noch nicht umgesetzt. `panel/` folgt erst, wenn
+> das Panel selbst bearbeitet wird.
 
 <br>
 
