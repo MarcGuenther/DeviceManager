@@ -833,44 +833,16 @@ class ServiceDevice(Service):
    | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME_NULLABLE = ConverterJsonDatetimeNullable()`), keine Zustände (C#: `static readonly`) |
    | Error | dort, wo der Fehler auftritt (`raise`) |
 
-3. **Basisklasse zuerst:** Die Parameter der Basisklasse stehen vorn, die
-   eigenen dahinter. `super().__init__(…)` ist die erste Zeile im
-   Konstruktor (C#: `: base(…)`). Python ruft den Basiskonstruktor nicht von
-   selbst auf; fehlt die Zeile, fehlen die Felder der Basisklasse ohne
-   Meldung.
-4. **Nur Schlüsselwort-Parameter:** `*` hinter `self` erzwingt `name=wert`
-   beim Aufruf; nichts lässt sich vertauschen. Gilt auch für Items.
+3. **Basisklasse zuerst:** Stilregel, siehe 1.1.
+4. **Nur Schlüsselwort-Parameter:** Stilregel, siehe 1.1.
 5. **Der Konstruktor arbeitet nicht:** nur zuweisen, bei Items die Member
    anlegen (`_add_member()`). Kein Lesen oder Schreiben von Dateien, kein
    `await`, keine Anmeldung an Events, keine Prüfung von Fachregeln. Arbeit
    gehört in eigene Methoden (`await source_file.load()`,
    `listener.start()`).
-6. **`Final` für alles, was nicht neu zugewiesen wird:** Jedes Feld, das
-   nach dem Konstruktor im Ablauf nicht mehr neu zugewiesen wird, wird mit
-   `Final` markiert (C#: `readonly`). Das gilt für Abhängigkeiten
-   (SaveLoadAdapter, Lock, SourceFile …), für die `id` und das Dictionary
-   `_members` eines Items und für die `MemberKey`-Konstanten. Die
-   `Member`-Objekte im Dictionary bleiben dieselben; nur ihr Wert ändert
-   sich, und nur über `Member.set()`.
-   `Final` ist nur ein Typhinweis: Python ignoriert ihn zur Laufzeit, erst
-   `mypy`/`pyright` melden eine neue Zuweisung als Fehler. Wie verbindlich
-   diese Prüfung läuft, legt die Teststrategie fest (siehe 1.14).
-7. **Felder nur im Konstruktor:** Jedes Feld eines Objekts wird zwingend im
-   Konstruktor angelegt, nie in einer anderen Methode oder von außen. Kein
-   `__slots__`; abgesichert durch die Prüfwerkzeuge (Pylint
-   `attribute-defined-outside-init`, mypy/pyright). Die Regel meint Felder
-   des Objekts (`self.…`). **Konstanten der Klasse** (z. B. die
-   `MemberKey` in `DeviceMemberKey`) stehen im Klassenrumpf, mit `Final`;
-   es gibt sie einmal für alle Objekte (C#: `static readonly`).
-8. **Jedes Feld mit ausdrücklichem Typ:** Bei der ersten Zuweisung im
-   Konstruktor steht immer der Typ, `Final[Typ]` oder `: Typ`, auch wenn er
-   sich aus dem Parameter ergäbe (C#: `private readonly
-   SaveLoadAdapterDevice _…`). Spätere Zuweisungen stehen ohne Typ:
-
-   ```python
-   self._save_load_adapter_device: Final[SaveLoadAdapterDevice] = save_load_adapter_device
-   self._last_run: datetime | None = None
-   ```
+6. **`Final` für alles, was nicht neu zugewiesen wird:** Stilregel, siehe 1.1.
+7. **Felder nur im Konstruktor:** Stilregel, siehe 1.1.
+8. **Jedes Feld mit ausdrücklichem Typ:** Stilregel, siehe 1.1.
 9. **Austausch über die Composition Root, keine Interfaces je Klasse:**
    Konkrete Klassen nennen beim Erzeugen nur `DeviceManager` und die
    SaveLoadAdapter; alle anderen bekommen ihre Objekte hineingereicht. Eine
