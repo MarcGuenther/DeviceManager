@@ -29,7 +29,7 @@ function Invoke-Check([string]$name, [scriptblock]$command, [int[]]$okCodes = @(
 }
 
 Invoke-Check 'ruff' { & "$bin\ruff.exe" check --quiet --output-format concise @all }
-# Nur die Ausrichtung der Parameter (1.1); alles andere prüft ruff.
+# Nur die Ausrichtung der Parameter (Skill code-style-python); alles andere prüft ruff.
 # pycodestyle liest pyproject.toml nicht, daher die Einstellungen hier.
 Invoke-Check 'pycodestyle' { & "$bin\pycodestyle.exe" --select=E12,E13 --max-line-length=120 @all }
 Invoke-Check 'mypy' { & "$bin\mypy.exe" --no-error-summary --hide-error-context @all }

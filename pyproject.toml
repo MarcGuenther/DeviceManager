@@ -1,14 +1,14 @@
-# Einstellungen der Prüfwerkzeuge (Class Scheme.md, 1.1 und 1.14).
+# Einstellungen der Prüfwerkzeuge (Skill code-style-python, Class Scheme.md 1.14).
 # check.ps1 übergibt die Pfade (ganzes Paket und Tests).
 
 [tool.ruff]
 target-version = "py313"
 line-length = 120
-# Kein "ruff format": der Stil aus 1.1 wird von Hand gehalten.
+# Kein "ruff format": der Stil aus dem Skill code-style-python wird von Hand gehalten.
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "B", "UP", "SIM"]
-# E701 verbietet "if …: return …" in einer Zeile; das ist nach 1.1 gewollt.
+# E701 verbietet "if …: return …" in einer Zeile; das ist nach dem Skill code-style-python gewollt.
 ignore = ["E701"]
 
 [tool.mypy]

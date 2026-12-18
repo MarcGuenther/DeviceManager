@@ -106,7 +106,7 @@ Danach folgen die Aufgaben im zugehörigen Service.
   wie `can_delete` oder `is_expired(now)`.
 - **Methoden** ändern Member und liefern keine Information.
 - Auch was Parameter hat, aber nichts ändert, ist ein Getter
-  (`device.is_expired(now)`); Schreibweise im Code siehe 1.1.
+  (`device.is_expired(now)`); Schreibweise im Code: Skill `code-style-python`, Regionen.
 
 <br>
 
@@ -802,6 +802,8 @@ HA    ─► Event     ─► ListenerDevice           ─► ServiceDevice.hand
 **Ziel:** Python erzwingt weniger als C#: Es ruft den Basiskonstruktor nicht
 von selbst auf, Felder können überall entstehen, und `readonly` gibt es
 nicht. Diese Regeln legen fest, was der C#-Compiler sonst sicherstellt.
+Die Schreibweise von Konstruktoren regelt der Skill `code-style-python`, Abschnitt
+Konstruktor.
 
 ```python
 class ServiceDevice(Service):
@@ -833,17 +835,12 @@ class ServiceDevice(Service):
    | Converter | einmal als Konstante im Modul (`CONVERTER_JSON_DATETIME_NULLABLE = ConverterJsonDatetimeNullable()`), keine Zustände (C#: `static readonly`) |
    | Error | dort, wo der Fehler auftritt (`raise`) |
 
-3. **Basisklasse zuerst:** Stilregel, siehe 1.1.
-4. **Nur Schlüsselwort-Parameter:** Stilregel, siehe 1.1.
-5. **Der Konstruktor arbeitet nicht:** nur zuweisen, bei Items die Member
+3. **Der Konstruktor arbeitet nicht:** nur zuweisen, bei Items die Member
    anlegen (`_add_member()`). Kein Lesen oder Schreiben von Dateien, kein
    `await`, keine Anmeldung an Events, keine Prüfung von Fachregeln. Arbeit
    gehört in eigene Methoden (`await source_file.load()`,
    `listener.start()`).
-6. **`Final` für alles, was nicht neu zugewiesen wird:** Stilregel, siehe 1.1.
-7. **Felder nur im Konstruktor:** Stilregel, siehe 1.1.
-8. **Jedes Feld mit ausdrücklichem Typ:** Stilregel, siehe 1.1.
-9. **Austausch über die Composition Root, keine Interfaces je Klasse:**
+4. **Austausch über die Composition Root, keine Interfaces je Klasse:**
    Konkrete Klassen nennen beim Erzeugen nur `DeviceManager` und die
    SaveLoadAdapter; alle anderen bekommen ihre Objekte hineingereicht. Eine
    Klasse austauschen heißt eine Zeile in `DeviceManager` ändern. Python
@@ -893,7 +890,7 @@ der Version 1) liegen in `tests/fixtures/`.
 | `mypy --strict` | Typen, `Final`, Generics wie `MemberKey[T]` (HA nutzt selbst mypy) |
 | `pylint` | Felder außerhalb des Konstruktors (`attribute-defined-outside-init`), geschützte Zugriffe von außen (`protected-access`) |
 | `ruff check` | Stil |
-| `pycodestyle` (nur E12x/E13x) | Ausrichtung der Parameter (1.1) |
+| `pycodestyle` (nur E12x/E13x) | Ausrichtung der Parameter (Skill `code-style-python`, Zeilen und Parameter) |
 | `pytest` | Ebenen 1 und 2 unter Windows; Ebene 3 braucht HA, das sich unter Windows nicht installieren lässt (später WSL oder GitHub) |
 | `node --check` | Syntax aller Panel-Dateien (`frontend/**/*.js`) |
 | `node --test` | Panel-Logik unter `tests/frontend/*.test.mjs`: die Mixins auf einer leeren Klasse statt `HTMLElement` (`tests/frontend/panel.mjs`), ohne Browser; Aussehen und Ziehen mit der Maus weiter im Browser |
@@ -1604,7 +1601,7 @@ ApiCategory  : Api                                 items/category/item_category_
 - **Standardkategorien** („Geräte“, „Hilfsgeräte“, „Integrationen“) legt
   `ServiceCategory.create_defaults()` an; `DeviceManager.start()` ruft es
   auf, wenn der Abschnitt `categories` leer ist (im Rahmen, kein Konstruktor
-  arbeitet, 1.13 Regel 5).
+  arbeitet, 1.13 Regel 3).
 - **Keine Reparatur beim Laden:** Das heutige `_repair_tree()` entfällt.
   Kreise verhindert `ServiceCategory` schon beim Verschieben; eine Kategorie
   mit unbekanntem Elternteil zeigt das Panel als Hauptkategorie.
@@ -2718,7 +2715,7 @@ Löschen in HA eine Zeit lang überleben (heute `ItemDevice`, `ItemEntity`;
 an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
 
 - `DELETED_KEEP_DAYS` steht hier, weil nur diese Klasse die Frist braucht
-  (1.1, Konstanten); `Final`, Gerät und Entität haben dieselbe Frist.
+  (Skill `code-style-python`, Konstanten); `Final`, Gerät und Entität haben dieselbe Frist.
 - `DELETED_AT` gibt es nur einmal; `DeviceMemberKey.DELETED_AT` und
   `EntityMemberKey.DELETED_AT` verweisen auf dasselbe Objekt, damit Services
   und SaveLoadAdapter weiter über den Schlüssel ihres Items lesen.
@@ -2737,7 +2734,7 @@ an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
 - **`MemberKey[T]`** beschreibt einen Member: Quelle, Name und Typ. Es ist
   unveränderlich (`@dataclass(frozen=True)`, C#: `record`) und deshalb als
   Schlüssel im Dictionary geeignet. `kw_only=True` macht die Parameter des
-  erzeugten Konstruktors keyword-only (1.13, Regel 4). Der Typ `T` wird nicht
+  erzeugten Konstruktors keyword-only (Skill `code-style-python`, Konstruktor). Der Typ `T` wird nicht
   gespeichert, er existiert nur für mypy.
 
   ```python
@@ -2792,8 +2789,8 @@ an und hält `exists` (kein Member, kommt vom SaveLoadAdapter).
 - **Im Konstruktor** legt die geerbte Methode `_add_member()` den Member an
   und trägt ihn unter seinem Schlüssel ein. „add“ wie in
   `parser.add_argument()`: anlegen und aufnehmen. Aufruf erst nach
-  `super().__init__(id=id)`, weil es `_members` vorher nicht gibt (1.13,
-  Regel 3). Der Konstruktor wird vom SaveLoadAdapter aufgerufen; das Befüllen
+  `super().__init__(id=id)`, weil es `_members` vorher nicht gibt (Skill `code-style-python`,
+  Konstruktor). Der Konstruktor wird vom SaveLoadAdapter aufgerufen; das Befüllen
   zählt nicht als Änderung.
 
   ```python
@@ -3160,7 +3157,7 @@ SourceFile                                         framework/source/source_file.
 - **`Store` als Protocol** (C#: Interface): genau die drei Methoden von HAs
   `Store`, die `SourceFile` braucht. HAs `Store` und `StoreSourceFile`
   passen strukturell, ohne zu erben; Tests übergeben einen Test-Store. So
-  bleibt das Framework ohne HA prüfbar (1.13 Nr. 9: zweite Umsetzung).
+  bleibt das Framework ohne HA prüfbar (1.13 Nr. 4: zweite Umsetzung).
 - **Kopien beim Lesen:** `entry()` und `section()` liefern Kopien (C#:
   `IReadOnlyDictionary`), damit niemand an `set_values()` vorbei schreibt.
   Fehlt die Datei (erster Start), sind alle Abschnitte leer.
@@ -4482,9 +4479,8 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
 5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
    liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
    neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
-6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** neun Regeln, u. a.
-   `super().__init__` zuerst, nur Schlüsselwort-Parameter, Felder nur im
-   Konstruktor, jedes Feld mit Typ (siehe 1.13).
+6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** vier Regeln (siehe 1.13);
+   die Schreibweise regelt der Skill `code-style-python`.
 7. ~~**Migrationsweg**~~ **Teilweise festgelegt:** Umstellung des
    Speicherformats siehe 3.9.1; Import aus Device Tools wird vorerst nicht
    angeboten, Rest zurückgestellt (siehe 9, „Migration und Umstieg von
