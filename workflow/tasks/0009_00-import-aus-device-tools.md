@@ -2,7 +2,7 @@
 schema: Aufgabe
 schema_version: 1.0
 number: "9"
-type: Idee
+type: Feature
 title: Import aus Device Tools
 status: Idee
 priority: Niedrig

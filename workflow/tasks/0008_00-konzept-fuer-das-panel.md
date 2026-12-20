@@ -2,7 +2,7 @@
 schema: Aufgabe
 schema_version: 1.0
 number: "8"
-type: Idee
+type: Feature
 title: Konzept für das Panel
 status: Idee
 priority: Mittel

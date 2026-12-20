@@ -1,15 +1,26 @@
 ---
 schema: Kanban-Board
-schema_version: 1.0
+schema_version: 1.1
 ---
 
 ## Offen
 
+### Bereit
+
+#### Umbau
+- [#1 Umbau: Aufbau nach Workflow](tasks/0001_00-aufbau-nach-workflow.md) · Hoch
+
+#### Wartung
+- [#3 Wartung: Class Scheme in workflow überführen](tasks/0003_00-class-scheme-in-workflow-ueberfuehren.md) · Mittel · braucht #1
+- [#5 Wartung: Testlücken schließen](tasks/0005_00-testluecken-schliessen.md) · Mittel
+- [#6 Wartung: README und ANLEITUNG auf den Stand bringen](tasks/0006_00-readme-und-anleitung-auf-den-stand-bringen.md) · Niedrig
+
 ### Idee
-- [#4 Wartung: Testebene 3 mit echtem Home Assistant](tasks/0004_00-testebene-3-mit-echtem-home-assistant.md) · Mittel
+
+#### Feature
 - [#7 Feature: Etagen im Panel](tasks/0007_00-etagen-im-panel.md) · Mittel
-- [#8 Idee: Konzept für das Panel](tasks/0008_00-konzept-fuer-das-panel.md) · Mittel
-- [#9 Idee: Import aus Device Tools](tasks/0009_00-import-aus-device-tools.md) · Niedrig
+- [#8 Feature: Konzept für das Panel](tasks/0008_00-konzept-fuer-das-panel.md) · Mittel
+- [#9 Feature: Import aus Device Tools](tasks/0009_00-import-aus-device-tools.md) · Niedrig
 - [#10 Feature: Sprache des Panels](tasks/0010_00-sprache-des-panels.md) · Niedrig
 - [#11 Feature: Bedienung per Touch](tasks/0011_00-bedienung-per-touch.md) · Niedrig
 - [#12 Feature: Suchfeld in der Seitenleiste](tasks/0012_00-suchfeld-in-der-seitenleiste.md) · Niedrig
@@ -21,13 +32,12 @@ schema_version: 1.0
 - [#18 Feature: Liste gelöschter Geräte](tasks/0018_00-liste-geloeschter-geraete.md) · Niedrig
 - [#19 Feature: Entitäten im Panel bearbeiten](tasks/0019_00-entitaeten-im-panel-bearbeiten.md) · Niedrig
 
-### Bereit
-- [#1 Umbau: Aufbau nach Workflow](tasks/0001_00-aufbau-nach-workflow.md) · Hoch
-- [#3 Wartung: Class Scheme in workflow überführen](tasks/0003_00-class-scheme-in-workflow-ueberfuehren.md) · Mittel · braucht #1
-- [#5 Wartung: Testlücken schließen](tasks/0005_00-testluecken-schliessen.md) · Mittel
-- [#6 Wartung: README und ANLEITUNG auf den Stand bringen](tasks/0006_00-readme-und-anleitung-auf-den-stand-bringen.md) · Niedrig
+#### Wartung
+- [#4 Wartung: Testebene 3 mit echtem Home Assistant](tasks/0004_00-testebene-3-mit-echtem-home-assistant.md) · Mittel
 
 ### Zurückgestellt
+
+#### Umbau
 - [#2 Umbau: OOP-Überarbeitung abschließen](tasks/0002_00-oop-ueberarbeitung-abschliessen.md) · Hoch · Übernommen beim Einstieg in den Workflow
 
 ## In Arbeit
