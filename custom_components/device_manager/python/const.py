@@ -10,7 +10,7 @@ PANEL_TITLE: Final = "Device Manager"
 PANEL_ICON: Final = "mdi:devices"
 PANEL_ELEMENT: Final = "device-manager-panel"
 
-# Unter dieser URL liefert Home Assistant den Ordner "frontend" aus
+# Unter dieser URL liefert Home Assistant den Ordner "javascript/frontend" aus
 STATIC_URL: Final = "/device_manager_static"
 PANEL_JS: Final = "device-manager-panel.js"
 

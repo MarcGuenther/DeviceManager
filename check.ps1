@@ -41,7 +41,7 @@ if ($tests.Count -gt 0) {
     Invoke-Check 'pytest' { & "$bin\pytest.exe" --tb=short } @(0, 5)
 }
 
-# Panel (JavaScript): Syntax aller Dateien, dann die Tests unter tests/frontend.
+# Panel (JavaScript): Syntax aller Dateien, dann die Tests unter tests/javascript.
 # Node steht nach der Installation erst in neuen Shells im PATH, daher auch der
 # Standardpfad.
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -51,10 +51,10 @@ if (-not $node) {
     'Node.js nicht gefunden (winget install OpenJS.NodeJS.LTS)'
     $failed = $true
 } else {
-    $scripts = Get-ChildItem "$package\frontend" -Recurse -Filter *.js
+    $scripts = Get-ChildItem "$package\javascript" -Recurse -Filter *.js
     Invoke-Check 'node --check' { foreach ($file in $scripts) { & $node --check $file.FullName; if ($LASTEXITCODE) { break } } }
-    if (Test-Path 'tests\frontend') {
-        Invoke-Check 'node --test' { & $node --test --test-reporter=dot 'tests/frontend/**/*.test.mjs' }
+    if (Test-Path 'tests\javascript') {
+        Invoke-Check 'node --test' { & $node --test --test-reporter=dot 'tests/javascript/**/*.test.mjs' }
     }
 }
 

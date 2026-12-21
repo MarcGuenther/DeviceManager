@@ -38,7 +38,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     version = await _version(hass)
     root = Path(__file__).parent
     await hass.http.async_register_static_paths([StaticPathConfig(f"{STATIC_URL}/v{version}",
-                                                                  str(root / "frontend"),
+                                                                  str(root / "javascript" / "frontend"),
                                                                   cache_headers=False),
                                                  StaticPathConfig(BRAND_URL, str(root / "brand"), cache_headers=False)])
     register_commands(hass, DOMAIN, DeviceManager.API_KINDS, _find_api(hass))

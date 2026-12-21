@@ -2,9 +2,9 @@
 // device-manager-panel.js selbst meldet das Element beim Browser an und lässt
 // sich deshalb in Node nicht laden; was die Mixins von dort brauchen, steht hier.
 
-import { InteractionMixin } from "../../custom_components/device_manager/frontend/panel/interaction.js";
-import { MainAreaMixin } from "../../custom_components/device_manager/frontend/panel/main-area.js";
-import { TreeMixin } from "../../custom_components/device_manager/frontend/panel/tree.js";
+import { InteractionMixin } from "../../../custom_components/device_manager/javascript/frontend/panel/interaction.js";
+import { MainAreaMixin } from "../../../custom_components/device_manager/javascript/frontend/panel/main-area.js";
+import { TreeMixin } from "../../../custom_components/device_manager/javascript/frontend/panel/tree.js";
 
 class Base {
   _escape(value) {
