@@ -6,7 +6,7 @@ description: Python-Stil nur für den Device Manager, ergänzt code-style-python
 # Code Style Python – Device Manager
 
 Erweitert `code-style-python`; bei Widerspruch gilt dieser Skill. Musterdateien:
-`custom_components/device_manager/items/category/`.
+`custom_components/device_manager/python/items/category/`.
 
 ## Namen
 

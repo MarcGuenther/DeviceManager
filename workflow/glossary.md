@@ -86,7 +86,7 @@ der Mitte des Rahmens; ändert das Soll.
 ## Panel
 
 **Bedeutung:** Die Oberfläche des Device Managers in der Seitenleiste von
-Home Assistant (JavaScript unter `frontend/`).
+Home Assistant (JavaScript unter `javascript/frontend/`).
 **Abgrenzung:** `panel/` im Python-Code liefert nur die Daten dafür.
 
 ## Kategorie
