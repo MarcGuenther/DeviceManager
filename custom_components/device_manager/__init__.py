@@ -13,10 +13,17 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import BRAND_URL, DOMAIN, PANEL_ELEMENT, PANEL_ICON, PANEL_JS, PANEL_TITLE, PANEL_URL_PATH, STATIC_URL
-from .device_manager import DeviceManager
-from .framework.api import Api
-from .framework.api.api_command_ha import register_commands
+from .python.const import (BRAND_URL,
+                           DOMAIN,
+                           PANEL_ELEMENT,
+                           PANEL_ICON,
+                           PANEL_JS,
+                           PANEL_TITLE,
+                           PANEL_URL_PATH,
+                           STATIC_URL)
+from .python.device_manager import DeviceManager
+from .python.framework.api import Api
+from .python.framework.api.api_command_ha import register_commands
 
 # Diese Integration wird nur über die Oberfläche eingerichtet, nicht über YAML.
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)

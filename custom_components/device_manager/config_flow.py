@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
-from .const import DOMAIN
+from .python.const import DOMAIN
 
 
 class DeviceManagerConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[misc,call-arg]  # HA ist für mypy Any

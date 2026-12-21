@@ -23,8 +23,8 @@ if _PACKAGE_NAME not in sys.modules:
     sys.modules[_PACKAGE_NAME] = _package
 
 # Erst nach dem Eintragen des Pakets importierbar.
-from custom_components.device_manager.framework.converter import JsonValueType  # noqa: E402
-from custom_components.device_manager.framework.source import SourceFile  # noqa: E402
+from custom_components.device_manager.python.framework.converter import JsonValueType  # noqa: E402
+from custom_components.device_manager.python.framework.source import SourceFile  # noqa: E402
 
 
 class StoreNone:

@@ -33,6 +33,13 @@ darin `__init__.py`, `config_flow.py`, `manifest.json`.
 **Festlegung:** Von Home Assistant vorgegebene Namen (`icon.png`,
 `icon@2x.png`).
 
+## custom_components/device_manager/python/
+
+**Zweck:** Sprachordner des Python-Codes mit den Modulen der Architektur.
+**Festlegung:** Direkt darin liegen nur `device_manager.py` (erzeugt und
+verbindet alle dauerhaften Objekte) und `const.py` (gemeinsame Konstanten),
+die zu keinem Modul gehören (E26).
+
 ## custom_components/device_manager/translations/
 
 **Zweck:** Texte des Einrichtungsdialogs, von Home Assistant vorgegeben.
