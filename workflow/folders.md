@@ -46,5 +46,5 @@ darin `__init__.py`, `config_flow.py`, `manifest.json`.
 ## workflow/
 
 **Zweck:** Alles Festgehaltene des Workflows: Steckbrief, Glossar,
-Architektur, Entscheidungen, Aufgaben.
+Architektur, Entscheidungen, Issues.
 **Festlegung:** Aufbau nach den Schemas in `~/.claude/workflow/schemas/`.
