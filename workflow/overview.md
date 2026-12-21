@@ -1,6 +1,7 @@
 ---
 schema: Steckbrief
 schema_version: 1.0
+tasks: github
 ---
 
 ## Ziel
