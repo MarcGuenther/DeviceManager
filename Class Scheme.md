@@ -327,123 +327,137 @@ Vermieden werden Namensendungen, die anderswo schon belegt sind:
 ```
 custom_components/device_manager/
 │
-├── __init__.py, manifest.json, config_flow.py, const.py, …   (von HA vorgegeben)
-├── device_manager.py                               class DeviceManager   (Composition Root)
+├── __init__.py, manifest.json, config_flow.py, …            (von HA vorgegeben)
+├── brand/, translations/                                   (von HA vorgegeben)
 │
-├── framework/                                      Basisklassen und ihre Helfer
+├── python/                                                 Sprachordner Python
 │   ├── __init__.py
-│   ├── item/
+│   ├── const.py                                            gemeinsame Konstanten
+│   ├── device_manager.py                               class DeviceManager   (Composition Root)
+│   │
+│   ├── framework/                                      Basisklassen und ihre Helfer
 │   │   ├── __init__.py
-│   │   ├── item.py                                 class Item
-│   │   ├── item_deletable.py                       class ItemDeletable
-│   │   ├── member.py                               class Member
-│   │   ├── member_key.py                           class MemberKey
-│   │   ├── member_key_settable.py                  class MemberKeySettable
-│   │   └── enum_member_source.py                   class EnumMemberSource
-│   ├── converter/
+│   │   ├── item/
+│   │   │   ├── __init__.py
+│   │   │   ├── item.py                                 class Item
+│   │   │   ├── item_deletable.py                       class ItemDeletable
+│   │   │   ├── member.py                               class Member
+│   │   │   ├── member_key.py                           class MemberKey
+│   │   │   ├── member_key_settable.py                  class MemberKeySettable
+│   │   │   └── enum_member_source.py                   class EnumMemberSource
+│   │   ├── converter/
+│   │   │   ├── __init__.py
+│   │   │   ├── converter_json.py                       class ConverterJson     (abstrakt)
+│   │   │   ├── converter_json_str.py                   class ConverterJsonStr
+│   │   │   ├── converter_json_str_nullable.py          class ConverterJsonStrNullable
+│   │   │   ├── converter_json_int.py                   class ConverterJsonInt
+│   │   │   ├── converter_json_bool.py                  class ConverterJsonBool
+│   │   │   ├── converter_json_enum.py                  class ConverterJsonEnum
+│   │   │   ├── converter_json_bool_nullable.py         class ConverterJsonBoolNullable
+│   │   │   ├── converter_json_datetime_nullable.py     class ConverterJsonDatetimeNullable
+│   │   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
+│   │   ├── save_load_adapter/
+│   │   │   ├── __init__.py
+│   │   │   ├── save_load_adapter.py                    class SaveLoadAdapter
+│   │   │   └── save_load_adapter_deletable.py          class SaveLoadAdapterDeletable
+│   │   ├── service/
+│   │   │   ├── __init__.py
+│   │   │   ├── service.py                              class Service
+│   │   │   └── service_deletable.py                    class ServiceDeletable
+│   │   ├── api/
+│   │   │   ├── __init__.py
+│   │   │   ├── api.py                                  class Api
+│   │   │   └── api_command.py                          Decorator command()
+│   │   ├── listener/
+│   │   │   ├── __init__.py
+│   │   │   ├── listener.py                             class Listener
+│   │   │   └── listener_system.py                      class ListenerSystem
+│   │   ├── sync/
+│   │   │   ├── __init__.py
+│   │   │   └── sync.py                                 class Sync
+│   │   ├── source/
+│   │   │   ├── __init__.py
+│   │   │   ├── source_file.py                          class SourceFile
+│   │   │   ├── enum_source_file_section.py             class EnumSourceFileSection
+│   │   │   ├── store_source_file.py                    class StoreSourceFile
+│   │   │   └── migration_version_2.py                  class MigrationVersion2
+│   │   ├── notifier/
+│   │   │   ├── __init__.py
+│   │   │   └── notifier.py                             class Notifier
+│   │   ├── conflict_guard/
+│   │   │   ├── __init__.py
+│   │   │   └── conflict_guard.py                       class ConflictGuard
+│   │   ├── timestamp_history/
+│   │   │   ├── __init__.py
+│   │   │   └── timestamp_history.py                    class TimestampHistory
+│   │   ├── naming/
+│   │   │   ├── __init__.py
+│   │   │   ├── checked_name.py                         def checked_name
+│   │   │   └── unique_name.py                          def unique_name
+│   │   ├── error/
+│   │   │   ├── __init__.py
+│   │   │   ├── error.py                                class Error
+│   │   │   ├── error_not_found.py                      class ErrorNotFound
+│   │   │   ├── error_rule.py                           class ErrorRule
+│   │   │   ├── error_relation.py                       class ErrorRelation
+│   │   │   └── error_source.py                         class ErrorSource
+│   │   └── ha/                                         Protocols für genutzte Teile von HA
+│   │       ├── __init__.py
+│   │       ├── area_entry.py                           class AreaEntry      (Protocol)
+│   │       ├── area_registry.py                        class AreaRegistry   (Protocol)
+│   │       ├── config_entries.py                       class ConfigEntries  (Protocol)
+│   │       ├── config_entry.py                         class ConfigEntry    (Protocol)
+│   │       ├── device_entry.py                         class DeviceEntry    (Protocol)
+│   │       ├── device_registry.py                      class DeviceRegistry (Protocol)
+│   │       ├── event.py                                class Event          (Protocol)
+│   │       ├── enum_device_entry_disabler.py           class EnumDeviceEntryDisabler (StrEnum, Abbild von DeviceEntryDisabler)
+│   │       ├── enum_registry_entry_disabler.py         class EnumRegistryEntryDisabler (StrEnum, Abbild von RegistryEntryDisabler)
+│   │       ├── event_bus.py                            class EventBus       (Protocol)
+│   │       ├── entity_registry_ha.py                   class EntityRegistryHa (übersetzt entity_category, nicht exportiert)
+│   │       ├── event_bus_ha.py                         class EventBusHa     (hass.bus, nicht exportiert)
+│   │       ├── floor_entry.py                          class FloorEntry     (Protocol)
+│   │       ├── floor_registry.py                       class FloorRegistry  (Protocol)
+│   │       ├── state.py                                class State          (Protocol)
+│   │       └── state_machine.py                        class StateMachine   (Protocol)
+│   │
+│   ├── items/                                          ein Ordner je Item
 │   │   ├── __init__.py
-│   │   ├── converter_json.py                       class ConverterJson     (abstrakt)
-│   │   ├── converter_json_str.py                   class ConverterJsonStr
-│   │   ├── converter_json_str_nullable.py          class ConverterJsonStrNullable
-│   │   ├── converter_json_int.py                   class ConverterJsonInt
-│   │   ├── converter_json_bool.py                  class ConverterJsonBool
-│   │   ├── converter_json_enum.py                  class ConverterJsonEnum
-│   │   ├── converter_json_bool_nullable.py         class ConverterJsonBoolNullable
-│   │   ├── converter_json_datetime_nullable.py     class ConverterJsonDatetimeNullable
-│   │   └── converter_json_frozenset.py             class ConverterJsonFrozenset
-│   ├── save_load_adapter/
-│   │   ├── __init__.py
-│   │   ├── save_load_adapter.py                    class SaveLoadAdapter
-│   │   └── save_load_adapter_deletable.py          class SaveLoadAdapterDeletable
-│   ├── service/
-│   │   ├── __init__.py
-│   │   ├── service.py                              class Service
-│   │   └── service_deletable.py                    class ServiceDeletable
-│   ├── api/
-│   │   ├── __init__.py
-│   │   ├── api.py                                  class Api
-│   │   └── api_command.py                          Decorator command()
-│   ├── listener/
-│   │   ├── __init__.py
-│   │   ├── listener.py                             class Listener
-│   │   └── listener_system.py                      class ListenerSystem
-│   ├── sync/
-│   │   ├── __init__.py
-│   │   └── sync.py                                 class Sync
-│   ├── source/
-│   │   ├── __init__.py
-│   │   ├── source_file.py                          class SourceFile
-│   │   ├── enum_source_file_section.py             class EnumSourceFileSection
-│   │   ├── store_source_file.py                    class StoreSourceFile
-│   │   └── migration_version_2.py                  class MigrationVersion2
-│   ├── notifier/
-│   │   ├── __init__.py
-│   │   └── notifier.py                             class Notifier
-│   ├── conflict_guard/
-│   │   ├── __init__.py
-│   │   └── conflict_guard.py                       class ConflictGuard
-│   ├── timestamp_history/
-│   │   ├── __init__.py
-│   │   └── timestamp_history.py                    class TimestampHistory
-│   ├── naming/
-│   │   ├── __init__.py
-│   │   ├── checked_name.py                         def checked_name
-│   │   └── unique_name.py                          def unique_name
-│   ├── error/
-│   │   ├── __init__.py
-│   │   ├── error.py                                class Error
-│   │   ├── error_not_found.py                      class ErrorNotFound
-│   │   ├── error_rule.py                           class ErrorRule
-│   │   ├── error_relation.py                       class ErrorRelation
-│   │   └── error_source.py                         class ErrorSource
-│   └── ha/                                         Protocols für genutzte Teile von HA
+│   │   ├── device/
+│   │   │   ├── __init__.py
+│   │   │   ├── item_device.py                          class ItemDevice
+│   │   │   ├── item_device__api.py                     class ApiDevice
+│   │   │   ├── item_device__listener.py                class ListenerDevice
+│   │   │   ├── item_device__member_key.py              class DeviceMemberKey
+│   │   │   ├── item_device__save_load_adapter.py       class SaveLoadAdapterDevice
+│   │   │   └── item_device__service.py                 class ServiceDevice
+│   │   ├── info/                                       Baustein, von mehreren Items genutzt
+│   │   │   ├── __init__.py
+│   │   │   ├── info.py                                 class Info              (abstrakt)
+│   │   │   ├── info_own.py                             class InfoOwn
+│   │   │   ├── info_integration.py                     class InfoIntegration
+│   │   │   ├── info_overridden.py                      class InfoOverridden
+│   │   │   └── converter_json_info.py                  class ConverterJsonInfo
+│   │   ├── entity/       (gleicher Aufbau wie device/; dazu item_entity__sync.py  class SyncEntity)
+│   │   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
+│   │   ├── area/         (ItemArea und ItemSubArea, siehe 2.5; dazu item_area__sync.py  class SyncArea)
+│   │   ├── floor/        (gleicher Aufbau wie device/, siehe 2.6)
+│   │   ├── label/        (gleicher Aufbau wie device/, siehe 2.8; dazu item_label__sync.py  class SyncLabel)
+│   │   └── person/       (gleicher Aufbau wie device/, siehe 2.7; dazu item_person__sync.py  class SyncPerson)
+│   │
+│   └── panel/                                          Daten fürs Panel (kein Item)
 │       ├── __init__.py
-│       ├── area_entry.py                           class AreaEntry      (Protocol)
-│       ├── area_registry.py                        class AreaRegistry   (Protocol)
-│       ├── config_entries.py                       class ConfigEntries  (Protocol)
-│       ├── config_entry.py                         class ConfigEntry    (Protocol)
-│       ├── device_entry.py                         class DeviceEntry    (Protocol)
-│       ├── device_registry.py                      class DeviceRegistry (Protocol)
-│       ├── event.py                                class Event          (Protocol)
-│       ├── enum_device_entry_disabler.py           class EnumDeviceEntryDisabler (StrEnum, Abbild von DeviceEntryDisabler)
-│       ├── enum_registry_entry_disabler.py         class EnumRegistryEntryDisabler (StrEnum, Abbild von RegistryEntryDisabler)
-│       ├── event_bus.py                            class EventBus       (Protocol)
-│       ├── entity_registry_ha.py                   class EntityRegistryHa (übersetzt entity_category, nicht exportiert)
-│       ├── event_bus_ha.py                         class EventBusHa     (hass.bus, nicht exportiert)
-│       ├── floor_entry.py                          class FloorEntry     (Protocol)
-│       ├── floor_registry.py                       class FloorRegistry  (Protocol)
-│       ├── state.py                                class State          (Protocol)
-│       └── state_machine.py                        class StateMachine   (Protocol)
+│       ├── service_panel.py                            class ServicePanel
+│       └── api_panel.py                                class ApiPanel
 │
-├── items/                                          ein Ordner je Item
-│   ├── __init__.py
-│   ├── device/
-│   │   ├── __init__.py
-│   │   ├── item_device.py                          class ItemDevice
-│   │   ├── item_device__api.py                     class ApiDevice
-│   │   ├── item_device__listener.py                class ListenerDevice
-│   │   ├── item_device__member_key.py              class DeviceMemberKey
-│   │   ├── item_device__save_load_adapter.py       class SaveLoadAdapterDevice
-│   │   └── item_device__service.py                 class ServiceDevice
-│   ├── info/                                       Baustein, von mehreren Items genutzt
-│   │   ├── __init__.py
-│   │   ├── info.py                                 class Info              (abstrakt)
-│   │   ├── info_own.py                             class InfoOwn
-│   │   ├── info_integration.py                     class InfoIntegration
-│   │   ├── info_overridden.py                      class InfoOverridden
-│   │   └── converter_json_info.py                  class ConverterJsonInfo
-│   ├── entity/       (gleicher Aufbau wie device/; dazu item_entity__sync.py  class SyncEntity)
-│   ├── category/     (gleicher Aufbau wie device/, ohne Listener)
-│   ├── area/         (ItemArea und ItemSubArea, siehe 2.5; dazu item_area__sync.py  class SyncArea)
-│   ├── floor/        (gleicher Aufbau wie device/, siehe 2.6)
-│   ├── label/        (gleicher Aufbau wie device/, siehe 2.8; dazu item_label__sync.py  class SyncLabel)
-│   └── person/       (gleicher Aufbau wie device/, siehe 2.7; dazu item_person__sync.py  class SyncPerson)
-│
-├── panel/                                          Daten fürs Panel (kein Item)
-│   ├── __init__.py
-│   ├── service_panel.py                            class ServicePanel
-│   └── api_panel.py                                class ApiPanel
+└── javascript/                                             Sprachordner JavaScript
+    └── frontend/                                           das Panel
+        ├── device-manager-panel.js
+        └── panel/
 ```
+
+Pfade zu Python-Dateien stehen in diesem Dokument ab `python/`, z. B.
+`items/device/item_device.py` für
+`custom_components/device_manager/python/items/device/item_device.py`.
 
 Die Settings sind ein Item (siehe 2.2) und liegen in `items/settings/`:
 
@@ -506,7 +520,7 @@ items/settings/
   neben `items/`, benannt nach der Sache, die sie bedienen, nicht nach ihrer
   Rolle (wie die Item-Ordner). `ServicePanel` und `ApiPanel` liefern dem
   Panel alle Daten in einem Aufruf und liegen deshalb in `panel/`. Kein
-  Konflikt mit `frontend/panel/` (JavaScript, kein Python-Modul).
+  Konflikt mit `javascript/frontend/panel/` (kein Python-Modul).
 - **`ListenerSystem`** (Start von HA,
   täglicher Zeitgeber, startet die übrigen Listener) gehört zu keinem Item und liegt in
   `framework/listener/`.
@@ -516,7 +530,7 @@ items/settings/
 - **Settings sind ein Item** mit fester ID `"main"` (siehe 2.2) und liegen
   wie alle Items in `items/`. Ein Item braucht keinen Listener, wenn kein
   HA-Event es betrifft.
-- **`device_manager.py`** liegt direkt neben `__init__.py`: `DeviceManager`
+- **`device_manager.py`** liegt direkt in `python/` (E26): `DeviceManager`
   kennt alle konkreten Klassen und gehört deshalb nicht ins Framework.
 - **Überschreib-Mechanik:** kein eigener Ordner; `ConflictGuard` und
   `TimestampHistory` liegen im Framework (siehe 3.14). Der Ordner für den
@@ -879,8 +893,8 @@ umgesetzten Item als zu viel oder zu wenig zeigt, wird hier angepasst.
 - **Nicht getestet:** das Frontend (JavaScript); das bleibt Handarbeit.
 
 **Ordner:** `tests/` spiegelt die Ordner des Pakets, z. B.
-`tests/items/device/test_item_device.py`,
-`tests/framework/item/test_member.py`. Beispieldateien (z. B. alte Dateien
+`tests/python/items/device/test_item_device.py`,
+`tests/python/framework/item/test_member.py`. Beispieldateien (z. B. alte Dateien
 der Version 1) liegen in `tests/fixtures/`.
 
 **Prüfwerkzeuge** (verpflichtend, Einstellungen in `pyproject.toml`)
@@ -892,8 +906,8 @@ der Version 1) liegen in `tests/fixtures/`.
 | `ruff check` | Stil |
 | `pycodestyle` (nur E12x/E13x) | Ausrichtung der Parameter (Skill `code-style-python`, Zeilen und Parameter) |
 | `pytest` | Ebenen 1 und 2 unter Windows; Ebene 3 braucht HA, das sich unter Windows nicht installieren lässt (später WSL oder GitHub) |
-| `node --check` | Syntax aller Panel-Dateien (`frontend/**/*.js`) |
-| `node --test` | Panel-Logik unter `tests/frontend/*.test.mjs`: die Mixins auf einer leeren Klasse statt `HTMLElement` (`tests/frontend/panel.mjs`), ohne Browser; Aussehen und Ziehen mit der Maus weiter im Browser |
+| `node --check` | Syntax aller Panel-Dateien (`javascript/**/*.js`) |
+| `node --test` | Panel-Logik unter `tests/javascript/frontend/*.test.mjs`: die Mixins auf einer leeren Klasse statt `HTMLElement` (`tests/javascript/frontend/panel.mjs`), ohne Browser; Aussehen und Ziehen mit der Maus weiter im Browser |
 
 Die Python-Werkzeuge liegen in `.venv`, Node.js (LTS) ist systemweit
 installiert; alles läuft zusammen über `check.ps1` in der Projektwurzel,
@@ -4477,7 +4491,7 @@ steht. Diese Punkte gehören noch zum Framework, nicht zu einzelnen Items:
    Umwandeln der Unterbereiche durch `SyncArea`, Zustände der Ansicht nur im
    Browser (siehe 2.2).
 5. ~~**Ordner außerhalb von `items/`**~~ **Festgelegt:** `DeviceManager`
-   liegt neben `__init__.py`; Bausteine ohne Item bekommen einen Ordner
+   liegt direkt in `python/`; Bausteine ohne Item bekommen einen Ordner
    neben `items/`, benannt nach der Sache (`panel/`, siehe 1.8).
 6. ~~**Regel für Konstruktoren**~~ **Festgelegt:** vier Regeln (siehe 1.13);
    die Schreibweise regelt der Skill `code-style-python`.

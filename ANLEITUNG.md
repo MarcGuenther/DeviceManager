@@ -22,18 +22,18 @@ und Labels direkt geändert werden.
 ```
 custom_components/device_manager/
 ├── manifest.json            Name, Version, Abhängigkeiten
-├── const.py                 Konstanten (Name, Icon, URLs, Speicher)
-├── __init__.py              Einstieg: Daten laden, Panel anlegen, Abgleich starten
+├── __init__.py              Einstieg: Panel anlegen, Device Manager starten
 ├── config_flow.py           Einrichtungsdialog in der Oberfläche
-├── store.py                 Eigene Daten (Kategorien, Zuordnungen)
-├── ha_sync.py               Alles, was in Home Assistant schreibt
-├── api.py                   WebSocket-Befehle für das Panel
 ├── brand/                   Logo
-├── frontend/
-│   └── device-manager-panel.js  Die Oberfläche in der Seitenleiste
-└── translations/
-    ├── de.json
-    └── en.json
+├── translations/            Texte des Einrichtungsdialogs
+├── python/
+│   ├── const.py             Konstanten (Name, Icon, URLs, Speicher)
+│   ├── device_manager.py    Erzeugt und verbindet alles
+│   ├── framework/           Basisklassen und ihre Helfer
+│   ├── items/               Geräte, Kategorien, Bereiche usw. mit ihren Regeln
+│   └── panel/               Daten für die Oberfläche
+└── javascript/
+    └── frontend/            Die Oberfläche in der Seitenleiste
 ```
 
 ## Installation auf deiner Home-Assistant-VM (Proxmox)
