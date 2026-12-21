@@ -28,3 +28,4 @@ schema_version: 1.0
 - [E23 Kein Import aus Device Tools](0023-kein-import-aus-device-tools.md) · items, frontend · Device Tools, Import, Überschreiben, device_tools
 - [E24 Zustand der Ansicht im Browser](0024-zustand-der-ansicht-im-browser.md) · frontend · Ansicht, Klappzustand, localStorage, Panel
 - [E25 Version 1.0.0 nach Test in Home Assistant](0025-version-1-0-0-nach-test-in-home-assistant.md) · general · Version, Veröffentlichung, 1.0.0
+- [E26 DeviceManager und Konstanten direkt im Sprachordner](0026-devicemanager-und-konstanten-direkt-im-sprachordner.md) · framework, items, panel · Ordner, const.py, device_manager.py, Sprachordner, Composition Root
