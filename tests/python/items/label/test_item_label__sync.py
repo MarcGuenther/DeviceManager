@@ -123,7 +123,7 @@ async def test_name_taken_by_normal_label_gets_counter(source_file: SourceFile) 
     setup.settings(person_labels=True)
     setup.device("hue1", person_id="p_marc")
     await setup.sync.run()
-    assert setup.labels.labels["marc_(2)"].name == "Marc (2)"
+    assert setup.labels.labels["marc_2"].name == "Marc 2"
 
 
 async def test_swapped_person_names_rename_in_two_steps(source_file: SourceFile) -> None:

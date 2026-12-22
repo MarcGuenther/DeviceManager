@@ -42,7 +42,7 @@ class Setup:
 async def test_create_with_used_name_gets_counter() -> None:
     setup = Setup()
     floor = await setup.service.create(name="obergeschoss", icon=None, level=1)
-    assert floor.get(FloorMemberKey.NAME) == "obergeschoss (2)"
+    assert floor.get(FloorMemberKey.NAME) == "obergeschoss 2"
     assert setup.notified == 1
 
 
@@ -51,7 +51,7 @@ async def test_update_sets_values_and_counts_only_other_floors() -> None:
     await setup.service.update("og", {"name": "Obergeschoss", "icon": "mdi:stairs", "level": 1})
     assert setup.registry.floors["og"] == FloorEntryTest("og", "Obergeschoss", "mdi:stairs", 1)
     await setup.service.update("og", {"name": "Erdgeschoss"})
-    assert setup.registry.floors["og"].name == "Erdgeschoss (2)"
+    assert setup.registry.floors["og"].name == "Erdgeschoss 2"
 
 
 async def test_update_with_unknown_key_changes_nothing() -> None:

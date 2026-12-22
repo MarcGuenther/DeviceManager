@@ -98,7 +98,7 @@ async def test_move_reorders_and_prevents_cycles(setup: Setup) -> None:
 async def test_delete_lifts_children_with_counter_and_unassigns_devices(setup: Setup) -> None:
     await setup.service.create(name="Decke", icon=None, parent_id=None, values={})
     await setup.service.delete(setup.a)
-    assert setup.names(None) == ["Decke (2)", "Heizung", "Decke"]
+    assert setup.names(None) == ["Decke 2", "Heizung", "Decke"]
     assert setup.devices.load("hue1").get(DeviceMemberKey.CATEGORY_ID) is None
 
 

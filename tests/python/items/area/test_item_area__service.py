@@ -93,7 +93,7 @@ async def test_create_checks_floor_and_counts_names(source_file: SourceFile) -> 
     with pytest.raises(ErrorNotFound):
         await setup.service.create(name="Bad", icon=None, floor_id="keller")
     area = await setup.service.create(name="küche", icon="", floor_id="")
-    assert setup.areas.areas[area.id] == AreaEntryTest(area.id, "küche (2)", None, None)
+    assert setup.areas.areas[area.id] == AreaEntryTest(area.id, "küche 2", None, None)
 
 
 async def test_create_sub_gets_prefixed_area_and_device_moves(source_file: SourceFile) -> None:

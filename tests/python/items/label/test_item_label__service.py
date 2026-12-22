@@ -64,7 +64,7 @@ class Setup:
 async def test_create_with_used_name_gets_counter(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     label = await setup.service.create(name="urlaub", icon=None, color="red", description="  ")
-    assert label.get(LabelMemberKey.NAME) == "urlaub (2)"
+    assert label.get(LabelMemberKey.NAME) == "urlaub 2"
     assert label.get(LabelMemberKey.DESCRIPTION) is None
     assert setup.notified == 1
 
@@ -72,7 +72,7 @@ async def test_create_with_used_name_gets_counter(source_file: SourceFile) -> No
 async def test_update_sets_values_and_counts_only_other_labels(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     await setup.service.update("urlaub", {"name": "Marc", "color": "blue", "description": " Reise "})
-    assert setup.registry.labels["urlaub"] == LabelEntryTest("urlaub", "Marc (2)", None, "blue", "Reise")
+    assert setup.registry.labels["urlaub"] == LabelEntryTest("urlaub", "Marc 2", None, "blue", "Reise")
 
 
 async def test_update_with_unknown_key_changes_nothing(source_file: SourceFile) -> None:

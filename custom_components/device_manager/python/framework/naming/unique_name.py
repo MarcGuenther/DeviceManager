@@ -1,10 +1,10 @@
-"""Freien Namen mit Zähler finden (allgemeiner Baustein)."""
+"""Freien Namen mit angehängter Ziffer finden (allgemeiner Baustein)."""
 
 from collections.abc import Iterable
 
 
 def unique_name(name: str, taken: Iterable[str]) -> str:
-    """``name``, falls frei, sonst ``name (2)``, ``name (3)`` …; Groß-/Kleinschreibung zählt nicht.
+    """``name``, falls frei, sonst ``name 2``, ``name 3`` …; Groß-/Kleinschreibung zählt nicht (E27).
     ``taken`` sind die Namen der anderen Items; beim Umbenennen gehört der
     eigene Name nicht dazu.
     """
@@ -12,6 +12,6 @@ def unique_name(name: str, taken: Iterable[str]) -> str:
     candidate = name
     number = 2
     while candidate.casefold() in used:
-        candidate = f"{name} ({number})"
+        candidate = f"{name} {number}"
         number += 1
     return candidate
