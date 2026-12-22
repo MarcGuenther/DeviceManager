@@ -1,8 +1,9 @@
-"""Gleicht die Unterbereiche in HA an Modus und unsere Daten an (Class Scheme.md, 2.5.2, 3.8).
+"""Gleicht die Unterbereiche in HA an Modus und unsere Daten an.
 Reihenfolge: aufräumen, HA-Bereich da oder nicht, Name/Icon/Etage, Geräte.
 Aufräumen: Fehlt der Hauptbereich oder der eigene HA-Bereich (in HA
 gelöscht, während der Device Manager nicht lief), verschwindet der
-Unterbereich wie bei ``ServiceArea.handle_removed``.
+Unterbereich wie bei ``ServiceArea.handle_removed``. Das steht zuerst, weil
+die übrigen Schritte Hauptbereich und HA-Bereich voraussetzen.
 """
 
 from typing import Final, override
@@ -24,7 +25,7 @@ from .item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
 
 
 class SyncArea(Sync):
-    """Gleicht die Unterbereiche in HA an Modus und unsere Daten an (Class Scheme.md, 2.5.2, 3.8)."""
+    """Gleicht die Unterbereiche in HA an Modus und unsere Daten an."""
 
     # member
     # region
@@ -99,7 +100,9 @@ class SyncArea(Sync):
         self._save_load_adapter_sub_area.save(sub_area)
 
     def _update_ha_areas(self, sub_areas: list[ItemSubArea], areas: dict[str, ItemArea], mode: EnumSubareaMode) -> None:
-        """Name mit Zähler, Icon, Etage des Hauptbereichs; Tauschen von Namen in zwei Schritten."""
+        """Name mit Zähler, Icon, Etage des Hauptbereichs; Tauschen von Namen in zwei Schritten,
+        weil HA einen vergebenen Namen ablehnt.
+        """
         own = {sub_area.get(SubAreaMemberKey.HA_AREA_ID): sub_area for sub_area in sub_areas if sub_area.is_area}
         taken = [area.get(AreaMemberKey.NAME) for area in areas.values() if area.id not in own]
         targets: dict[str, str] = {}

@@ -1,4 +1,4 @@
-"""Ändert Kategorien, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.4, 3.3)."""
+"""Ändert Kategorien, jede Änderung im Rahmen von ``_run``."""
 
 import asyncio
 from collections.abc import Callable
@@ -20,7 +20,7 @@ from .item_category__save_load_adapter import SaveLoadAdapterCategory
 
 
 class ServiceCategory(Service):
-    """Ändert Kategorien, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.4, 3.3)."""
+    """Ändert Kategorien, jede Änderung im Rahmen von ``_run``."""
 
     # member
     # region
@@ -115,7 +115,9 @@ class ServiceCategory(Service):
         await self._run(work)
 
     async def create_defaults(self) -> None:
-        """``DEFAULT_CATEGORIES`` als ganz normale Kategorien anlegen, ohne Prüfung auf vorhandene."""
+        """``DEFAULT_CATEGORIES`` als ganz normale Kategorien anlegen, ohne Prüfung auf vorhandene.
+        Sie haben keine festen IDs: Der Nutzer darf sie umbenennen und löschen wie jede andere.
+        """
         async def work() -> None:
             for position, (name, icon) in enumerate(self.DEFAULT_CATEGORIES):
                 self._save_load_adapter_category.create(name=name, icon=icon, parent_id=None, position=position)
@@ -156,7 +158,7 @@ class ServiceCategory(Service):
         self._place(siblings[:position] + [category] + siblings[position:], parent_id)
 
     def _place(self, categories: list[ItemCategory], parent_id: str | None) -> None:
-        """Unter ``parent_id`` in dieser Reihenfolge nummerieren (0, 1, 2 …; 2.4.2) und speichern."""
+        """Unter ``parent_id`` in dieser Reihenfolge nummerieren (0, 1, 2 …) und speichern."""
         for position, category in enumerate(categories):
             category.move_to(parent_id=parent_id, position=position)
             self._save_load_adapter_category.save(category)

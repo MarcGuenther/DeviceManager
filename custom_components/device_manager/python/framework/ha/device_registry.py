@@ -1,4 +1,4 @@
-"""Was wir von HAs ``DeviceRegistry`` brauchen (Class Scheme.md, 2.1, 3.2).
+"""Was wir von HAs ``DeviceRegistry`` brauchen.
 Strukturelles Interface (C#: ``interface IDeviceRegistry``).
 HAs ``device_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
 ``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
@@ -17,7 +17,7 @@ from .enum_device_entry_disabler import EnumDeviceEntryDisabler
 
 
 class DeviceRegistry(Protocol):
-    """Was wir von HAs ``DeviceRegistry`` brauchen (Class Scheme.md, 2.1, 3.2)."""
+    """Was wir von HAs ``DeviceRegistry`` brauchen."""
 
     # getter
     # region

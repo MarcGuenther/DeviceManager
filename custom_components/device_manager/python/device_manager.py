@@ -1,4 +1,4 @@
-"""Erzeugt alle dauerhaften Objekte und verbindet sie (Class Scheme.md, 3.12).
+"""Erzeugt alle dauerhaften Objekte und verbindet sie.
 Composition Root: Dependency Injection von Hand, ohne Container (C#: Objekte in ``Program.cs`` selbst
 verbinden). ``start()`` baut alles in fester Reihenfolge, jede Stufe bekommt die Objekte der vorherigen.
 Behalten werden nur Datei, Apis (für die Befehle) und ``ListenerSystem`` (zum Abmelden; es hält die
@@ -69,7 +69,7 @@ from .panel.service_panel import ServicePanel
 
 
 class _Frame(TypedDict):
-    """Was jeder Service für seinen Rahmen bekommt, für alle dieselben Objekte (Class Scheme.md, 1.9, 1.11)."""
+    """Was jeder Service für seinen Rahmen bekommt, für alle dieselben Objekte."""
 
     # member
     # region
@@ -80,7 +80,7 @@ class _Frame(TypedDict):
 
 
 class DeviceManager:
-    """Erzeugt alle dauerhaften Objekte und verbindet sie (Class Scheme.md, 3.12)."""
+    """Erzeugt alle dauerhaften Objekte und verbindet sie."""
 
     # member
     # region
@@ -93,9 +93,9 @@ class DeviceManager:
                                                ApiPerson,
                                                ApiSettings,
                                                ApiPanel)
-    """Alle Api-Klassen; ihre ``@command``-Methoden sind die Befehle des Panels (3.10)."""
+    """Alle Api-Klassen; ihre ``@command``-Methoden sind die Befehle des Panels."""
     _CONFLICT_LIMIT: Final = 5
-    """So viele fremde Änderungen an einem Ziel sind im Zeitfenster erlaubt (3.14.2)."""
+    """So viele fremde Änderungen an einem Ziel sind im Zeitfenster erlaubt (E35)."""
     _CONFLICT_WINDOW_SECONDS: Final = 30.0
     """Länge dieses Zeitfensters."""
     _MAINTENANCE_INTERVAL: Final = timedelta(days=1)
@@ -106,7 +106,7 @@ class DeviceManager:
     # region
     def __init__(self, *, hass: HomeAssistant, config_entry_id: str) -> None:
         """``hass`` ist das laufende Home Assistant.
-        ``config_entry_id`` ist unser Integrationseintrag, an ihm hängen eigene Geräte (3.2).
+        ``config_entry_id`` ist unser Integrationseintrag, an ihm hängen eigene Geräte.
         """
         self._hass: Final[HomeAssistant] = hass
         self._config_entry_id: Final[str] = config_entry_id
@@ -156,7 +156,7 @@ class DeviceManager:
                                        source_file=source_file)
         settings = SaveLoadAdapterSettings(source_file=source_file)
 
-        # 3. Syncs (Reihenfolge zählt, 1.11), ein Lock für alle Services (1.9)
+        # 3. Syncs (Reihenfolge zählt, E11), ein Lock für alle Services (E8)
         syncs = (SyncEntity(save_load_adapter_entity=entity,
                             save_load_adapter_device=device,
                             conflict_guard=conflict_guard),
@@ -256,10 +256,10 @@ class DeviceManager:
                                                             service_entity.discard_expired),
                                                listeners=listeners)
 
-        # 6. Listener starten; die übrigen startet ListenerSystem, sobald HA fertig ist (3.11)
+        # 6. Listener starten; die übrigen startet ListenerSystem, sobald HA fertig ist
         self._listener_system.start()
 
-        # 7. Erster Start (2.4.1)
+        # 7. Erster Start
         if not category.load_all():
             await service_category.create_defaults()
 

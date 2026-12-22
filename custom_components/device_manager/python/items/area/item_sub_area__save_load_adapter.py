@@ -1,4 +1,4 @@
-"""Lädt und speichert Unterbereiche in unserer Datei (Class Scheme.md, 2.5, 3.1).
+"""Lädt und speichert Unterbereiche in unserer Datei.
 Einzige Quelle: Abschnitt ``sub_areas`` in ``SourceFile``.
 ``parent_id`` und ``name`` sind Pflicht, sonst
 ``ErrorSource("data_invalid")``; fehlende übrige Schlüssel gelten als ``None``.
@@ -17,7 +17,7 @@ from .item_sub_area__member_key import SubAreaMemberKey
 
 
 class SaveLoadAdapterSubArea(SaveLoadAdapter[ItemSubArea]):
-    """Lädt und speichert Unterbereiche in unserer Datei (Class Scheme.md, 2.5, 3.1)."""
+    """Lädt und speichert Unterbereiche in unserer Datei."""
 
     # member
     # region
@@ -43,7 +43,7 @@ class SaveLoadAdapterSubArea(SaveLoadAdapter[ItemSubArea]):
         return sorted(children, key=lambda sub_area: (sub_area.get(SubAreaMemberKey.NAME).casefold(), sub_area.id))
 
     def find_by_ha_area(self, ha_area_id: str) -> ItemSubArea | None:
-        """Unterbereich, dessen HA-Bereich ``ha_area_id`` ist (höchstens einer, 2.5.1)."""
+        """Unterbereich, dessen HA-Bereich ``ha_area_id`` ist (höchstens einer)."""
         for sub_area in self.load_all():
             if sub_area.get(SubAreaMemberKey.HA_AREA_ID) == ha_area_id: return sub_area
         return None

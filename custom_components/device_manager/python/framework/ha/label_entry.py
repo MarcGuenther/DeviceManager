@@ -1,4 +1,4 @@
-"""Was wir von HAs ``LabelEntry`` lesen (Class Scheme.md, 2.8).
+"""Was wir von HAs ``LabelEntry`` lesen.
 Strukturelles Interface (C#: ``interface ILabelEntry``), nur lesend.
 HAs ``label_registry.LabelEntry`` (eingefrorene Dataclass) erfüllt es;
 Properties statt Felder, damit es kovariant bleibt.
@@ -8,7 +8,7 @@ from typing import Protocol
 
 
 class LabelEntry(Protocol):
-    """Was wir von HAs ``LabelEntry`` lesen (Class Scheme.md, 2.8)."""
+    """Was wir von HAs ``LabelEntry`` lesen."""
 
     # getter
     # region

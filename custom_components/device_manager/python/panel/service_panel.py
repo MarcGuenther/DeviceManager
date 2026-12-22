@@ -1,4 +1,4 @@
-"""Alle Daten fürs Panel in einem Aufruf (Class Scheme.md, 3.3)."""
+"""Alle Daten fürs Panel in einem Aufruf."""
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
@@ -52,7 +52,7 @@ class ServicePanel(Service):
     """Ändert nichts (C#: ViewModel-Builder); ``build()`` liest unter dem Lock, ohne Rahmen.
 
     Die Struktur ist die heutige von ``panel_data.py``, damit das Frontend
-    bleibt. Ausnahme (2.2.3): Klappzustände (``collapsed``,
+    bleibt. Ausnahme (E24): Klappzustände (``collapsed``,
     ``unassigned_collapsed``) fehlen, sie liegen nur im Browser.
     """
 
@@ -87,7 +87,9 @@ class ServicePanel(Service):
         self._integration_names: Final[Callable[[set[str]], Awaitable[dict[str, str]]]] = integration_names
 
     async def build(self) -> _Json:
-        """Kategorien, Geräte, Entitäten, Bereiche, Labels, Personen, Etagen, Einstellungen."""
+        """Kategorien, Geräte, Entitäten, Bereiche, Labels, Personen, Etagen, Einstellungen.
+        Unter dem Lock, sonst zeigte das Panel einen halb fertigen Stand: Work fertig, Syncs noch nicht.
+        """
         async with self._lock:
             settings = self._save_load_adapter_settings.load_main()
             labels = self._save_load_adapter_label.load_all()
@@ -121,7 +123,7 @@ class ServicePanel(Service):
         überschriebene Entität, die jetzt hier hängt, genau einmal (Gerät und
         Kategorie in einer Zeile). ``entities``: nur solche ohne Gerät. Dazu
         die leeren (zusammengefassten) Geräte.
-        Überschreiben ist immer an (3.14.3), ``status.active`` deshalb ``True``.
+        Überschreiben ist immer an (E23), ``status.active`` deshalb ``True``.
         """
         async with self._lock:
             devices = {device.id: device for device in self._save_load_adapter_device.load_all()}

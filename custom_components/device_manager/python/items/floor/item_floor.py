@@ -1,4 +1,4 @@
-"""Eine Etage aus HA (Class Scheme.md, 2.6).
+"""Eine Etage aus HA.
 Alle Member stammen aus HA.
 """
 
@@ -8,7 +8,7 @@ from .item_floor__member_key import FloorMemberKey
 
 
 class ItemFloor(Item):
-    """Eine Etage aus HA (Class Scheme.md, 2.6)."""
+    """Eine Etage aus HA."""
 
     # member
     # region

@@ -1,4 +1,4 @@
-"""Panel-Befehle für Personen (Class Scheme.md, 2.7, 3.10).
+"""Panel-Befehle für Personen.
 ``person/update``.
 Nimmt das heutige Format des Frontends an (``icon`` ist unser eigenes Icon)
 und übersetzt es in ``values`` des Service. Fehlt ein Schlüssel, bleibt der
@@ -14,7 +14,7 @@ from .item_person__service import ServicePerson
 
 
 class ApiPerson(Api):
-    """Panel-Befehle für Personen (Class Scheme.md, 2.7, 3.10)."""
+    """Panel-Befehle für Personen."""
 
     # member
     # region

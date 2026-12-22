@@ -1,6 +1,6 @@
-"""Protocols für die Teile von Home Assistant, die wir nutzen (Class Scheme.md, 2.1, 2.5–2.8, 3.11).
+"""Protocols für die Teile von Home Assistant, die wir nutzen.
 
-HA lässt sich unter Windows nicht installieren; HAs Klassen erfüllen diese
+HA lässt sich unter Windows nicht installieren (E15); HAs Klassen erfüllen diese
 Protocols strukturell. Beim Veröffentlichen können sie durch HAs Typen
 ersetzt werden (wie ``JsonValueType``).
 """

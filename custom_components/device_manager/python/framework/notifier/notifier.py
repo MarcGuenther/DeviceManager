@@ -1,4 +1,4 @@
-"""Nachrichten an den Nutzer (Class Scheme.md, 3.13).
+"""Nachrichten an den Nutzer.
 Strukturelles Interface (C#: ``interface INotifier``).
 ``NotifierHa`` (eigenes Modul, nicht im Paket exportiert, weil es HA braucht) zeigt die Nachricht als
 HA-Benachrichtigung; Tests übergeben einen Test-Notifier. Eine feste
@@ -9,7 +9,7 @@ from typing import Protocol
 
 
 class Notifier(Protocol):
-    """Nachrichten an den Nutzer (Class Scheme.md, 3.13)."""
+    """Nachrichten an den Nutzer."""
 
     # methods
     # region

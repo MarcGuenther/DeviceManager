@@ -1,4 +1,4 @@
-"""Ändert normale Labels und reagiert auf gelöschte (Class Scheme.md, 2.8, 3.3).
+"""Ändert normale Labels und reagiert auf gelöschte.
 Anlegen, ändern, löschen nur normaler Labels; Name unter allen Labels nur einmal, sonst Zähler.
 Gepflegte Labels pflegt allein ``SyncLabel``; ``update``/``delete``
 lehnen sie mit ``ErrorRule("protected")`` ab.
@@ -27,7 +27,7 @@ from .item_label__save_load_adapter import SaveLoadAdapterLabel
 
 
 class ServiceLabel(Service):
-    """Ändert normale Labels und reagiert auf gelöschte (Class Scheme.md, 2.8, 3.3)."""
+    """Ändert normale Labels und reagiert auf gelöschte."""
 
     # member
     # region
@@ -103,8 +103,9 @@ class ServiceLabel(Service):
     async def handle_removed(self, label_id: str) -> None:
         """Label in HA gelöscht: war es gepflegt, Eintrag entfernen und Nachricht zeigen.
         Den Rest erledigt ``SyncLabel`` im Rahmen: Es legt das Label neu an
-        und hängt es wieder an die Geräte (2.8.3). Ein fremdes Label löst
-        keine Syncs aus.
+        und hängt es wieder an die Geräte (E34). Ein fremdes Label löst
+        keine Syncs aus. Art und Ziel nennt unser Eintrag, weil HA das Label
+        schon nicht mehr kennt; davon hängt ab, wo man es abschaltet.
         """
         async def work() -> bool:
             target = self._save_load_adapter_label.stored_target(label_id)

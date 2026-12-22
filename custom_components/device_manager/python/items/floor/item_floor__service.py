@@ -1,4 +1,4 @@
-"""Ändert Etagen, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.6, 3.3).
+"""Ändert Etagen, jede Änderung im Rahmen von ``_run``.
 Der Name ist unter allen Etagen nur einmal erlaubt, sonst bekommt er einen Zähler.
 """
 
@@ -20,7 +20,7 @@ from .item_floor__save_load_adapter import SaveLoadAdapterFloor
 
 
 class ServiceFloor(Service):
-    """Ändert Etagen, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.6, 3.3)."""
+    """Ändert Etagen, jede Änderung im Rahmen von ``_run``."""
 
     # new
     # region

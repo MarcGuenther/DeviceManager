@@ -1,8 +1,8 @@
-"""Converter für ``Info`` (Class Scheme.md, 3.7).
+"""Converter für ``Info``.
 ``InfoOverridden`` als ``{"value": …, "original": …}``.
 In unserer Datei stehen nur überschriebene Infos; ``InfoOwn`` und
 ``InfoIntegration`` erzeugt der SaveLoadAdapter aus dem Wert in HA
-(Factory, 3.2). Eine andere Info hier ist ein Programmfehler.
+(Factory). Eine andere Info hier ist ein Programmfehler.
 """
 
 from typing import Final, override
@@ -13,7 +13,7 @@ from .info_overridden import InfoOverridden
 
 
 class ConverterJsonInfo(ConverterJson[Info]):
-    """Converter für ``Info`` (Class Scheme.md, 3.7)."""
+    """Converter für ``Info``."""
 
     # methods
     # region

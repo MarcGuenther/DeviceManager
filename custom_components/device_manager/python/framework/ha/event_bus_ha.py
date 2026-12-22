@@ -1,4 +1,4 @@
-"""``EventBus`` über ``hass.bus`` (Class Scheme.md, 3.11).
+"""``EventBus`` über ``hass.bus``.
 Nur mit HA prüfbar (Testebene 3); deshalb nicht im Paket exportiert.
 Erfüllt ``EventBus`` ohne zu erben.
 HA ruft einen Listener ohne ``@callback`` in einem fremden Thread auf;
@@ -16,7 +16,7 @@ from .event import Event
 
 
 class EventBusHa:
-    """``EventBus`` über ``hass.bus`` (Class Scheme.md, 3.11)."""
+    """``EventBus`` über ``hass.bus``."""
 
     # new
     # region

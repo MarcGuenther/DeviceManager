@@ -1,4 +1,4 @@
-"""Was wir von HAs ``FloorEntry`` lesen (Class Scheme.md, 2.6).
+"""Was wir von HAs ``FloorEntry`` lesen.
 Strukturelles Interface (C#: ``interface IFloorEntry``), nur lesend.
 HAs ``floor_registry.FloorEntry`` (eingefrorene Dataclass) erfüllt es;
 Properties statt Felder, damit es kovariant bleibt.
@@ -8,7 +8,7 @@ from typing import Protocol
 
 
 class FloorEntry(Protocol):
-    """Was wir von HAs ``FloorEntry`` lesen (Class Scheme.md, 2.6)."""
+    """Was wir von HAs ``FloorEntry`` lesen."""
 
     # getter
     # region

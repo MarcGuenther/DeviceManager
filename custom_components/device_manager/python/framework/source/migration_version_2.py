@@ -1,10 +1,12 @@
-"""Umstellung unserer Datei von Version 1 auf 2 (Class Scheme.md, 3.9.1).
+"""Umstellung unserer Datei von Version 1 auf 2.
 Altes JSON rein, neues JSON raus; ändert weder ``old_data`` noch HA.
 Die Registries dienen nur zum Nachschlagen (``ha_name`` der Unterbereiche,
 Geräte in Unterbereichen). Was der Device Manager nicht mehr selbst
 auswertet, wandert unverändert in ``device_tools["overrides"]``: bei
 ``overrides.active`` = ``false`` der ganze Block, sonst alles außer den
-umgewandelten Infos und Zusammenführungen.
+umgewandelten Infos und Zusammenführungen. Nicht aktive Werte bleiben nur
+aufbewahrt: Umgewandelt gälten sie sofort, und Device Tools und Device Manager
+überschrieben sich gegenseitig.
 """
 
 import copy
@@ -18,7 +20,7 @@ type JsonObject = dict[str, JsonValueType]
 
 
 class MigrationVersion2:
-    """Umstellung unserer Datei von Version 1 auf 2 (Class Scheme.md, 3.9.1)."""
+    """Umstellung unserer Datei von Version 1 auf 2."""
 
     # member
     # region
@@ -97,7 +99,9 @@ class MigrationVersion2:
                  category_ids: set[str],
                  sub_areas: dict[str, JsonObject],
                  mode: JsonValueType) -> dict[str, JsonObject]:
-        """Zuordnungen je Gerät; der Unterbereich je nach Modus aus Datei oder Registry."""
+        """Zuordnungen je Gerät; der Unterbereich je nach Modus aus Datei oder Registry.
+        Hat der Unterbereich einen HA-Bereich, ist ``sub_area_members`` veraltet und zählt nicht.
+        """
         devices: dict[str, JsonObject] = {}
         for device_id, category_id in _texts(old.get("assignments")).items():
             if category_id in category_ids:

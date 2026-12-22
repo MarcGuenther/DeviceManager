@@ -1,4 +1,4 @@
-"""Was wir von HAs ``State`` lesen (Class Scheme.md, 2.7).
+"""Was wir von HAs ``State`` lesen.
 Strukturelles Interface (C#: ``interface IState``), nur lesend.
 HAs ``homeassistant.core.State`` erfüllt es ohne zu erben; Properties statt
 Felder, damit auch HAs ``ReadOnlyDict`` passt (nur lesend = kovariant).
@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 
 class State(Protocol):
-    """Was wir von HAs ``State`` lesen (Class Scheme.md, 2.7)."""
+    """Was wir von HAs ``State`` lesen."""
 
     # getter
     # region

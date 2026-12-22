@@ -1,4 +1,4 @@
-"""Bereiche und Unterbereiche (Class Scheme.md, 2.5)."""
+"""Bereiche und Unterbereiche."""
 
 from .item_area import ItemArea
 from .item_area__member_key import AreaMemberKey

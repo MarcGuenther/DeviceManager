@@ -1,4 +1,4 @@
-"""Die Einstellungen des Device Managers als Item (Class Scheme.md, 2.2).
+"""Die Einstellungen des Device Managers als Item.
 Genau ein Eintrag mit der ID ``main``; nur fachliche Einstellungen, keine Zustände der Ansicht.
 """
 
@@ -9,7 +9,7 @@ from .item_settings__member_key import SettingsMemberKey
 
 
 class ItemSettings(Item):
-    """Die Einstellungen des Device Managers als Item (Class Scheme.md, 2.2)."""
+    """Die Einstellungen des Device Managers als Item."""
 
     # member
     # region

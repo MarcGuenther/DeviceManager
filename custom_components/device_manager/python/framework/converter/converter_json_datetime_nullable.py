@@ -1,4 +1,4 @@
-"""Converter für ``datetime | None`` (Class Scheme.md, 3.7)."""
+"""Converter für ``datetime | None``."""
 
 from datetime import datetime
 from typing import Final, override
@@ -8,7 +8,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonDatetimeNullable(ConverterJson[datetime | None]):
-    """``datetime | None`` als ISO-String oder ``null`` (C#: ``DateTime?``) (Class Scheme.md, 3.7)."""
+    """``datetime | None`` als ISO-String oder ``null`` (C#: ``DateTime?``)."""
 
     # methods
     # region

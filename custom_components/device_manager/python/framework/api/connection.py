@@ -1,4 +1,4 @@
-"""Was die Api von HAs ``ActiveConnection`` braucht (Class Scheme.md, 3.10).
+"""Was die Api von HAs ``ActiveConnection`` braucht.
 Strukturelles Interface (C#: ``interface IConnection``).
 HAs ``ActiveConnection`` erfüllt es, ohne zu erben; Tests übergeben eine Test-Verbindung.
 """
@@ -11,7 +11,7 @@ type Msg = dict[str, Any]
 
 
 class Connection(Protocol):
-    """Was die Api von HAs ``ActiveConnection`` braucht (Class Scheme.md, 3.10)."""
+    """Was die Api von HAs ``ActiveConnection`` braucht."""
 
     # methods
     # region

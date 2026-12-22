@@ -1,4 +1,4 @@
-"""Syncs (Class Scheme.md, 3.8)."""
+"""Syncs."""
 
 from .sync import Sync
 

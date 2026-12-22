@@ -1,4 +1,4 @@
-"""Schlüssel der Member eines Geräts (Class Scheme.md, 2.1).
+"""Schlüssel der Member eines Geräts.
 Geordnet nach Quelle: HA, DM, Info; Member mit Regeln haben ``MemberKey``.
 """
 
@@ -10,7 +10,7 @@ from ..info.info import Info
 
 
 class DeviceMemberKey:
-    """Schlüssel der Member eines Geräts (Class Scheme.md, 2.1)."""
+    """Schlüssel der Member eines Geräts."""
 
     # member
     # region

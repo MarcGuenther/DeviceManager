@@ -1,4 +1,4 @@
-"""Panel-Befehle für Entitäten (Class Scheme.md, 2.3, 3.10).
+"""Panel-Befehle für Entitäten.
 Die heutigen ``entity/…``-Befehle im heutigen Format; ``entity_ids`` sind sichtbare IDs.
 Die Schemas sind vorerst einfache Dictionaries; bei der Anmeldung in HA
 werden sie zu ``vol.Required``/``vol.Optional``.
@@ -12,7 +12,7 @@ from .item_entity__service import ServiceEntity
 
 
 class ApiEntity(Api):
-    """Panel-Befehle für Entitäten (Class Scheme.md, 2.3, 3.10)."""
+    """Panel-Befehle für Entitäten."""
 
     # new
     # region

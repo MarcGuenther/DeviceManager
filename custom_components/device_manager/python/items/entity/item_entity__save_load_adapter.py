@@ -1,10 +1,10 @@
-"""Lädt und speichert Entitäten aus HAs EntityRegistry und unserer Datei (Class Scheme.md, 2.3, 3.2).
+"""Lädt und speichert Entitäten aus HAs EntityRegistry und unserer Datei.
 Quellen: HAs EntityRegistry und Abschnitt ``entities`` in ``SourceFile``.
 ``id`` ist die Registry-ID; Panel und HA-Events nennen die sichtbare
 ``entity_id``, die übersetzt ``load_by_entity_ids``. Eine Entität gibt
 es, wenn sie in HA oder in unserer Datei steht; fehlt sie in HA, ist
 ``exists`` ``False`` und die HA-Member sind leer. Lehnt HA ab
-(``ValueError``), wird daraus ``ErrorSource("ha_rejected")`` (1.10).
+(``ValueError``), wird daraus ``ErrorSource("ha_rejected")``.
 """
 
 import logging
@@ -31,7 +31,7 @@ type _InfoValue = Callable[[EntityEntry], str | None]
 
 
 class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
-    """Lädt und speichert Entitäten aus HAs EntityRegistry und unserer Datei (Class Scheme.md, 2.3, 3.2)."""
+    """Lädt und speichert Entitäten aus HAs EntityRegistry und unserer Datei."""
 
     # member
     # region
@@ -80,9 +80,9 @@ class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
 
     @override
     def apply_overridden(self, entity: ItemEntity) -> bool:
-        """Soll gegen Ist (3.14.3): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
+        """Soll gegen Ist (E20): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
         Nötig, wenn eine Integration Werte gesetzt haben kann; sonst schreibt ``save()`` nur Geändertes.
-        ``True``, wenn etwas geschrieben wurde. Aufgegebene Entitäten (3.14.2) bleiben, wie sie sind.
+        ``True``, wenn etwas geschrieben wurde. Aufgegebene Entitäten (E35) bleiben, wie sie sind.
         """
         entry = self._ha_entry(entity.id)
         if entry is None or self._conflict_guard.is_given_up(conflict_key(entity.id)): return False
@@ -101,7 +101,7 @@ class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
 
     @override
     def _write(self, item: ItemEntity) -> None:
-        """Erst HA, dann unsere Datei (1.9); in HA nur, wenn es die Entität dort gibt."""
+        """Erst HA, dann unsere Datei (E7); in HA nur, wenn es die Entität dort gibt."""
         ha_values: dict[str, Any] = {}
         if EntityMemberKey.LABEL_IDS in item.changes(EnumMemberSource.HA):
             ha_values["labels"] = set(item.get(EntityMemberKey.LABEL_IDS))
@@ -162,14 +162,14 @@ class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
                           entity_category=infos[EntityMemberKey.ENTITY_CATEGORY])
 
     def _info(self, entry: EntityEntry | None, data: dict[str, JsonValueType], key: MemberKey[Info]) -> Info:
-        """Factory (3.5): Sollwert in der Datei → ``InfoOverridden``, sonst Wert der Integration."""
+        """Factory: Sollwert in der Datei → ``InfoOverridden``, sonst Wert der Integration."""
         if key.name in data: return CONVERTER_JSON_INFO.from_json(data[key.name])
         return InfoIntegration(None if entry is None else self._INFO_VALUE[key](entry))
     # endregion
 
 
 def conflict_key(entity_id: str) -> str:
-    """Schlüssel der Entität im ``ConflictGuard`` (3.14.2); ``entity_id`` ist die Registry-ID."""
+    """Schlüssel der Entität im ``ConflictGuard``; ``entity_id`` ist die Registry-ID."""
     return f"entity:{entity_id}"
 
 

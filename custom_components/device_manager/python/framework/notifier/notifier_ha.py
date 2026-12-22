@@ -1,4 +1,4 @@
-"""Nachrichten als HA-Benachrichtigung (Class Scheme.md, 3.13).
+"""Nachrichten als HA-Benachrichtigung.
 Erfüllt ``Notifier`` ohne zu erben; ``persistent_notification`` in der Seitenleiste von HA.
 Nur mit HA prüfbar (Testebene 3).
 """
@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 
 class NotifierHa:
-    """Nachrichten als HA-Benachrichtigung (Class Scheme.md, 3.13)."""
+    """Nachrichten als HA-Benachrichtigung."""
 
     # new
     # region

@@ -1,4 +1,4 @@
-"""Lädt und speichert Kategorien in unserer Datei (Class Scheme.md, 2.4, 3.1)."""
+"""Lädt und speichert Kategorien in unserer Datei."""
 
 from typing import Final, override
 from uuid import uuid4
@@ -17,7 +17,7 @@ from .item_category__member_key import CategoryMemberKey
 
 
 class SaveLoadAdapterCategory(SaveLoadAdapter[ItemCategory]):
-    """Lädt und speichert Kategorien in unserer Datei (Class Scheme.md, 2.4, 3.1)."""
+    """Lädt und speichert Kategorien in unserer Datei."""
 
     # member
     # region
@@ -46,7 +46,7 @@ class SaveLoadAdapterCategory(SaveLoadAdapter[ItemCategory]):
     def load_ancestors(self, category_id: str) -> tuple[ItemCategory, ...]:
         """Elternteil zuerst, Hauptkategorie zuletzt; ohne die Kategorie selbst.
         Ein unbekannter Elternteil beendet die Kette (die Kategorie gilt dann
-        als Hauptkategorie, 2.4.1), ebenso ein Kreis in einer beschädigten Datei.
+        als Hauptkategorie), ebenso ein Kreis in einer beschädigten Datei.
         """
         ancestors: list[ItemCategory] = []
         seen = {category_id}

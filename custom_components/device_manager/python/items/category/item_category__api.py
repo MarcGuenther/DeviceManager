@@ -1,4 +1,4 @@
-"""Panel-Befehle für Kategorien (Class Scheme.md, 2.4, 3.10)."""
+"""Panel-Befehle für Kategorien."""
 
 from typing import Final
 
@@ -8,7 +8,7 @@ from .item_category__service import ServiceCategory
 
 
 class ApiCategory(Api):
-    """Panel-Befehle für Kategorien (Class Scheme.md, 2.4, 3.10)."""
+    """Panel-Befehle für Kategorien."""
 
     # member
     # region

@@ -1,4 +1,4 @@
-"""Geräte (Class Scheme.md, 2.1)."""
+"""Geräte."""
 
 from .item_device import ItemDevice
 from .item_device__member_key import DeviceMemberKey

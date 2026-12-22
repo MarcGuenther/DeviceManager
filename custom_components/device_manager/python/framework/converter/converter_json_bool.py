@@ -1,4 +1,4 @@
-"""Converter für ``bool`` (Class Scheme.md, 3.7)."""
+"""Converter für ``bool``."""
 
 from typing import Final, override
 
@@ -7,7 +7,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonBool(ConverterJson[bool]):
-    """``bool`` als ``true``/``false``; ``null`` und Zahlen sind ungültig (Class Scheme.md, 3.7)."""
+    """``bool`` als ``true``/``false``; ``null`` und Zahlen sind ungültig."""
 
     # methods
     # region

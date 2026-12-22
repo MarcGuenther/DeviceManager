@@ -1,4 +1,4 @@
-"""Schlüssel der Member eines Unterbereichs (Class Scheme.md, 2.5).
+"""Schlüssel der Member eines Unterbereichs.
 Nur DM-Member; ``NAME`` hat Regeln und ändert sich nur über ``ItemSubArea.rename()``.
 """
 
@@ -8,7 +8,7 @@ from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
 
 class SubAreaMemberKey:
-    """Schlüssel der Member eines Unterbereichs (Class Scheme.md, 2.5)."""
+    """Schlüssel der Member eines Unterbereichs."""
 
     # member
     # region

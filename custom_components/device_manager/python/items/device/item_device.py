@@ -1,4 +1,6 @@
-"""Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
+"""Ein Gerät aus HA mit den Daten des Device Managers.
+Kennt seine Entitäten nicht: Zu welchem Gerät eine Entität gehört, steht nur an der Entität.
+"""
 
 from datetime import datetime
 
@@ -15,7 +17,7 @@ from .item_device__member_key import DeviceMemberKey
 
 
 class ItemDevice(ItemDeletable):
-    """Ein Gerät aus HA mit den Daten des Device Managers (Class Scheme.md, 2.1)."""
+    """Ein Gerät aus HA mit den Daten des Device Managers."""
 
     # member
     # region
@@ -145,7 +147,9 @@ class ItemDevice(ItemDeletable):
         self._member(DeviceMemberKey.DISABLED_BY).set(None)
 
     def disable(self) -> None:
-        """[HA] Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund."""
+        """[HA] Durch den Nutzer deaktivieren; ist das Gerät schon deaktiviert, bleibt der Grund.
+        Sonst ginge verloren, dass erst die Integration aktiviert werden muss.
+        """
         if not self.disabled:
             self._member(DeviceMemberKey.DISABLED_BY).set(EnumDeviceEntryDisabler.USER)
 

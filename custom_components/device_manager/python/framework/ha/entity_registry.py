@@ -1,4 +1,4 @@
-"""Was wir von HAs ``EntityRegistry`` brauchen (Class Scheme.md, 2.3).
+"""Was wir von HAs ``EntityRegistry`` brauchen.
 Strukturelles Interface (C#: ``interface IEntityRegistry``).
 HAs ``entity_registry.async_get(hass)`` erfüllt es ohne zu erben.
 ``entities`` ist nach der sichtbaren ``entity_id`` geordnet;
@@ -17,7 +17,7 @@ from .entity_entry import EntityEntry
 
 
 class EntityRegistry(Protocol):
-    """Was wir von HAs ``EntityRegistry`` brauchen (Class Scheme.md, 2.3)."""
+    """Was wir von HAs ``EntityRegistry`` brauchen."""
 
     # getter
     # region

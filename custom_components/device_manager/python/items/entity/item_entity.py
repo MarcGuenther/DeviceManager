@@ -1,4 +1,4 @@
-"""Eine Entität aus HA mit den Daten des Device Managers (Class Scheme.md, 2.3)."""
+"""Eine Entität aus HA mit den Daten des Device Managers."""
 
 from datetime import datetime
 from typing import Final
@@ -14,13 +14,13 @@ from .item_entity__member_key import EntityMemberKey
 
 
 class ItemEntity(ItemDeletable):
-    """Eine Entität aus HA mit den Daten des Device Managers (Class Scheme.md, 2.3)."""
+    """Eine Entität aus HA mit den Daten des Device Managers."""
 
     # member
     # region
     ITEM_NAME = "Entität"
     CATEGORIES: Final = (None, "config", "diagnostic")
-    """Entitätskategorien, die HA kennt (2.3.4)."""
+    """Entitätskategorien, die HA kennt."""
     # endregion
 
     # getter
@@ -52,7 +52,7 @@ class ItemEntity(ItemDeletable):
 
     @property
     def home_device_id(self) -> str | None:
-        """[INFO] Gerät, das die Integration vergeben hat (Original von ``DEVICE_ID``, 2.3.4)."""
+        """[INFO] Gerät, das die Integration vergeben hat (Original von ``DEVICE_ID``)."""
         return self.get(EntityMemberKey.DEVICE_ID).reset().value
     # endregion
 
@@ -103,11 +103,11 @@ class ItemEntity(ItemDeletable):
         member.set(member.value - label_ids)
 
     def can_set_info(self, key: MemberKey[Info]) -> bool:
-        """[INFO] Nur die Info-Schlüssel aus ``EntityMemberKey`` (2.3.4)."""
+        """[INFO] Nur die Info-Schlüssel aus ``EntityMemberKey``."""
         return key in EntityMemberKey.INFOS
 
     def set_category(self, category: str | None) -> None:
-        """[INFO] Kategorie in HA: ``None``, ``config`` oder ``diagnostic`` (2.3.4).
+        """[INFO] Kategorie in HA: ``None``, ``config`` oder ``diagnostic``.
         Gleich dem Wert der Integration → nicht mehr überschrieben.
         """
         if category not in self.CATEGORIES:

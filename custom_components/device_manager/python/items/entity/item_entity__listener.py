@@ -1,4 +1,4 @@
-"""Hört auf Änderungen an HAs Entitäten (Class Scheme.md, 1.12, 2.3, 3.11).
+"""Hört auf Änderungen an HAs Entitäten.
 ``remove`` → ``handle_removed``, ``create`` → ``handle_returned``,
 ``update`` mit Info-Schlüsseln → ``handle_info_changed``.
 HA nennt die sichtbare ``entity_id``; in ``changes`` stehen die alten
@@ -15,7 +15,7 @@ from .item_entity__service import ServiceEntity
 
 
 class ListenerEntity(Listener):
-    """Hört auf Änderungen an HAs Entitäten (Class Scheme.md, 1.12, 2.3, 3.11)."""
+    """Hört auf Änderungen an HAs Entitäten."""
 
     # member
     # region

@@ -1,7 +1,9 @@
-"""Ein Member eines Items mit Startwert und aktuellem Wert (Class Scheme.md, 3.6).
+"""Ein Member eines Items mit Startwert und aktuellem Wert.
 Grundlage der Änderungsverfolgung (C#: ``Member<T>``).
 Werte müssen unveränderlich sein (``frozenset``, ``tuple``, ``Info``),
 sonst stimmt der Vergleich mit ``start`` nicht.
+``start`` gilt nur für diesen Durchlauf; den dauerhaft gemerkten Wert der
+Integration hält bei überschriebenen Infos die ``Info`` selbst.
 """
 
 from typing import Final
@@ -11,7 +13,7 @@ from ..converter.json_value_type import JsonValueType
 
 
 class Member[T]:
-    """Ein Member eines Items mit Startwert und aktuellem Wert (Class Scheme.md, 3.6)."""
+    """Ein Member eines Items mit Startwert und aktuellem Wert."""
 
     # getter
     # region

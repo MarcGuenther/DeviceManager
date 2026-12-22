@@ -1,4 +1,4 @@
-"""Schlüssel der Member einer Entität (Class Scheme.md, 2.3).
+"""Schlüssel der Member einer Entität.
 Geordnet nach Quelle: HA, DM, Info; Member mit Regeln haben ``MemberKey``.
 """
 
@@ -10,7 +10,7 @@ from ..info.info import Info
 
 
 class EntityMemberKey:
-    """Schlüssel der Member einer Entität (Class Scheme.md, 2.3)."""
+    """Schlüssel der Member einer Entität."""
 
     # member
     # region

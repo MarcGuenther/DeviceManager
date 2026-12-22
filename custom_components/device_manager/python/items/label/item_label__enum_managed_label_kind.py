@@ -1,4 +1,4 @@
-"""Für wen der Device Manager ein Label pflegt (Class Scheme.md, 2.8).
+"""Für wen der Device Manager ein Label pflegt.
 Der Wert ist der String in unserer Datei.
 """
 
@@ -9,7 +9,7 @@ from ...framework.converter import ConverterJsonEnum
 
 
 class EnumManagedLabelKind(StrEnum):
-    """Für wen der Device Manager ein Label pflegt (Class Scheme.md, 2.8)."""
+    """Für wen der Device Manager ein Label pflegt."""
 
     # member
     # region

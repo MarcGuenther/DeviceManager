@@ -1,4 +1,4 @@
-"""Gleitendes Zeitfenster (Class Scheme.md, 3.14.1)."""
+"""Gleitendes Zeitfenster."""
 
 from .timestamp_history import TimestampHistory
 

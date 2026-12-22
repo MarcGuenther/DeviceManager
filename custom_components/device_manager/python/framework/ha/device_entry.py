@@ -1,4 +1,4 @@
-"""Was wir von HAs ``DeviceEntry`` lesen (Class Scheme.md, 2.1).
+"""Was wir von HAs ``DeviceEntry`` lesen.
 Strukturelles Interface (C#: ``interface IDeviceEntry``), nur lesend.
 HAs ``device_registry.DeviceEntry`` erfüllt es; Properties statt Felder,
 damit es kovariant bleibt. ``disabled_by`` ist in HA ein eigenes ``StrEnum``; der SaveLoadAdapter
@@ -10,7 +10,7 @@ from typing import Protocol
 
 
 class DeviceEntry(Protocol):
-    """Was wir von HAs ``DeviceEntry`` lesen (Class Scheme.md, 2.1)."""
+    """Was wir von HAs ``DeviceEntry`` lesen."""
 
     # getter
     # region

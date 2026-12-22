@@ -1,7 +1,8 @@
-"""Lädt Personen aus HA und unsere Daten aus der Datei (Class Scheme.md, 2.7, 3.1).
+"""Lädt Personen aus HA und unsere Daten aus der Datei.
 Quellen: die Entitäten ``person.*`` in HA (nur lesend) und Abschnitt ``persons``.
 Ein Eintrag in unserer Datei gibt es nur mit Farbe oder eigenem Icon;
-fehlt er, sind beide ``None``.
+fehlt er, sind beide ``None``. In HA schreibt es nichts: HAs Personenverwaltung
+(``PersonStorageCollection``) ist keine offizielle Schnittstelle für Integrationen.
 """
 
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from .item_person__member_key import PersonMemberKey
 
 
 class SaveLoadAdapterPerson(SaveLoadAdapter[ItemPerson]):
-    """Lädt Personen aus HA und unsere Daten aus der Datei (Class Scheme.md, 2.7, 3.1)."""
+    """Lädt Personen aus HA und unsere Daten aus der Datei."""
 
     # member
     # region

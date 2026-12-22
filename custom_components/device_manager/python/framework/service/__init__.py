@@ -1,4 +1,4 @@
-"""Services (Class Scheme.md, 3.3)."""
+"""Services."""
 
 from .service import Service
 from .service_deletable import ServiceDeletable

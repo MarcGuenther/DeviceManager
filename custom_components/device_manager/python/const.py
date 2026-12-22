@@ -18,7 +18,7 @@ PANEL_JS: Final = "device-manager-panel.js"
 BRAND_URL: Final = "/device_manager_brand"
 
 # Home Assistant speichert unsere Datei unter <config>/.storage/device_manager;
-# sie ist automatisch im HA-Backup. Die Version steht in StoreSourceFile (3.9).
+# sie ist automatisch im HA-Backup. Die Version steht in StoreSourceFile.
 STORAGE_KEY: Final = DOMAIN
 
 # Event, das nach jeder Änderung gefeuert wird. Das Panel lauscht darauf und

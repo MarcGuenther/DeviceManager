@@ -1,4 +1,4 @@
-"""Basis aller Services (Class Scheme.md, 1.11, 3.3).
+"""Basis aller Services.
 Gibt jedem ändernden Durchlauf denselben Rahmen (Execute-Around).
 C#: wie eine Basisklasse, deren geschützte Methode ``RunAsync(Func<Task> work)``
 Lock, Syncs und Event um die Work legt. Getter laufen nie über ``_run()``.
@@ -17,7 +17,7 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 
 class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitungen liefern nur die Work
-    """Basis aller Services (Class Scheme.md, 1.11, 3.3)."""
+    """Basis aller Services."""
 
     # new
     # region
@@ -47,7 +47,9 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
     async def _run_if_changed(self, work: Callable[[], Awaitable[bool]]) -> None:
         """Wie ``_run``, aber Syncs und Event nur, wenn die Work etwas geändert hat (``True``).
         Für Eingänge aus HA, deren Ereignis oft nur das Echo unserer eigenen
-        Änderung ist: Dann tut die Work nichts, und alle Syncs wären umsonst (1.11).
+        Änderung ist: Dann tut die Work nichts, und alle Syncs wären umsonst.
+        Braucht die fremde Änderung selbst die Syncs (z. B. der neue Name einer Person für ihr
+        Label), ist ``_run`` richtig, auch wenn die Work nichts tut.
         """
         async with self._lock:
             start = time.monotonic()
@@ -55,7 +57,7 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
                 await self._finish(work.__qualname__, start)
 
     async def _finish(self, name: str, start: float) -> None:
-        """Alle Syncs der Reihe nach, dann das Event; Dauer auf Debug-Stufe ins Log."""
+        """Alle Syncs der Reihe nach (E12), dann das Event; Dauer auf Debug-Stufe ins Log."""
         durations = [f"work {time.monotonic() - start:.3f}s"]
         for sync in self._syncs:
             sync_start = time.monotonic()

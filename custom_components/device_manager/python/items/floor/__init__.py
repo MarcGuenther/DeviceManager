@@ -1,4 +1,4 @@
-"""Etagen (Class Scheme.md, 2.6)."""
+"""Etagen."""
 
 from .item_floor import ItemFloor
 from .item_floor__member_key import FloorMemberKey

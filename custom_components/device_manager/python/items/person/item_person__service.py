@@ -1,5 +1,5 @@
-"""Ändert unsere Daten zu Personen, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.7, 3.3).
-Farbe und eigenes Icon; Anlegen, Umbenennen und Löschen bleiben HA vorbehalten (2.7.3).
+"""Ändert unsere Daten zu Personen, jede Änderung im Rahmen von ``_run``.
+Farbe und eigenes Icon; Anlegen, Umbenennen und Löschen bleiben HA vorbehalten.
 """
 
 import asyncio
@@ -17,7 +17,7 @@ from .item_person__save_load_adapter import SaveLoadAdapterPerson
 
 
 class ServicePerson(Service):
-    """Ändert unsere Daten zu Personen, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.7, 3.3)."""
+    """Ändert unsere Daten zu Personen, jede Änderung im Rahmen von ``_run``."""
 
     # member
     # region
@@ -63,7 +63,7 @@ class ServicePerson(Service):
         await self._run(work)
 
     async def handle_removed(self, person_id: str) -> None:
-        """Person in HA gelöscht: Zuordnung an ihren Geräten leeren, unseren Eintrag entfernen (2.7.2)."""
+        """Person in HA gelöscht: Zuordnung an ihren Geräten leeren, unseren Eintrag entfernen, ohne Frist (E28)."""
         async def work() -> None:
             for device in self._save_load_adapter_device.load_by_person(person_id):
                 device.set(DeviceMemberKey.PERSON_ID, None)

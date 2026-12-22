@@ -1,4 +1,4 @@
-"""Converter für ``frozenset[str]`` (Class Scheme.md, 3.7)."""
+"""Converter für ``frozenset[str]``."""
 
 from typing import Final, override
 
@@ -7,7 +7,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonFrozenset(ConverterJson[frozenset[str]]):
-    """``frozenset[str]`` als sortierte Liste (gleiche Menge, gleiche Datei) (Class Scheme.md, 3.7)."""
+    """``frozenset[str]`` als sortierte Liste (gleiche Menge, gleiche Datei)."""
 
     # methods
     # region

@@ -1,4 +1,4 @@
-"""Abschnitte unserer Datei (Class Scheme.md, 3.9).
+"""Abschnitte unserer Datei.
 Ein Abschnitt je SaveLoadAdapter; der Wert ist der Schlüssel in der Datei.
 """
 
@@ -6,7 +6,7 @@ from enum import Enum
 
 
 class EnumSourceFileSection(Enum):
-    """Abschnitte unserer Datei (Class Scheme.md, 3.9)."""
+    """Abschnitte unserer Datei."""
 
     # member
     # region

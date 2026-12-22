@@ -1,4 +1,4 @@
-"""Item, Member und Schlüssel (Class Scheme.md, 3.4 und 3.6)."""
+"""Item, Member und Schlüssel."""
 
 from .enum_member_source import EnumMemberSource
 from .item import Item

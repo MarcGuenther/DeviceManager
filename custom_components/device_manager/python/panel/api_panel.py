@@ -1,4 +1,4 @@
-"""Panel-Befehl für alle Daten (Class Scheme.md, 3.10)."""
+"""Panel-Befehl für alle Daten."""
 
 from typing import Final
 
@@ -28,7 +28,7 @@ class ApiPanel(Api):
     async def overview(self,
                        connection: Connection,
                        msg: Msg) -> None:
-        """⇄-Übersicht; ``overrides/set_active`` gibt es nicht mehr (Überschreiben ist immer an, 3.14.3)."""
+        """⇄-Übersicht; ``overrides/set_active`` gibt es nicht mehr (Überschreiben ist immer an, E23)."""
         async def call() -> JsonValueType:
             return await self._service_panel.overview()
         await self._answer(connection,

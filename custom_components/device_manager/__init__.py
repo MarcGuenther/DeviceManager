@@ -1,4 +1,4 @@
-"""Device Manager: eigene Geräteverwaltung (Class Scheme.md, 3.12).
+"""Device Manager: eigene Geräteverwaltung.
 Die drei Pflichtfunktionen von HA rufen nur ``DeviceManager`` auf.
 """
 
@@ -32,7 +32,7 @@ type DeviceManagerConfigEntry = ConfigEntry[DeviceManager]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Einmal beim Laden: Frontend-Dateien bereitstellen, alle ``@command``-Methoden anmelden (3.10)."""
+    """Einmal beim Laden: Frontend-Dateien bereitstellen, alle ``@command``-Methoden anmelden."""
     # Die Version im Pfad gilt auch für die Teildateien, die das Panel per
     # import nachlädt: Nach einem Update holt der Browser alle neu.
     version = await _version(hass)

@@ -1,4 +1,4 @@
-"""Converter für ``bool | None`` (Class Scheme.md, 3.7)."""
+"""Converter für ``bool | None``."""
 
 from typing import Final, override
 
@@ -7,7 +7,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonBoolNullable(ConverterJson[bool | None]):
-    """``bool | None`` als ``true``/``false`` oder ``null`` (C#: ``bool?``) (Class Scheme.md, 3.7)."""
+    """``bool | None`` als ``true``/``false`` oder ``null`` (C#: ``bool?``)."""
 
     # methods
     # region

@@ -1,4 +1,4 @@
-"""Basis aller fachlichen Fehler (Class Scheme.md, 1.10).
+"""Basis aller fachlichen Fehler.
 Fachlicher Fehler mit Code fürs Panel und Text zur Anzeige.
 Ableitungen fügen keine Member hinzu, sie unterscheiden nur die Art.
 Gefangen wird nur an den Eingängen (Api, Listener).
@@ -9,7 +9,7 @@ from typing import Final
 
 
 class Error(Exception, ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitungen werden geworfen
-    """Basis aller fachlichen Fehler (Class Scheme.md, 1.10)."""
+    """Basis aller fachlichen Fehler."""
 
     # new
     # region

@@ -1,4 +1,4 @@
-"""Eine Kategorie im Baum der Kategorien (Class Scheme.md, 2.4)."""
+"""Eine Kategorie im Baum der Kategorien."""
 
 from ...framework.converter import (CONVERTER_JSON_BOOL_NULLABLE,
                                     CONVERTER_JSON_INT,
@@ -11,7 +11,7 @@ from .item_category__member_key import CategoryMemberKey
 
 
 class ItemCategory(Item):
-    """Eine Kategorie im Baum der Kategorien (Class Scheme.md, 2.4)."""
+    """Eine Kategorie im Baum der Kategorien."""
 
     # member
     # region

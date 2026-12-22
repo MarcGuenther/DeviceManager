@@ -1,4 +1,4 @@
-"""Bearbeitet Geräte, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.1.5, 3.3).
+"""Bearbeitet Geräte, jede Änderung im Rahmen von ``_run``.
 Panel-Befehle für ein oder mehrere Geräte; bei Mehrfachauswahl eine Work für alle.
 Alle Befehle verlangen Geräte, die es in HA gibt (``ErrorNotFound``).
 """
@@ -33,7 +33,7 @@ from .item_device__save_load_adapter import SaveLoadAdapterDevice, conflict_key
 
 
 class ServiceDevice(ServiceDeletable[ItemDevice]):
-    """Bearbeitet Geräte, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.1.5, 3.3)."""
+    """Bearbeitet Geräte, jede Änderung im Rahmen von ``_run``."""
 
     # member
     # region
@@ -228,7 +228,7 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
 
     async def handle_returned(self, device_id: str) -> None:
         """Gerät mit derselben ID wieder in HA: Kategorie, Besitzer usw. gelten wieder.
-        Die Integration hat es neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
+        Die Integration hat es neu angelegt, deshalb danach Soll gegen Ist.
         """
         async def work() -> None:
             self._restore(self._save_load_adapter_device.load(device_id))
@@ -240,9 +240,9 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
         Sollwert zeigt (unsere eigene Änderung als Event). Dann erst
         ``ConflictGuard.register``: Bei ``True`` wird der neue Wert das
         Original und der Sollwert geht zurück nach HA, auch wenn das Original
-        gleich bleibt (Soll gegen Ist, 3.14.3); ist das Gerät aufgegeben,
+        gleich bleibt (Soll gegen Ist, E20); ist das Gerät aufgegeben,
         bleibt der fremde Wert stehen und beim ersten Mal kommt eine
-        Nachricht (3.14.2). Ohne Änderung (meist das Echo unseres eigenen
+        Nachricht (E35). Ohne Änderung (meist das Echo unseres eigenen
         Schreibens) keine Syncs.
         """
         async def work() -> bool:
@@ -272,7 +272,7 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
         await self._run_if_changed(work)
 
     async def apply_all_overridden(self) -> None:
-        """Nach dem Start einmal Soll gegen Ist für alle Geräte (3.14.3).
+        """Nach dem Start einmal Soll gegen Ist für alle Geräte.
         Integrationen setzen ihre Werte, bevor unsere Listener laufen.
         """
         async def work() -> None:

@@ -1,4 +1,4 @@
-"""Typisierter Schlüssel eines Members (Class Scheme.md, 3.4).
+"""Typisierter Schlüssel eines Members.
 Beschreibt einen Member: Quelle, Name und Typ.
 Unveränderlich und deshalb als Schlüssel im Dictionary geeignet
 (C#: ``record``; WPF: ``DependencyProperty``). Der Typ ``T`` wird nicht
@@ -17,7 +17,7 @@ from .enum_member_source import EnumMemberSource
 
 @dataclass(frozen=True, kw_only=True)
 class MemberKey[T]:
-    """Typisierter Schlüssel eines Members (Class Scheme.md, 3.4)."""
+    """Typisierter Schlüssel eines Members."""
 
     # member
     # region

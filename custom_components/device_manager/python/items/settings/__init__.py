@@ -1,4 +1,4 @@
-"""Einstellungen (Class Scheme.md, 2.2)."""
+"""Einstellungen."""
 
 from .item_settings import ItemSettings
 from .item_settings__enum_subarea_mode import EnumSubareaMode

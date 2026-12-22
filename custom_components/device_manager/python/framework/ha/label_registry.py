@@ -1,4 +1,4 @@
-"""Was wir von HAs ``LabelRegistry`` brauchen (Class Scheme.md, 2.8).
+"""Was wir von HAs ``LabelRegistry`` brauchen.
 Strukturelles Interface (C#: ``interface ILabelRegistry``).
 HAs ``label_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
 ``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
@@ -13,7 +13,7 @@ from .label_entry import LabelEntry
 
 
 class LabelRegistry(Protocol):
-    """Was wir von HAs ``LabelRegistry`` brauchen (Class Scheme.md, 2.8)."""
+    """Was wir von HAs ``LabelRegistry`` brauchen."""
 
     # methods
     # region

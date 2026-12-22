@@ -1,4 +1,4 @@
-"""Schlüssel der Member eines Labels (Class Scheme.md, 2.8).
+"""Schlüssel der Member eines Labels.
 ``NAME`` ändert nur ``ItemLabel.rename()``, die DM-Member nur ``manage()`` und ``release()``.
 """
 
@@ -9,7 +9,7 @@ from .item_label__enum_managed_label_kind import EnumManagedLabelKind
 
 
 class LabelMemberKey:
-    """Schlüssel der Member eines Labels (Class Scheme.md, 2.8)."""
+    """Schlüssel der Member eines Labels."""
 
     # member
     # region

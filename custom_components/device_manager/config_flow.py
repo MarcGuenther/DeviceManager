@@ -1,4 +1,4 @@
-"""Einrichtungsdialog für Device Manager (Class Scheme.md, 3.12).
+"""Einrichtungsdialog für Device Manager.
 Es gibt nichts einzugeben, nur zu bestätigen; die Integration gibt es nur einmal.
 """
 
@@ -10,7 +10,7 @@ from .python.const import DOMAIN
 
 
 class DeviceManagerConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[misc,call-arg]  # HA ist für mypy Any
-    """Einrichtungsdialog für Device Manager (Class Scheme.md, 3.12)."""
+    """Einrichtungsdialog für Device Manager."""
 
     # member
     # region

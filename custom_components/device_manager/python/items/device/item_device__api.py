@@ -1,4 +1,4 @@
-"""Panel-Befehle für Geräte (Class Scheme.md, 2.1.5, 3.10).
+"""Panel-Befehle für Geräte.
 Alle heutigen ``device/…``-Befehle im heutigen Format.
 ``null`` oder ``"unassigned"`` heißt bei Kategorie, Person und Bereich
 „nichts zugeordnet“. Die Schemas sind vorerst einfache Dictionaries; bei
@@ -15,7 +15,7 @@ from .item_device__service import ServiceDevice
 
 
 class ApiDevice(Api):
-    """Panel-Befehle für Geräte (Class Scheme.md, 2.1.5, 3.10)."""
+    """Panel-Befehle für Geräte."""
 
     # new
     # region

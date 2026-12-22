@@ -1,4 +1,4 @@
-"""Zeitstempel in einem gleitenden Zeitfenster (Class Scheme.md, 3.14.1).
+"""Zeitstempel in einem gleitenden Zeitfenster.
 Allgemeiner Sliding-Window-Zähler ohne fachliches Wissen.
 ``_timestamps`` ist eine Warteschlange (C#: ``Queue<double>``): neue hinten
 dazu, veraltete fallen vorne heraus. Die Zeit kommt als Parameter, damit
@@ -10,7 +10,7 @@ from typing import Final
 
 
 class TimestampHistory:
-    """Zeitstempel in einem gleitenden Zeitfenster (Class Scheme.md, 3.14.1)."""
+    """Zeitstempel in einem gleitenden Zeitfenster."""
 
     # getter
     # region

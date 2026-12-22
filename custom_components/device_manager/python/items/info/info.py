@@ -1,4 +1,4 @@
-"""Eine Information eines Items mit angezeigtem Wert (Class Scheme.md, 3.5).
+"""Eine Information eines Items mit angezeigtem Wert.
 Unveränderlich (C#: ``record``); eine Änderung liefert ein neues Objekt.
 Gleich sind zwei Infos nur bei gleicher Klasse und gleichen Werten, so
 erkennt ``Member.changed`` auch einen Wechsel der Klasse.
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class Info(ABC):
-    """Eine Information eines Items mit angezeigtem Wert (Class Scheme.md, 3.5)."""
+    """Eine Information eines Items mit angezeigtem Wert."""
 
     # member
     # region

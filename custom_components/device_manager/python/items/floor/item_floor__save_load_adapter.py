@@ -1,7 +1,7 @@
-"""Lädt und speichert Etagen in HAs FloorRegistry (Class Scheme.md, 2.6, 3.1).
+"""Lädt und speichert Etagen in HAs FloorRegistry.
 Einzige Quelle: HAs FloorRegistry; wir lesen und schreiben dort.
 Lehnt HA ab (``ValueError``, z. B. Name vergeben), wird daraus
-``ErrorSource("ha_rejected")`` (1.10).
+``ErrorSource("ha_rejected")``.
 """
 
 from typing import Final, override
@@ -16,7 +16,7 @@ from .item_floor__member_key import FloorMemberKey
 
 
 class SaveLoadAdapterFloor(SaveLoadAdapter[ItemFloor]):
-    """Lädt und speichert Etagen in HAs FloorRegistry (Class Scheme.md, 2.6, 3.1)."""
+    """Lädt und speichert Etagen in HAs FloorRegistry."""
 
     # new
     # region

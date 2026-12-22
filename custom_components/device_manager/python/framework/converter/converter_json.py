@@ -1,7 +1,8 @@
-"""Umwandlung eines Werts in JSON und zurück (Class Scheme.md, 3.7).
+"""Umwandlung eines Werts in JSON und zurück.
 Beide Richtungen an einer Stelle (C#: ``JsonConverter<T>``).
 Converter haben keinen Zustand; je Klasse gibt es eine Konstante im
-Modul (1.13, Regel 2).
+Modul. Ein Converter je Typ: ``ConverterJson[T]`` ist invariant, einer für
+``str | None`` passt also nicht zu einem Member mit ``str``.
 """
 
 from abc import ABC, abstractmethod
@@ -10,7 +11,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJson[T](ABC):
-    """Umwandlung eines Werts in JSON und zurück (Class Scheme.md, 3.7)."""
+    """Umwandlung eines Werts in JSON und zurück."""
 
     # methods
     # region

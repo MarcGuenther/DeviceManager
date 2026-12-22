@@ -1,4 +1,4 @@
-"""Entitäten (Class Scheme.md, 2.3)."""
+"""Entitäten."""
 
 from .item_entity import ItemEntity
 from .item_entity__member_key import EntityMemberKey

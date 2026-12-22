@@ -1,4 +1,4 @@
-"""HAs ``Store`` für unsere Datei, mit Umstellung vom alten Format (Class Scheme.md, 3.9.1).
+"""HAs ``Store`` für unsere Datei, mit Umstellung vom alten Format.
 Erfüllt ``Store`` (Protocol); lädt HA eine Datei mit Version 1, stellt es sie hier um.
 Vor der Umwandlung schreibt es die alte Datei einmal unverändert nach
 ``.storage/device_manager.v1_backup``; zurück geht es nur über diese Kopie.
@@ -17,12 +17,12 @@ from .migration_version_2 import MigrationVersion2
 
 
 class StoreSourceFile(Store[dict[str, JsonValueType]]):  # type: ignore[misc]
-    """HAs ``Store`` für unsere Datei, mit Umstellung vom alten Format (Class Scheme.md, 3.9.1)."""
+    """HAs ``Store`` für unsere Datei, mit Umstellung vom alten Format."""
 
     # member
     # region
     _STORAGE_VERSION: Final = 2
-    """Version des Dateiformats; Version 1 stellt ``MigrationVersion2`` beim ersten Laden um (3.9.1)."""
+    """Version des Dateiformats; Version 1 stellt ``MigrationVersion2`` beim ersten Laden um."""
     _BACKUP_KEY: Final = f"{STORAGE_KEY}.v1_backup"
     # endregion
 

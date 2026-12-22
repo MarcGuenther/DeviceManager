@@ -1,4 +1,4 @@
-"""Abstrakte Basisklasse aller Items (Class Scheme.md, 3.4).
+"""Abstrakte Basisklasse aller Items.
 Member liegen im Dictionary ``_members``, Zugriff über typisierte Schlüssel.
 Lesen von außen mit ``get(key)``, Ändern ohne Regeln mit ``set(key, value)``,
 Ändern mit Regeln über fachliche Methoden der Ableitung.
@@ -16,7 +16,7 @@ from .member_key_settable import MemberKeySettable
 
 
 class Item(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitungen werden erzeugt
-    """Abstrakte Basisklasse aller Items (Class Scheme.md, 3.4)."""
+    """Abstrakte Basisklasse aller Items."""
 
     # member
     # region
@@ -35,7 +35,9 @@ class Item(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitun
     # methods
     # region
     def __eq__(self, other: object) -> bool:
-        """Gleiche Klasse und gleiche ``id`` = dasselbe Item."""
+        """Gleiche Klasse und gleiche ``id`` = dasselbe Item.
+        Die Klasse zählt mit, weil z. B. ein älterer Unterbereich dieselbe ID hat wie sein HA-Bereich.
+        """
         if not isinstance(other, Item): return NotImplemented
         return type(self) is type(other) and self.id == other.id
 

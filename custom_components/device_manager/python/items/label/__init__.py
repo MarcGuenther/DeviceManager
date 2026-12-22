@@ -1,4 +1,4 @@
-"""Labels, normale und gepflegte (Class Scheme.md, 2.8)."""
+"""Labels, normale und gepflegte."""
 
 from .item_label import ItemLabel
 from .item_label__enum_managed_label_kind import CONVERTER_JSON_ENUM_MANAGED_LABEL_KIND, EnumManagedLabelKind

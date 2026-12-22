@@ -1,4 +1,4 @@
-"""Hin-und-her-Schutz (Class Scheme.md, 3.14.2)."""
+"""Hin-und-her-Schutz."""
 
 from .conflict_guard import ConflictGuard
 

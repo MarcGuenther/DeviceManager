@@ -1,4 +1,4 @@
-"""Decorator ``command`` für Api-Methoden (Class Scheme.md, 3.10).
+"""Decorator ``command`` für Api-Methoden.
 HA verlangt die Anmeldung der Befehle beim Laden (``async_setup``), die
 Api-Objekte entstehen erst beim Einrichten. Der Decorator merkt sich deshalb
 nur Name und Schema an der Methode (C#: Route-Attribut); ``api_commands()``
@@ -18,7 +18,7 @@ _ATTRIBUTE: Final = "_api_command"
 
 @dataclass(frozen=True)
 class Optional:
-    """Schlüssel, der in der Nachricht fehlen darf (C#: optionaler Parameter) (Class Scheme.md, 3.10)."""
+    """Schlüssel, der in der Nachricht fehlen darf (C#: optionaler Parameter)."""
 
     # member
     # region

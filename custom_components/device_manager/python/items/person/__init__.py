@@ -1,4 +1,4 @@
-"""Personen (Class Scheme.md, 2.7)."""
+"""Personen."""
 
 from .item_person import ItemPerson
 from .item_person__member_key import PersonMemberKey

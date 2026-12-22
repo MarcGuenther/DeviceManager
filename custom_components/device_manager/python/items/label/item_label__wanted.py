@@ -1,4 +1,4 @@
-"""Soll eines gepflegten Labels (Class Scheme.md, 2.8.2).
+"""Soll eines gepflegten Labels.
 „So soll das Label aussehen, und diese Geräte sollen es tragen.“
 Kein Item, sondern ein unveränderliches Datenobjekt (C#: ``record``).
 """
@@ -10,7 +10,7 @@ from .item_label__enum_managed_label_kind import EnumManagedLabelKind
 
 @dataclass(frozen=True)
 class LabelWanted:
-    """Soll eines gepflegten Labels (Class Scheme.md, 2.8.2)."""
+    """Soll eines gepflegten Labels."""
 
     # member
     # region

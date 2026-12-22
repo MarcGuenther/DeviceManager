@@ -1,4 +1,4 @@
-"""Hört auf Änderungen an HAs Etagen (Class Scheme.md, 1.12, 2.6, 3.11).
+"""Hört auf Änderungen an HAs Etagen.
 Etage angelegt, geändert oder gelöscht → ``ServiceFloor.handle_changed(floor_id)``.
 Events ohne ``floor_id`` (``reorder``) bleiben unbeachtet.
 """
@@ -12,7 +12,7 @@ from .item_floor__service import ServiceFloor
 
 
 class ListenerFloor(Listener):
-    """Hört auf Änderungen an HAs Etagen (Class Scheme.md, 1.12, 2.6, 3.11)."""
+    """Hört auf Änderungen an HAs Etagen."""
 
     # member
     # region

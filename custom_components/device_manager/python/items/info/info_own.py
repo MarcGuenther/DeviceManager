@@ -1,4 +1,4 @@
-"""Info eines eigenen Geräts (Class Scheme.md, 3.5).
+"""Info eines eigenen Geräts.
 Alle Werte hat der Nutzer eingetragen; es gibt kein Original.
 """
 
@@ -10,7 +10,7 @@ from .info import Info
 
 @dataclass(frozen=True, slots=True)
 class InfoOwn(Info):
-    """Info eines eigenen Geräts (Class Scheme.md, 3.5)."""
+    """Info eines eigenen Geräts."""
 
     # getter
     # region

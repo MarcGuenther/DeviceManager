@@ -1,4 +1,4 @@
-"""Ein Label aus HA, normal oder vom Device Manager gepflegt (Class Scheme.md, 2.8).
+"""Ein Label aus HA, normal oder vom Device Manager gepflegt.
 Die drei DM-Member stehen nur zusammen in unserer Datei und brauchen deshalb keinen Converter.
 """
 
@@ -11,7 +11,7 @@ from .item_label__member_key import LabelMemberKey
 
 
 class ItemLabel(Item):
-    """Ein Label aus HA, normal oder vom Device Manager gepflegt (Class Scheme.md, 2.8)."""
+    """Ein Label aus HA, normal oder vom Device Manager gepflegt."""
 
     # member
     # region

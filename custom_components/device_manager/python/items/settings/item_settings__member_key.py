@@ -1,4 +1,4 @@
-"""Schlüssel der Member der Einstellungen (Class Scheme.md, 2.2).
+"""Schlüssel der Member der Einstellungen.
 Alle ohne Regeln, deshalb ``MemberKeySettable``.
 """
 
@@ -9,7 +9,7 @@ from .item_settings__enum_subarea_mode import EnumSubareaMode
 
 
 class SettingsMemberKey:
-    """Schlüssel der Member der Einstellungen (Class Scheme.md, 2.2)."""
+    """Schlüssel der Member der Einstellungen."""
 
     # member
     # region

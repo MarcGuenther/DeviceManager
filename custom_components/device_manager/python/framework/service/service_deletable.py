@@ -1,4 +1,4 @@
-"""Service für Items aus HA, deren Daten das Löschen in HA überleben (Class Scheme.md, 3.3)."""
+"""Service für Items aus HA, deren Daten das Löschen in HA überleben."""
 
 import asyncio
 from abc import abstractmethod
@@ -13,7 +13,7 @@ from .service import Service
 
 
 class ServiceDeletable[T: ItemDeletable](Service):
-    """Service für Items aus HA, deren Daten das Löschen in HA überleben (Class Scheme.md, 3.3)."""
+    """Service für Items aus HA, deren Daten das Löschen in HA überleben."""
 
     # getter
     # region
@@ -59,7 +59,7 @@ class ServiceDeletable[T: ItemDeletable](Service):
         return changed
 
     def _restore(self, item: T) -> None:
-        """Item ist wieder in HA: ``deleted_at`` zurücksetzen, danach Soll gegen Ist (3.14.3)."""
+        """Item ist wieder in HA: ``deleted_at`` zurücksetzen, danach Soll gegen Ist."""
         if item.restore():
             self._save_load_adapter_deletable.save(item)
         self._save_load_adapter_deletable.apply_overridden(item)

@@ -1,4 +1,4 @@
-"""Hört auf Änderungen an HAs Bereichen (Class Scheme.md, 1.12, 2.5, 3.11).
+"""Hört auf Änderungen an HAs Bereichen.
 ``remove`` → ``ServiceArea.handle_removed``, ``create``/``update`` → ``handle_changed``.
 Events ohne ``area_id`` (``reorder``) bleiben unbeachtet.
 """
@@ -12,7 +12,7 @@ from .item_area__service import ServiceArea
 
 
 class ListenerArea(Listener):
-    """Hört auf Änderungen an HAs Bereichen (Class Scheme.md, 1.12, 2.5, 3.11)."""
+    """Hört auf Änderungen an HAs Bereichen."""
 
     # member
     # region

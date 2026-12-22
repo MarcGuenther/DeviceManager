@@ -1,4 +1,4 @@
-"""Ändert die Einstellungen und beschreibt vorab die Folgen (Class Scheme.md, 2.2, 3.3).
+"""Ändert die Einstellungen und beschreibt vorab die Folgen.
 ``update`` setzt nur die Werte; Unterbereiche und Labels gleichen ``SyncArea`` und ``SyncLabel`` im Rahmen an.
 ``preview`` ist ein Getter ohne Rahmen: Es setzt die Werte an einem
 geladenen Item, speichert es aber nicht.
@@ -29,7 +29,7 @@ from .item_settings__save_load_adapter import SaveLoadAdapterSettings
 
 
 class ServiceSettings(Service):
-    """Ändert die Einstellungen und beschreibt vorab die Folgen (Class Scheme.md, 2.2, 3.3)."""
+    """Ändert die Einstellungen und beschreibt vorab die Folgen."""
 
     # member
     # region

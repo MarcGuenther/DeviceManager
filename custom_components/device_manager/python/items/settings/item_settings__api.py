@@ -1,4 +1,4 @@
-"""Panel-Befehle für die Einstellungen (Class Scheme.md, 2.2, 3.10).
+"""Panel-Befehle für die Einstellungen.
 ``settings/preview`` und ``settings/save`` im heutigen Format.
 Die Werte stehen unter ``settings`` mit denselben Schlüsseln wie in der
 Datei; ``save`` antwortet mit allen Einstellungen. Die Schemas sind
@@ -17,7 +17,7 @@ from .item_settings__service import ServiceSettings
 
 
 class ApiSettings(Api):
-    """Panel-Befehle für die Einstellungen (Class Scheme.md, 2.2, 3.10)."""
+    """Panel-Befehle für die Einstellungen."""
 
     # new
     # region

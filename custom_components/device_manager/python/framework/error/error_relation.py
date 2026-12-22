@@ -1,9 +1,9 @@
-"""Zusammenhang zwischen Items stimmt nicht (Class Scheme.md, 1.10).
-Codes z. B. ``invalid_parent``, ``target_merged``.
+"""Zusammenhang zwischen Items stimmt nicht.
+Codes z. B. ``has_entities``, ``merged``.
 """
 
 from .error import Error
 
 
 class ErrorRelation(Error):
-    """Zusammenhang zwischen Items stimmt nicht (Class Scheme.md, 1.10)."""
+    """Zusammenhang zwischen Items stimmt nicht."""

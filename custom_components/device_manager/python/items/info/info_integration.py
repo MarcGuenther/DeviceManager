@@ -1,4 +1,4 @@
-"""Info eines fremden Geräts, nicht überschrieben (Class Scheme.md, 3.5).
+"""Info eines fremden Geräts, nicht überschrieben.
 Der Wert stammt von der Integration.
 """
 
@@ -11,7 +11,7 @@ from .info import Info
 
 @dataclass(frozen=True, slots=True)
 class InfoIntegration(Info):
-    """Info eines fremden Geräts, nicht überschrieben (Class Scheme.md, 3.5)."""
+    """Info eines fremden Geräts, nicht überschrieben."""
 
     # getter
     # region

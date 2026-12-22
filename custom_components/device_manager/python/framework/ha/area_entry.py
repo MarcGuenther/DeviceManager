@@ -1,4 +1,4 @@
-"""Was wir von HAs ``AreaEntry`` lesen (Class Scheme.md, 2.5).
+"""Was wir von HAs ``AreaEntry`` lesen.
 Strukturelles Interface (C#: ``interface IAreaEntry``), nur lesend.
 HAs ``area_registry.AreaEntry`` (eingefrorene Dataclass) erfüllt es;
 Properties statt Felder, damit es kovariant bleibt.
@@ -8,7 +8,7 @@ from typing import Protocol
 
 
 class AreaEntry(Protocol):
-    """Was wir von HAs ``AreaEntry`` lesen (Class Scheme.md, 2.5)."""
+    """Was wir von HAs ``AreaEntry`` lesen."""
 
     # getter
     # region

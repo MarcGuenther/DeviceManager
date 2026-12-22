@@ -1,4 +1,4 @@
-"""Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.3, 3.3).
+"""Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run``.
 Panel-Befehle und HA-Ereignisse für Entitäten; ``entity_id`` ist immer die sichtbare ID.
 Bei Mehrfachauswahl eine Work für alle; Befehle verlangen Entitäten, die
 es in HA gibt (``ErrorNotFound``).
@@ -27,7 +27,7 @@ from .item_entity__save_load_adapter import SaveLoadAdapterEntity, conflict_key
 
 
 class ServiceEntity(ServiceDeletable[ItemEntity]):
-    """Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.3, 3.3)."""
+    """Bearbeitet Entitäten, jede Änderung im Rahmen von ``_run``."""
 
     # getter
     # region
@@ -63,7 +63,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
     # methods
     # region
     async def move(self, entity_ids: list[str], device_id: str) -> None:
-        """An ein Gerät hängen und festhalten (2.3.5).
+        """An ein Gerät hängen und festhalten (E31).
         Landet eine Entität dort, wo sie nach der Regel ohnehin wäre
         (Original-Gerät bzw. dessen Ziel beim Zusammenfassen), wird sie nur
         losgelassen; das Gerät setzt dann ``SyncEntity``.
@@ -80,7 +80,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
         await self._run(work)
 
     async def set_category(self, entity_ids: list[str], category: str | None) -> None:
-        """Kategorie setzen (2.3.4); bleibt wie das Gerät gegen die Integration bestehen (3.14.3)."""
+        """Kategorie setzen; bleibt wie das Gerät gegen die Integration bestehen."""
         async def work() -> None:
             for entity in self._save_load_adapter_entity.load_by_entity_ids(entity_ids):
                 entity.set_category(category)
@@ -111,7 +111,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
 
     async def handle_returned(self, entity_id: str) -> None:
         """Entität mit derselben Registry-ID wieder in HA: unsere Daten gelten wieder.
-        Die Integration hat sie neu angelegt, deshalb danach Soll gegen Ist (3.14.3).
+        Die Integration hat sie neu angelegt, deshalb danach Soll gegen Ist.
         """
         async def work() -> None:
             [entity] = self._save_load_adapter_entity.load_by_entity_ids([entity_id])
@@ -120,11 +120,11 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
 
     async def handle_info_changed(self, entity_id: str, keys: list[MemberKey[Info]]) -> None:
         """Die Integration hat Gerät oder Kategorie der Entität in HA geändert.
-        Wie bei Geräten (2.1.5, 3.14.2): Nur überschriebene Werte zählen, und
+        Wie bei Geräten (E35): Nur überschriebene Werte zählen, und
         nur wenn HA nicht schon unseren Sollwert zeigt. Bei ``True`` von
         ``ConflictGuard.register`` wird der neue Wert das Original und der
         Sollwert geht zurück nach HA, auch wenn das Original gleich bleibt
-        (Soll gegen Ist, 3.14.3); sonst bleibt der fremde Wert stehen. Ohne
+        (Soll gegen Ist, E20); sonst bleibt der fremde Wert stehen. Ohne
         Änderung (meist das Echo unseres eigenen Schreibens) keine Syncs.
         """
         async def work() -> bool:
@@ -154,7 +154,7 @@ class ServiceEntity(ServiceDeletable[ItemEntity]):
         await self._run_if_changed(work)
 
     async def apply_all_overridden(self) -> None:
-        """Nach dem Start einmal Soll gegen Ist für alle Entitäten (3.14.3).
+        """Nach dem Start einmal Soll gegen Ist für alle Entitäten.
         Integrationen setzen ihre Werte, bevor unsere Listener laufen.
         """
         async def work() -> None:

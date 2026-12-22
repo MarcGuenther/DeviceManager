@@ -1,4 +1,4 @@
-"""Was wir von HAs ``AreaRegistry`` brauchen (Class Scheme.md, 2.5).
+"""Was wir von HAs ``AreaRegistry`` brauchen.
 Strukturelles Interface (C#: ``interface IAreaRegistry``).
 HAs ``area_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
 ``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
@@ -13,7 +13,7 @@ from .area_entry import AreaEntry
 
 
 class AreaRegistry(Protocol):
-    """Was wir von HAs ``AreaRegistry`` brauchen (Class Scheme.md, 2.5)."""
+    """Was wir von HAs ``AreaRegistry`` brauchen."""
 
     # methods
     # region

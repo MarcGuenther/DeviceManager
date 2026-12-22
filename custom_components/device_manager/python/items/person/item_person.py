@@ -1,4 +1,4 @@
-"""Eine Person aus HA mit unseren eigenen Daten (Class Scheme.md, 2.7).
+"""Eine Person aus HA mit unseren eigenen Daten.
 Name, Bild und Icon ändert nur HA.
 """
 
@@ -8,7 +8,7 @@ from .item_person__member_key import PersonMemberKey
 
 
 class ItemPerson(Item):
-    """Eine Person aus HA mit unseren eigenen Daten (Class Scheme.md, 2.7)."""
+    """Eine Person aus HA mit unseren eigenen Daten."""
 
     # member
     # region

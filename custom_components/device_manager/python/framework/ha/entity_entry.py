@@ -1,4 +1,4 @@
-"""Was wir von HAs ``RegistryEntry`` einer Entität lesen (Class Scheme.md, 2.3).
+"""Was wir von HAs ``RegistryEntry`` einer Entität lesen.
 Strukturelles Interface (C#: ``interface IEntityEntry``), nur lesend.
 HAs ``entity_registry.RegistryEntry`` erfüllt es; Properties statt Felder,
 damit es kovariant bleibt. ``disabled_by``, ``hidden_by`` und
@@ -11,7 +11,7 @@ from typing import Protocol
 
 
 class EntityEntry(Protocol):
-    """Was wir von HAs ``RegistryEntry`` einer Entität lesen (Class Scheme.md, 2.3)."""
+    """Was wir von HAs ``RegistryEntry`` einer Entität lesen."""
 
     # getter
     # region

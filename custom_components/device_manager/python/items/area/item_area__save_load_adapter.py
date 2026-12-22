@@ -1,7 +1,7 @@
-"""Lädt und speichert Bereiche in HAs AreaRegistry (Class Scheme.md, 2.5, 3.1).
+"""Lädt und speichert Bereiche in HAs AreaRegistry.
 Einzige Quelle: HAs AreaRegistry; wir lesen und schreiben dort.
 Lehnt HA ab (``ValueError``, z. B. Name vergeben), wird daraus
-``ErrorSource("ha_rejected")`` (1.10).
+``ErrorSource("ha_rejected")``.
 """
 
 from typing import Final, override
@@ -16,7 +16,7 @@ from .item_area__member_key import AreaMemberKey
 
 
 class SaveLoadAdapterArea(SaveLoadAdapter[ItemArea]):
-    """Lädt und speichert Bereiche in HAs AreaRegistry (Class Scheme.md, 2.5, 3.1)."""
+    """Lädt und speichert Bereiche in HAs AreaRegistry."""
 
     # new
     # region

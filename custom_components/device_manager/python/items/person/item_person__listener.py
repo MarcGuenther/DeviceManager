@@ -1,4 +1,4 @@
-"""Hört auf Änderungen an Personen in HA (Class Scheme.md, 1.12, 2.7, 3.11).
+"""Hört auf Änderungen an Personen in HA.
 Nur ``person.*``: gelöscht → ``handle_removed``, neu oder Name/Bild/Icon geändert → ``handle_changed``.
 Ein reiner Ortswechsel (``home``/``not_home``) bleibt unbeachtet.
 """
@@ -12,7 +12,7 @@ from .item_person__service import ServicePerson
 
 
 class ListenerPerson(Listener):
-    """Hört auf Änderungen an Personen in HA (Class Scheme.md, 1.12, 2.7, 3.11)."""
+    """Hört auf Änderungen an Personen in HA."""
 
     # member
     # region

@@ -1,4 +1,4 @@
-"""Nachrichten an den Nutzer (Class Scheme.md, 3.13)."""
+"""Nachrichten an den Nutzer."""
 
 from .notifier import Notifier
 

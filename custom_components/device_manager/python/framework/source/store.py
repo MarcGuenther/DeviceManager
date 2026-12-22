@@ -1,4 +1,4 @@
-"""Was ``SourceFile`` von HAs ``Store`` braucht (Class Scheme.md, 3.9).
+"""Was ``SourceFile`` von HAs ``Store`` braucht.
 Strukturelles Interface (C#: ``interface IStore``).
 HAs ``Store`` und ``StoreSourceFile`` erfüllen es, ohne zu erben;
 Tests übergeben einen Test-Store.
@@ -11,7 +11,7 @@ from ..converter import JsonValueType
 
 
 class Store(Protocol):
-    """Was ``SourceFile`` von HAs ``Store`` braucht (Class Scheme.md, 3.9)."""
+    """Was ``SourceFile`` von HAs ``Store`` braucht."""
 
     # methods
     # region

@@ -1,5 +1,6 @@
-"""Unsere Datei im Arbeitsspeicher (Class Scheme.md, 1.9, 3.9).
-Hält die ganze Datei: Abschnitt → ID → Eintrag (nur JSON, keine Items).
+"""Unsere Datei im Arbeitsspeicher.
+Hält die ganze Datei: Abschnitt → ID → Eintrag (nur JSON, keine Items),
+weil HAs ``Store`` sie nur als Ganzes liest und schreibt.
 Die Wahrheit liegt im Arbeitsspeicher, jede Änderung gilt sofort;
 auf die Platte schreibt ``_store`` verzögert von selbst.
 C#: ``Dictionary<Section, Dictionary<string, Dictionary<string, JsonNode?>>>``.
@@ -16,12 +17,14 @@ type Entries = dict[str, dict[str, JsonValueType]]
 
 
 class SourceFile:
-    """Unsere Datei im Arbeitsspeicher (Class Scheme.md, 1.9, 3.9)."""
+    """Unsere Datei im Arbeitsspeicher."""
 
     # member
     # region
     _SAVE_DELAY: Final = 10.0
-    """So viele Sekunden nach der letzten Änderung wird geschrieben."""
+    """So viele Sekunden nach der letzten Änderung wird geschrieben, wie bei HAs Registries.
+    Beim Herunterfahren schreibt HA selbst; nur ein harter Absturz verliert die letzten Änderungen.
+    """
     # endregion
 
     # new
@@ -35,7 +38,9 @@ class SourceFile:
     # methods
     # region
     def entry(self, section: EnumSourceFileSection, id: str) -> dict[str, JsonValueType] | None:
-        """Kopie des Eintrags; ``None``, wenn das Item nur Standardwerte hat."""
+        """Kopie des Eintrags; ``None``, wenn das Item nur Standardwerte hat.
+        Eine Kopie, damit niemand an ``set_values()`` vorbei ändert.
+        """
         entry = self._data[section].get(id)
         return None if entry is None else copy.deepcopy(entry)
 
@@ -44,7 +49,9 @@ class SourceFile:
         return copy.deepcopy(self._data[section])
 
     def set_values(self, section: EnumSourceFileSection, id: str, values: dict[str, JsonValueType]) -> None:
-        """Nur die übergebenen Schlüssel ersetzen, alle anderen bleiben."""
+        """Nur die übergebenen Schlüssel ersetzen, alle anderen bleiben.
+        So löscht ein vergessener Member nicht still seinen gespeicherten Wert.
+        """
         self._data[section].setdefault(id, {}).update(copy.deepcopy(values))
         self._schedule_save()
 

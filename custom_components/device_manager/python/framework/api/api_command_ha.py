@@ -1,4 +1,4 @@
-"""Anmeldung der ``@command``-Methoden als WebSocket-Befehle bei HA (Class Scheme.md, 3.10).
+"""Anmeldung der ``@command``-Methoden als WebSocket-Befehle bei HA.
 Nur mit HA prüfbar (Testebene 3); deshalb nicht im Paket exportiert.
 """
 

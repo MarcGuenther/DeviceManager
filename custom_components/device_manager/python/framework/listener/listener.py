@@ -1,4 +1,4 @@
-"""Basis der Eingänge für HA-Events (Class Scheme.md, 1.12, 3.11).
+"""Basis der Eingänge für HA-Events.
 Übersetzt HA-Events in Service-Aufrufe (C#: Event-Handler in einem ``IHostedService``).
 HA kennt die Tasks und wartet beim Herunterfahren auf sie.
 """
@@ -15,7 +15,7 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 
 class Listener(ABC):
-    """Basis der Eingänge für HA-Events (Class Scheme.md, 1.12, 3.11)."""
+    """Basis der Eingänge für HA-Events."""
 
     # member
     # region
@@ -63,7 +63,7 @@ class Listener(ABC):
 
     @staticmethod
     async def _guarded(call: Callable[[], Awaitable[None]]) -> None:
-        """Aufruf abwarten; ``Error`` als Warnung ins Log, Programmfehler laufen weiter (1.10)."""
+        """Aufruf abwarten; ``Error`` als Warnung ins Log, Programmfehler laufen weiter (E9)."""
         try:
             await call()
         except Error as err:

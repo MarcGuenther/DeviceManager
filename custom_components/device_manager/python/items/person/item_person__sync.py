@@ -1,4 +1,4 @@
-"""Räumt auf, was in HA gelöscht wurde, während der Device Manager nicht lief (Class Scheme.md, 2.7.2, 3.8).
+"""Räumt auf, was in HA gelöscht wurde, während der Device Manager nicht lief.
 Geräte mit unbekannter Person und Einträge ohne Person – einmal je Start.
 Erst wenn HA fertig gestartet ist und mindestens eine Person zeigt, sonst
 verschwänden beim Start alle Zuordnungen. Danach nicht mehr: Eine gerade
@@ -15,7 +15,7 @@ from .item_person__save_load_adapter import SaveLoadAdapterPerson
 
 
 class SyncPerson(Sync):
-    """Räumt auf, was in HA gelöscht wurde, während der Device Manager nicht lief (Class Scheme.md, 2.7.2, 3.8)."""
+    """Räumt auf, was in HA gelöscht wurde, während der Device Manager nicht lief."""
 
     # new
     # region

@@ -1,4 +1,4 @@
-"""Converter für ``str`` (Class Scheme.md, 3.7)."""
+"""Converter für ``str``."""
 
 from typing import Final, override
 
@@ -7,7 +7,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonStr(ConverterJson[str]):
-    """``str`` als String; ``null`` ist ungültig (Class Scheme.md, 3.7)."""
+    """``str`` als String; ``null`` ist ungültig."""
 
     # methods
     # region

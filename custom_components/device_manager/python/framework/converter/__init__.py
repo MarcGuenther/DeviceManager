@@ -1,4 +1,4 @@
-"""Converter für unsere Datei (Class Scheme.md, 3.7)."""
+"""Converter für unsere Datei."""
 
 from .converter_json import ConverterJson
 from .converter_json_bool import CONVERTER_JSON_BOOL, ConverterJsonBool

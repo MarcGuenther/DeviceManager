@@ -1,4 +1,4 @@
-"""Schutz vor einem Hin und Her mit einem anderen Werkzeug (Class Scheme.md, 3.14.2).
+"""Schutz vor einem Hin und Her mit einem anderen Werkzeug.
 Entscheidet, wann ein Ziel aufgegeben wird.
 Schlüssel ist Art und ID des Ziels (``"device:<id>"``, ``"entity:<id>"``).
 Aufgegeben bleibt ein Ziel bis zum Neustart der Integration; nur im
@@ -12,7 +12,7 @@ from ..timestamp_history import TimestampHistory
 
 
 class ConflictGuard:
-    """Schutz vor einem Hin und Her mit einem anderen Werkzeug (Class Scheme.md, 3.14.2)."""
+    """Schutz vor einem Hin und Her mit einem anderen Werkzeug."""
 
     # getter
     # region

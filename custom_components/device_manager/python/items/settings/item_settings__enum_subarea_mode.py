@@ -1,4 +1,4 @@
-"""Wie Unterbereiche in HA erscheinen (Class Scheme.md, 2.2).
+"""Wie Unterbereiche in HA erscheinen.
 Der Wert ist der String in unserer Datei.
 """
 
@@ -9,7 +9,7 @@ from ...framework.converter import ConverterJsonEnum
 
 
 class EnumSubareaMode(StrEnum):
-    """Wie Unterbereiche in HA erscheinen (Class Scheme.md, 2.2)."""
+    """Wie Unterbereiche in HA erscheinen."""
 
     # member
     # region

@@ -1,4 +1,4 @@
-"""Was wir von HAs ``Event`` lesen (Class Scheme.md, 3.11).
+"""Was wir von HAs ``Event`` lesen.
 Strukturelles Interface (C#: ``interface IEvent``), nur lesend.
 HAs ``homeassistant.core.Event`` erfüllt es ohne zu erben.
 """
@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 
 class Event(Protocol):
-    """Was wir von HAs ``Event`` lesen (Class Scheme.md, 3.11)."""
+    """Was wir von HAs ``Event`` lesen."""
 
     # getter
     # region

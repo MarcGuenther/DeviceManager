@@ -1,4 +1,4 @@
-"""Converter für ``str | None`` (Class Scheme.md, 3.7)."""
+"""Converter für ``str | None``."""
 
 from typing import Final, override
 
@@ -7,7 +7,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonStrNullable(ConverterJson[str | None]):
-    """``str | None`` als String oder ``null`` (C#: ``string?``) (Class Scheme.md, 3.7)."""
+    """``str | None`` als String oder ``null`` (C#: ``string?``)."""
 
     # methods
     # region

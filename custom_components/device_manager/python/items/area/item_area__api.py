@@ -1,4 +1,4 @@
-"""Panel-Befehle für Bereiche und Unterbereiche (Class Scheme.md, 2.5, 3.10).
+"""Panel-Befehle für Bereiche und Unterbereiche.
 ``area/create``, ``area/update``, ``area/delete``, ``area/move``,
 ``area/create_sub``, ``area/update_sub``, ``area/delete_sub``.
 Nimmt das heutige Format des Frontends an (flache Nachricht; fehlt ein
@@ -16,7 +16,7 @@ from .item_area__service import ServiceArea
 
 
 class ApiArea(Api):
-    """Panel-Befehle für Bereiche und Unterbereiche (Class Scheme.md, 2.5, 3.10)."""
+    """Panel-Befehle für Bereiche und Unterbereiche."""
 
     # member
     # region

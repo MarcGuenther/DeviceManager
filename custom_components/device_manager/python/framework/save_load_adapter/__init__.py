@@ -1,4 +1,4 @@
-"""SaveLoadAdapter (Class Scheme.md, 3.1)."""
+"""SaveLoadAdapter."""
 
 from .save_load_adapter import SaveLoadAdapter
 from .save_load_adapter_deletable import SaveLoadAdapterDeletable

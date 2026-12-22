@@ -1,4 +1,4 @@
-"""Converter für ``int`` (Class Scheme.md, 3.7).
+"""Converter für ``int``.
 ``int`` als Zahl; ``null``, Kommazahlen und Wahrheitswerte sind ungültig.
 ``bool`` erbt in Python von ``int`` (``isinstance(True, int)`` ist ``True``),
 deshalb wird es ausdrücklich abgelehnt.
@@ -11,7 +11,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonInt(ConverterJson[int]):
-    """Converter für ``int`` (Class Scheme.md, 3.7)."""
+    """Converter für ``int``."""
 
     # methods
     # region

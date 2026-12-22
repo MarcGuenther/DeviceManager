@@ -1,9 +1,9 @@
-"""Lädt und speichert Geräte aus HAs DeviceRegistry und unserer Datei (Class Scheme.md, 2.1, 3.2).
+"""Lädt und speichert Geräte aus HAs DeviceRegistry und unserer Datei.
 Quellen: HAs DeviceRegistry und Abschnitt ``devices`` in ``SourceFile``.
 Ein Gerät gibt es, wenn es in HA oder in unserer Datei steht; fehlt es in
 HA, ist ``exists`` ``False`` und die HA-Member sind leer. Für die Infos
-ist der SaveLoadAdapter die Factory (3.5). Lehnt HA ab (``ValueError``),
-wird daraus ``ErrorSource("ha_rejected")`` (1.10).
+ist der SaveLoadAdapter die Factory. Lehnt HA ab (``ValueError``),
+wird daraus ``ErrorSource("ha_rejected")``.
 """
 
 import logging
@@ -34,7 +34,7 @@ type _InfoValue = Callable[[DeviceEntry], str | None]
 
 
 class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
-    """Lädt und speichert Geräte aus HAs DeviceRegistry und unserer Datei (Class Scheme.md, 2.1, 3.2)."""
+    """Lädt und speichert Geräte aus HAs DeviceRegistry und unserer Datei."""
 
     # member
     # region
@@ -99,9 +99,9 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
 
     @override
     def apply_overridden(self, device: ItemDevice) -> bool:
-        """Soll gegen Ist (3.14.3): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
+        """Soll gegen Ist (E20): jede überschriebene Info, die in HA abweicht, nach HA schreiben.
         Nötig, wenn eine Integration Werte gesetzt haben kann; sonst schreibt ``save()`` nur Geändertes.
-        ``True``, wenn etwas geschrieben wurde. Aufgegebene Geräte (3.14.2) bleiben, wie sie sind.
+        ``True``, wenn etwas geschrieben wurde. Aufgegebene Geräte (E35) bleiben, wie sie sind.
         """
         entry = self._device_registry.async_get(device.id)
         if entry is None or self._conflict_guard.is_given_up(conflict_key(device.id)): return False
@@ -145,7 +145,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
 
     @override
     def _write(self, item: ItemDevice) -> None:
-        """Erst HA, dann unsere Datei (1.9); in HA nur, wenn es das Gerät dort gibt."""
+        """Erst HA, dann unsere Datei (E7); in HA nur, wenn es das Gerät dort gibt."""
         ha_values: dict[str, Any] = {self._HA_ARGUMENT[key]: _ha_value(value)
                                      for key, value in item.changes(EnumMemberSource.HA).items()}
         file_values = item.changes_json(EnumMemberSource.DM)
@@ -208,7 +208,9 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
                           serial_number=infos[DeviceMemberKey.SERIAL_NUMBER])
 
     def _integration_of(self, entry: DeviceEntry) -> str | None:
-        """Name der Haupt-Integration (``domain`` ihres Integrationseintrags)."""
+        """Name der Haupt-Integration (``domain`` ihres Integrationseintrags).
+        Am Gerät steht nur die ID dieses Eintrags, den Namen kennt erst ``ConfigEntries``.
+        """
         if entry.config_entry_id is None: return None
         config_entry = self._config_entries.async_get_entry(entry.config_entry_id)
         return None if config_entry is None else config_entry.domain
@@ -219,7 +221,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
               key: MemberKey[Info],
               *,
               is_own: bool) -> Info:
-        """Factory (3.5): eigenes Gerät → ``InfoOwn``, Sollwert in der Datei → ``InfoOverridden``, sonst Integration.
+        """Factory: eigenes Gerät → ``InfoOwn``, Sollwert in der Datei → ``InfoOverridden``, sonst Integration.
         Eigene Geräte haben nie einen Sollwert in der Datei.
         """
         value = None if entry is None else self._INFO_VALUE[key](entry)
@@ -230,7 +232,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
 
 
 def conflict_key(device_id: str) -> str:
-    """Schlüssel des Geräts im ``ConflictGuard`` (3.14.2)."""
+    """Schlüssel des Geräts im ``ConflictGuard``."""
     return f"device:{device_id}"
 
 

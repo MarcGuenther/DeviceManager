@@ -1,4 +1,4 @@
-"""Gleicht die gepflegten Labels in HA an Einstellungen und Zuordnungen an (Class Scheme.md, 2.8.2, 3.8).
+"""Gleicht die gepflegten Labels in HA an Einstellungen und Zuordnungen an.
 Reihenfolge: aufräumen, Ungewünschte weg, Namen, Fehlende anlegen, Aussehen, Geräte.
 Aufräumen (Schritt 0): Einträge ohne Label in HA (gelöscht, während der
 Device Manager nicht lief) verschwinden still; das Label wird danach neu
@@ -35,7 +35,7 @@ type _Target = tuple[EnumManagedLabelKind, str]
 
 
 class SyncLabel(Sync):
-    """Gleicht die gepflegten Labels in HA an Einstellungen und Zuordnungen an (Class Scheme.md, 2.8.2, 3.8)."""
+    """Gleicht die gepflegten Labels in HA an Einstellungen und Zuordnungen an."""
 
     # member
     # region
@@ -202,7 +202,9 @@ class SyncLabel(Sync):
                 names: dict[_Target, str],
                 managed: dict[_Target, ItemLabel],
                 labels: dict[str, ItemLabel]) -> None:
-        """Selbst angelegte umbenennen; hält ein anderes unserer Labels den Namen, erst dieses auf einen Platzhalter."""
+        """Selbst angelegte umbenennen; hält ein anderes unserer Labels den Namen, erst dieses auf einen Platzhalter,
+        weil HA einen vergebenen Namen ablehnt.
+        """
         own = {target: managed[target] for target in names if target in managed}
         for target, name in names.items():
             label = own.get(target)

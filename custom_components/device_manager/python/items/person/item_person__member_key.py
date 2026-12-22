@@ -1,4 +1,4 @@
-"""Schlüssel der Member einer Person (Class Scheme.md, 2.7).
+"""Schlüssel der Member einer Person.
 HA-Member nur lesbar (``MemberKey``), DM-Member frei setzbar.
 """
 
@@ -8,7 +8,7 @@ from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
 
 class PersonMemberKey:
-    """Schlüssel der Member einer Person (Class Scheme.md, 2.7)."""
+    """Schlüssel der Member einer Person."""
 
     # member
     # region

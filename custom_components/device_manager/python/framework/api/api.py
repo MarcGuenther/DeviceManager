@@ -1,4 +1,4 @@
-"""Basis der Eingänge für Panel-Befehle (Class Scheme.md, 1.12, 3.10).
+"""Basis der Eingänge für Panel-Befehle.
 Übersetzt WebSocket-Befehle in Service-Aufrufe (C#: ASP.NET-Controller).
 Entscheidet nichts und ändert nichts selbst. Den Service bekommt jede
 Ableitung per Konstruktor, je Befehl eine Methode mit ``@command``.
@@ -13,13 +13,13 @@ from .connection import Connection, Msg
 
 
 class Api(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitungen liefern die Befehle
-    """Basis der Eingänge für Panel-Befehle (Class Scheme.md, 1.12, 3.10)."""
+    """Basis der Eingänge für Panel-Befehle."""
 
     # methods
     # region
     async def _answer(self, connection: Connection, msg: Msg, call: Callable[[], Awaitable[JsonValueType]]) -> None:
         """Aufruf ausführen und das Ergebnis senden; bei ``Error`` Code und Text.
-        Programmfehler werden nicht gefangen (1.10).
+        Programmfehler werden nicht gefangen (E9).
         """
         try:
             result = await call()

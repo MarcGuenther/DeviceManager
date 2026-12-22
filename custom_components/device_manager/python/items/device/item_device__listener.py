@@ -1,4 +1,4 @@
-"""Hört auf Änderungen an HAs Geräten (Class Scheme.md, 1.12, 2.1.5, 3.11).
+"""Hört auf Änderungen an HAs Geräten.
 ``remove`` → ``handle_removed``, ``create`` → ``handle_returned``,
 ``update`` mit ``area_id`` → ``handle_area_changed``, mit Info-Schlüsseln → ``handle_info_changed``.
 HA meldet in ``changes`` die alten Werte der geänderten Schlüssel; die
@@ -15,7 +15,7 @@ from .item_device__service import ServiceDevice
 
 
 class ListenerDevice(Listener):
-    """Hört auf Änderungen an HAs Geräten (Class Scheme.md, 1.12, 2.1.5, 3.11)."""
+    """Hört auf Änderungen an HAs Geräten."""
 
     # member
     # region

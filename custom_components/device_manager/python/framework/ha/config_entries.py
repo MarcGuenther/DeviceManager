@@ -1,4 +1,4 @@
-"""Was wir von HAs ``ConfigEntries`` brauchen (Class Scheme.md, 2.1, 3.2).
+"""Was wir von HAs ``ConfigEntries`` brauchen.
 Strukturelles Interface (C#: ``interface IConfigEntries``).
 HAs ``hass.config_entries`` erfüllt es ohne zu erben.
 """
@@ -9,7 +9,7 @@ from .config_entry import ConfigEntry
 
 
 class ConfigEntries(Protocol):
-    """Was wir von HAs ``ConfigEntries`` brauchen (Class Scheme.md, 2.1, 3.2)."""
+    """Was wir von HAs ``ConfigEntries`` brauchen."""
 
     # methods
     # region

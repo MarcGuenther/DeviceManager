@@ -1,4 +1,4 @@
-"""Was wir von HAs ``FloorRegistry`` brauchen (Class Scheme.md, 2.6).
+"""Was wir von HAs ``FloorRegistry`` brauchen.
 Strukturelles Interface (C#: ``interface IFloorRegistry``).
 HAs ``floor_registry.async_get(hass)`` erfüllt es ohne zu erben. Die
 ``async_``-Methoden sind in HA synchron (``@callback``), nur ohne ``await``
@@ -13,7 +13,7 @@ from .floor_entry import FloorEntry
 
 
 class FloorRegistry(Protocol):
-    """Was wir von HAs ``FloorRegistry`` brauchen (Class Scheme.md, 2.6)."""
+    """Was wir von HAs ``FloorRegistry`` brauchen."""
 
     # methods
     # region

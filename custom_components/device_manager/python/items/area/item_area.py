@@ -1,5 +1,5 @@
-"""Ein Bereich aus HA (Class Scheme.md, 2.5).
-Alle Member stammen aus HA; auch der HA-Bereich eines Unterbereichs ist ein ``ItemArea`` (2.5.1).
+"""Ein Bereich aus HA.
+Alle Member stammen aus HA; auch der HA-Bereich eines Unterbereichs ist ein ``ItemArea``.
 """
 
 from ...framework.item import Item
@@ -8,7 +8,7 @@ from .item_area__member_key import AreaMemberKey
 
 
 class ItemArea(Item):
-    """Ein Bereich aus HA (Class Scheme.md, 2.5)."""
+    """Ein Bereich aus HA."""
 
     # member
     # region

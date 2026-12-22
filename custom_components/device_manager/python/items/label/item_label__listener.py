@@ -1,4 +1,4 @@
-"""Hört auf gelöschte Labels in HA (Class Scheme.md, 1.12, 2.8.3, 3.11).
+"""Hört auf gelöschte Labels in HA.
 Label gelöscht → verzögert ``ServiceLabel.handle_removed(label_id)``.
 Verzögert, damit HA das Löschen fertig hat (auch an den Geräten), bevor
 ``SyncLabel`` das gepflegte Label neu anlegt. Anlegen und Ändern bleiben
@@ -14,7 +14,7 @@ from .item_label__service import ServiceLabel
 
 
 class ListenerLabel(Listener):
-    """Hört auf gelöschte Labels in HA (Class Scheme.md, 1.12, 2.8.3, 3.11)."""
+    """Hört auf gelöschte Labels in HA."""
 
     # member
     # region

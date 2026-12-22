@@ -1,4 +1,4 @@
-"""Eingänge für Panel-Befehle (Class Scheme.md, 3.10)."""
+"""Eingänge für Panel-Befehle."""
 
 from .api import Api
 from .api_command import Optional, Schema, api_commands, command

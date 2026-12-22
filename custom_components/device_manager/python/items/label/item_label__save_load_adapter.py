@@ -1,9 +1,9 @@
-"""Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels`` (Class Scheme.md, 2.8, 3.1).
+"""Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels``.
 Quellen: HAs LabelRegistry (lesen und schreiben) und Abschnitt ``managed_labels``.
 Einen Eintrag in unserer Datei gibt es nur für gepflegte Labels, mit allen
 drei DM-Membern; fehlt er, ist das Label normal. Lehnt HA ab
 (``ValueError``, z. B. Name vergeben), wird daraus
-``ErrorSource("ha_rejected")`` (1.10).
+``ErrorSource("ha_rejected")``.
 """
 
 from typing import Final, override
@@ -21,7 +21,7 @@ from .item_label__member_key import LabelMemberKey
 
 
 class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
-    """Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels`` (Class Scheme.md, 2.8, 3.1)."""
+    """Lädt und speichert Labels in HAs LabelRegistry und Abschnitt ``managed_labels``."""
 
     # member
     # region

@@ -1,4 +1,4 @@
-"""Ein Unterbereich, den es nur im Device Manager gibt (Class Scheme.md, 2.5)."""
+"""Ein Unterbereich, den es nur im Device Manager gibt."""
 
 from typing import Final
 
@@ -11,7 +11,7 @@ from .item_sub_area__member_key import SubAreaMemberKey
 
 
 class ItemSubArea(Item):
-    """Ein Unterbereich, den es nur im Device Manager gibt (Class Scheme.md, 2.5)."""
+    """Ein Unterbereich, den es nur im Device Manager gibt."""
 
     # member
     # region
@@ -38,9 +38,9 @@ class ItemSubArea(Item):
                  icon: str | None,
                  color: str | None,
                  ha_name: str | None) -> None:
-        """``id`` ist in allen Modi unsere eigene ID; bei älteren Einträgen gleicht sie der ID des HA-Bereichs (2.5.1).
+        """``id`` ist in allen Modi unsere eigene ID; bei älteren Einträgen gleicht sie der ID des HA-Bereichs (E29).
         ``ha_area_id`` zeigt auf den eigenen HA-Bereich (Modi ``prefixed``, ``own_name``), ``ha_name`` ist der
-        Name, den wir dort zuletzt gesetzt haben (2.5.3).
+        Name, den wir dort zuletzt gesetzt haben (E33).
         """
         super().__init__(id=id)
         self._add_member(SubAreaMemberKey.PARENT_ID, parent_id, CONVERTER_JSON_STR)

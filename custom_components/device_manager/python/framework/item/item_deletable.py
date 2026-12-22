@@ -1,4 +1,4 @@
-"""Item aus HA, dessen Daten bei uns das Löschen in HA eine Zeit lang überleben (Class Scheme.md, 3.4)."""
+"""Item aus HA, dessen Daten bei uns das Löschen in HA eine Zeit lang überleben."""
 
 from datetime import datetime, timedelta
 from typing import Final
@@ -10,14 +10,16 @@ from .member_key import MemberKey
 
 
 class ItemDeletable(Item):  # noqa: B024 – abstrakt ohne abstrakte Methode, nur Ableitungen werden erzeugt
-    """Item aus HA, dessen Daten bei uns das Löschen in HA eine Zeit lang überleben (Class Scheme.md, 3.4)."""
+    """Item aus HA, dessen Daten bei uns das Löschen in HA eine Zeit lang überleben."""
 
     # member
     # region
     DELETED_KEEP_DAYS: Final = 30
     """So viele Tage bleiben unsere Daten nach dem Löschen in HA erhalten."""
     DELETED_AT: Final = MemberKey[datetime | None](source=EnumMemberSource.DM, name="deleted_at")
-    """Zeitpunkt, zu dem wir bemerkt haben, dass der Eintrag in HA fehlt; ``None`` = vorhanden."""
+    """Zeitpunkt, zu dem wir bemerkt haben, dass der Eintrag in HA fehlt; ``None`` = vorhanden.
+    Es gibt nur diesen einen Schlüssel; die Ableitungen verweisen auf dasselbe Objekt.
+    """
     # endregion
 
     # getter

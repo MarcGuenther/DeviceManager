@@ -1,5 +1,5 @@
-"""Ändert Bereiche und Unterbereiche, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.5, 3.3).
-Haupt- und Unterbereiche; die Folgen in HA (Namen, Etage, Geräte) zieht ``SyncArea`` nach (2.5.4).
+"""Ändert Bereiche und Unterbereiche, jede Änderung im Rahmen von ``_run``.
+Haupt- und Unterbereiche; die Folgen in HA (Namen, Etage, Geräte) zieht ``SyncArea`` nach.
 """
 
 import asyncio
@@ -26,7 +26,7 @@ from .item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
 
 
 class ServiceArea(Service):
-    """Ändert Bereiche und Unterbereiche, jede Änderung im Rahmen von ``_run`` (Class Scheme.md, 2.5, 3.3)."""
+    """Ändert Bereiche und Unterbereiche, jede Änderung im Rahmen von ``_run``."""
 
     # member
     # region
@@ -146,7 +146,7 @@ class ServiceArea(Service):
         await self._run(work)
 
     async def handle_changed(self, ha_area_id: str) -> None:
-        """Bereich in HA angelegt oder geändert; ein Umbenennen in HA übernehmen (2.5.3)."""
+        """Bereich in HA angelegt oder geändert; ein Umbenennen in HA übernehmen (E33)."""
         async def work() -> None:
             sub_area = self._save_load_adapter_sub_area.find_by_ha_area(ha_area_id)
             if sub_area is None or not self._save_load_adapter_area.exists(ha_area_id): return
@@ -191,7 +191,9 @@ class ServiceArea(Service):
         self._save_load_adapter_sub_area.save(sub_area)
 
     def _move_main(self, area: ItemArea, parent_id: str | None, values: dict[str, JsonValueType]) -> None:
-        """Hauptbereich wird Unterbereich von ``parent_id``; ``None`` wechselt nur die Etage."""
+        """Hauptbereich wird Unterbereich von ``parent_id``; ``None`` wechselt nur die Etage.
+        Seine Geräte bekommen ``SUB_AREA_ID``, sonst verlören sie im Modus ``label`` ihren Bereich.
+        """
         if parent_id is None:
             if AreaMemberKey.FLOOR_ID.name in values:
                 area.set(AreaMemberKey.FLOOR_ID, self._floor_from(values))

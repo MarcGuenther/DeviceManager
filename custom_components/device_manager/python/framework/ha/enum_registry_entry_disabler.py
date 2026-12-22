@@ -1,4 +1,4 @@
-"""Wer eine Entität in HA deaktiviert hat (Class Scheme.md, 2.3).
+"""Wer eine Entität in HA deaktiviert hat.
 Abbild von HAs ``RegistryEntryDisabler`` (Entitäten); HA nimmt den Wert wie Text an.
 Bewusste Abweichung: ``UNKNOWN`` gibt es in HA nicht (Tolerant Reader).
 """
@@ -7,7 +7,7 @@ from enum import StrEnum
 
 
 class EnumRegistryEntryDisabler(StrEnum):
-    """Wer eine Entität in HA deaktiviert hat (Class Scheme.md, 2.3)."""
+    """Wer eine Entität in HA deaktiviert hat."""
 
     # member
     # region

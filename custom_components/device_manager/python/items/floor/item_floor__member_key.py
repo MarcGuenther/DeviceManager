@@ -1,4 +1,4 @@
-"""Schlüssel der Member einer Etage (Class Scheme.md, 2.6).
+"""Schlüssel der Member einer Etage.
 Nur HA-Member; ``NAME`` hat Regeln und ändert sich nur über ``ItemFloor.rename()``.
 """
 
@@ -8,7 +8,7 @@ from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
 
 class FloorMemberKey:
-    """Schlüssel der Member einer Etage (Class Scheme.md, 2.6)."""
+    """Schlüssel der Member einer Etage."""
 
     # member
     # region

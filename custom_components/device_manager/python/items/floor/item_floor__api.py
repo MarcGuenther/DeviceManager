@@ -1,4 +1,4 @@
-"""Panel-Befehle für Etagen (Class Scheme.md, 2.6, 3.10).
+"""Panel-Befehle für Etagen.
 ``floor/create``, ``floor/update``, ``floor/delete``.
 Die Schemas sind vorerst einfache Dictionaries (``voluptuous`` fehlt ohne
 HA); bei der Anmeldung in HA werden sie zu ``vol.Required``/``vol.Optional``.
@@ -12,7 +12,7 @@ from .item_floor__service import ServiceFloor
 
 
 class ApiFloor(Api):
-    """Panel-Befehle für Etagen (Class Scheme.md, 2.6, 3.10)."""
+    """Panel-Befehle für Etagen."""
 
     # new
     # region

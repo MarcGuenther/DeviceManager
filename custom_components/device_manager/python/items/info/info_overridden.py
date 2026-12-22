@@ -1,4 +1,4 @@
-"""Info eines fremden Geräts, überschrieben (Class Scheme.md, 3.5).
+"""Info eines fremden Geräts, überschrieben.
 ``value`` ist der Sollwert, ``original`` der Wert der Integration.
 """
 
@@ -11,7 +11,7 @@ from .info import Info
 
 @dataclass(frozen=True, slots=True)
 class InfoOverridden(Info):
-    """Info eines fremden Geräts, überschrieben (Class Scheme.md, 3.5)."""
+    """Info eines fremden Geräts, überschrieben."""
 
     # member
     # region

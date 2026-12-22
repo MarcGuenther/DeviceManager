@@ -1,4 +1,4 @@
-"""Was wir von HAs ``StateMachine`` (``hass.states``) brauchen (Class Scheme.md, 2.7).
+"""Was wir von HAs ``StateMachine`` (``hass.states``) brauchen.
 Strukturelles Interface (C#: ``interface IStateMachine``).
 ``hass.states`` erfüllt es ohne zu erben und wird direkt übergeben;
 Tests übergeben eine Test-StateMachine. ``Sequence`` statt ``list``, weil
@@ -12,7 +12,7 @@ from .state import State
 
 
 class StateMachine(Protocol):
-    """Was wir von HAs ``StateMachine`` (``hass.states``) brauchen (Class Scheme.md, 2.7)."""
+    """Was wir von HAs ``StateMachine`` (``hass.states``) brauchen."""
 
     # methods
     # region

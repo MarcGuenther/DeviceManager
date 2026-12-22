@@ -1,4 +1,7 @@
-"""Schlüssel der Member einer Kategorie (Class Scheme.md, 2.4)."""
+"""Schlüssel der Member einer Kategorie.
+``POSITION`` hält die Reihenfolge, weil unsere Datei Einträge nach ID ordnet und keine Listen kennt.
+Je Ansicht ein ``OFFER_…`` statt eines Wörterbuchs: So zählt jeder Wert für sich als geändert.
+"""
 
 from typing import Final
 
@@ -6,7 +9,7 @@ from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
 
 class CategoryMemberKey:
-    """Schlüssel der Member einer Kategorie (Class Scheme.md, 2.4)."""
+    """Schlüssel der Member einer Kategorie."""
 
     # member
     # region

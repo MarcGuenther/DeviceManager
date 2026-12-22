@@ -1,4 +1,4 @@
-"""SaveLoadAdapter für Items aus HA, deren Daten das Löschen in HA überleben (Class Scheme.md, 3.1)."""
+"""SaveLoadAdapter für Items aus HA, deren Daten das Löschen in HA überleben."""
 
 from abc import abstractmethod
 from typing import Final, override
@@ -11,7 +11,7 @@ from .save_load_adapter import SaveLoadAdapter
 
 
 class SaveLoadAdapterDeletable[T: ItemDeletable, E](SaveLoadAdapter[T]):
-    """SaveLoadAdapter für Items aus HA, deren Daten das Löschen in HA überleben (Class Scheme.md, 3.1)."""
+    """SaveLoadAdapter für Items aus HA, deren Daten das Löschen in HA überleben."""
 
     # new
     # region
@@ -34,7 +34,7 @@ class SaveLoadAdapterDeletable[T: ItemDeletable, E](SaveLoadAdapter[T]):
 
     @abstractmethod
     def apply_overridden(self, item: T) -> bool:
-        """Soll gegen Ist (3.14.3); ``True``, wenn etwas nach HA geschrieben wurde."""
+        """Soll gegen Ist (E20); ``True``, wenn etwas nach HA geschrieben wurde."""
 
     @override
     def _read(self, id: str) -> T:

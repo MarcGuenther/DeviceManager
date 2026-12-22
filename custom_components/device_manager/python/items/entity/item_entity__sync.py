@@ -1,8 +1,8 @@
-"""Hängt Entitäten an das Gerät, an das sie nach der Regel gehören (Class Scheme.md, 2.3.5, 3.8).
+"""Hängt Entitäten an das Gerät, an das sie nach der Regel gehören.
 Soll gegen Ist in jedem Durchlauf, auch für später angelegte Entitäten.
 Jede nicht festgehaltene Entität in HA: Ist ihr Original-Gerät
-zusammengefasst → an das Ziel, sonst zurück ans Original. Aufgegebene
-Entitäten (3.14.2) bleiben, wie sie sind.
+zusammengefasst → an das Ziel, sonst zurück ans Original (E31). Aufgegebene
+Entitäten (E35) bleiben, wie sie sind.
 """
 
 from typing import Final, override
@@ -16,7 +16,7 @@ from .item_entity__save_load_adapter import SaveLoadAdapterEntity, conflict_key
 
 
 class SyncEntity(Sync):
-    """Hängt Entitäten an das Gerät, an das sie nach der Regel gehören (Class Scheme.md, 2.3.5, 3.8)."""
+    """Hängt Entitäten an das Gerät, an das sie nach der Regel gehören."""
 
     # new
     # region

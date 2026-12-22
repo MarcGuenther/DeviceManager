@@ -1,4 +1,4 @@
-"""Converter für ``int | None`` (Class Scheme.md, 3.7).
+"""Converter für ``int | None``.
 ``int | None`` als Zahl oder ``null`` (C#: ``int?``); Kommazahlen und Wahrheitswerte sind ungültig.
 """
 
@@ -9,7 +9,7 @@ from .json_value_type import JsonValueType
 
 
 class ConverterJsonIntNullable(ConverterJson[int | None]):
-    """Converter für ``int | None`` (Class Scheme.md, 3.7)."""
+    """Converter für ``int | None``."""
 
     # methods
     # region

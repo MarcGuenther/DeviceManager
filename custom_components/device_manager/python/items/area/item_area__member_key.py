@@ -1,4 +1,4 @@
-"""Schlüssel der Member eines Bereichs (Class Scheme.md, 2.5).
+"""Schlüssel der Member eines Bereichs.
 Nur HA-Member; ``NAME`` hat Regeln und ändert sich nur über ``ItemArea.rename()``.
 """
 
@@ -8,7 +8,7 @@ from ...framework.item import EnumMemberSource, MemberKey, MemberKeySettable
 
 
 class AreaMemberKey:
-    """Schlüssel der Member eines Bereichs (Class Scheme.md, 2.5)."""
+    """Schlüssel der Member eines Bereichs."""
 
     # member
     # region

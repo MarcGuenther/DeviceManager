@@ -1,4 +1,4 @@
-"""Panel-Befehle für Labels (Class Scheme.md, 2.8, 3.10).
+"""Panel-Befehle für Labels.
 ``label/create``, ``label/update``, ``label/delete``.
 Nimmt das heutige Format des Frontends an (flache Nachricht; fehlt ein
 Wert oder ist er ``null``, bleibt er; ``""`` entfernt ihn) und übersetzt
@@ -16,7 +16,7 @@ from .item_label__service import ServiceLabel
 
 
 class ApiLabel(Api):
-    """Panel-Befehle für Labels (Class Scheme.md, 2.8, 3.10)."""
+    """Panel-Befehle für Labels."""
 
     # member
     # region

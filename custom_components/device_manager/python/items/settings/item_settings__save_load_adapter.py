@@ -1,7 +1,7 @@
-"""Lädt und speichert die Einstellungen in unserer Datei (Class Scheme.md, 2.2, 3.1).
+"""Lädt und speichert die Einstellungen in unserer Datei.
 Einzige Quelle: Eintrag ``main`` im Abschnitt ``settings``.
 Den Eintrag gibt es immer: Fehlt er oder ein Schlüssel, gilt der
-Standardwert (in der Datei stehen nur Abweichungen, 3.9).
+Standardwert (in der Datei stehen nur Abweichungen).
 """
 
 from typing import Final, override
@@ -17,7 +17,7 @@ from .item_settings__member_key import SettingsMemberKey
 
 
 class SaveLoadAdapterSettings(SaveLoadAdapter[ItemSettings]):
-    """Lädt und speichert die Einstellungen in unserer Datei (Class Scheme.md, 2.2, 3.1)."""
+    """Lädt und speichert die Einstellungen in unserer Datei."""
 
     # member
     # region

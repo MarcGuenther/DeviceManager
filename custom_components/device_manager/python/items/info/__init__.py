@@ -1,4 +1,4 @@
-"""Infos, von mehreren Items genutzt (Class Scheme.md, 3.5)."""
+"""Infos, von mehreren Items genutzt."""
 
 from .converter_json_info import CONVERTER_JSON_INFO, ConverterJsonInfo
 from .info import Info

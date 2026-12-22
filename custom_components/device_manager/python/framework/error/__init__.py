@@ -1,4 +1,4 @@
-"""Fehlerklassen (Class Scheme.md, 1.10)."""
+"""Fehlerklassen."""
 
 from .error import Error
 from .error_not_found import ErrorNotFound

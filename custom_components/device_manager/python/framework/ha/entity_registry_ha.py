@@ -1,4 +1,4 @@
-"""``EntityRegistry`` über HAs Entitäten-Registry (Class Scheme.md, 2.3, 3.12).
+"""``EntityRegistry`` über HAs Entitäten-Registry.
 Nur mit HA prüfbar (Testebene 3); deshalb nicht im Paket exportiert.
 Erfüllt ``EntityRegistry`` ohne zu erben; reicht alles an HA weiter.
 Einzige Übersetzung: HA verlangt für ``entity_category`` ein
@@ -17,7 +17,7 @@ from .entity_entry import EntityEntry
 
 
 class EntityRegistryHa:
-    """``EntityRegistry`` über HAs Entitäten-Registry (Class Scheme.md, 2.3, 3.12)."""
+    """``EntityRegistry`` über HAs Entitäten-Registry."""
 
     # getter
     # region

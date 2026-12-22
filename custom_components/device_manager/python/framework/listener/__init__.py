@@ -1,4 +1,4 @@
-"""Eingänge für HA-Events (Class Scheme.md, 3.11)."""
+"""Eingänge für HA-Events."""
 
 from .listener import Listener
 from .listener_system import Listen, ListenerSystem

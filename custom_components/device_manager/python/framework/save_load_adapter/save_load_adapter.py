@@ -1,4 +1,4 @@
-"""Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1).
+"""Basis aller SaveLoadAdapter.
 Lädt und speichert eine Art von Item (C#: ``SaveLoadAdapter<T> where T : Item``).
 Bekommt seine Quellen per Konstruktor (Injection), hält keine Daten von
 Items. Laden und Speichern sind Schablonenmethoden: ``load()``,
@@ -17,7 +17,7 @@ _LOGGER: Final = logging.getLogger(__name__)
 
 
 class SaveLoadAdapter[T: Item](ABC):
-    """Basis aller SaveLoadAdapter (Class Scheme.md, 1.9, 3.1)."""
+    """Basis aller SaveLoadAdapter."""
 
     # member
     # region
