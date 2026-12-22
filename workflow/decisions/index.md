@@ -21,7 +21,6 @@ schema_version: 1.0
 - [E16 Drei Testebenen](0016-drei-testebenen.md) · general · Test, Testebene, pytest, check.ps1
 - [E17 Eigener JsonValueType bis zur Veröffentlichung](0017-eigener-jsonvaluetype-bis-zur-veroeffentlichung.md) · framework · JsonValueType, Home Assistant, Veröffentlichung, Test
 - [E18 Home Assistant bleibt Herr seiner Daten](0018-home-assistant-bleibt-herr-seiner-daten.md) · general · Home Assistant, fremde Daten, Label, Bereich, übernehmen
-- [E19 Gleiche Namen bekommen Zähler](0019-gleiche-namen-bekommen-zaehler.md) · items · Name, Zähler, Konflikt, Label, Bereich
 - [E20 Sollwerte nur bei fremder Änderung anwenden](0020-sollwerte-nur-bei-fremder-aenderung-anwenden.md) · items · Überschreiben, Sollwert, Soll gegen Ist, Info
 - [E21 Lieber Duplizierung als aufgeblähte Struktur](0021-lieber-duplizierung-als-aufgeblaehte-struktur.md) · general · Struktur, Basisklasse, Duplizierung, Mehrfachvererbung
 - [E22 Funktion mit Klassenkonstanten wird Methode](0022-funktion-mit-klassenkonstanten-wird-methode.md) · general · Modulfunktion, Methode, Konstante
@@ -29,3 +28,13 @@ schema_version: 1.0
 - [E24 Zustand der Ansicht im Browser](0024-zustand-der-ansicht-im-browser.md) · frontend · Ansicht, Klappzustand, localStorage, Panel
 - [E25 Version 1.0.0 nach Test in Home Assistant](0025-version-1-0-0-nach-test-in-home-assistant.md) · general · Version, Veröffentlichung, 1.0.0
 - [E26 DeviceManager und Konstanten direkt im Sprachordner](0026-devicemanager-und-konstanten-direkt-im-sprachordner.md) · framework, items, panel · Ordner, const.py, device_manager.py, Sprachordner, Composition Root
+- [E27 Gleiche Namen bekommen eine Ziffer ohne Klammern](0027-gleiche-namen-bekommen-eine-ziffer-ohne-klammern.md) · framework, items · Name, Zähler, Ziffer, Konflikt, Label, Bereich, Etage, Kategorie
+- [E28 Daten gelöschter Geräte bleiben 30 Tage](0028-daten-geloeschter-geraete-bleiben-30-tage.md) · framework, items · Gelöscht, Aufbewahrung, deleted_at, ItemDeletable, Gerät, Entität
+- [E29 Items über stabile IDs ansprechen](0029-items-ueber-stabile-ids-ansprechen.md) · items · ID, Geräte-ID, entity_id, Registry-ID, Unterbereich, Kennung
+- [E30 Höchstens eine Person je Gerät](0030-hoechstens-eine-person-je-geraet.md) · items · Person, Besitzer, Gerät, person_id
+- [E31 Zusammenfassen steht am Quellgerät](0031-zusammenfassen-steht-am-quellgeraet.md) · items · Zusammenfassen, merged_into_id, SyncEntity, Entität, device_pinned
+- [E32 Zugehörigkeit zum Unterbereich steht in unserer Datei](0032-zugehoerigkeit-zum-unterbereich-steht-in-unserer-datei.md) · items · Unterbereich, sub_area_id, SyncArea, Modus, Bereich
+- [E33 Umbenennen und Löschen von Unterbereichen in Home Assistant übernehmen](0033-umbenennen-und-loeschen-von-unterbereichen-in-home-assistant-uebernehmen.md) · items · Unterbereich, Umbenennen, Löschen, ha_name, Bereich
+- [E34 Gelöschtes gepflegtes Label wird wiederhergestellt](0034-geloeschtes-gepflegtes-label-wird-wiederhergestellt.md) · items · Label, gepflegt, SyncLabel, Notifier, Löschen
+- [E35 Bei ständigem Zurücksetzen gibt der Device Manager auf](0035-bei-staendigem-zuruecksetzen-gibt-der-device-manager-auf.md) · framework, items, panel · ConflictGuard, Konflikt, Hin und Her, Überschreiben, Device Tools
+- [E36 Löschen einer Kategorie erhält ihren Inhalt](0036-loeschen-einer-kategorie-erhaelt-ihren-inhalt.md) · items · Kategorie, Löschen, Unterkategorie, Nicht zugeordnet
