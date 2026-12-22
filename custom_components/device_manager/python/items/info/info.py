@@ -2,6 +2,8 @@
 Unveränderlich (C#: ``record``); eine Änderung liefert ein neues Objekt.
 Gleich sind zwei Infos nur bei gleicher Klasse und gleichen Werten, so
 erkennt ``Member.changed`` auch einen Wechsel der Klasse.
+Gerät und Entität behandeln ihre Infos absichtlich doppelt (E21); eine gemeinsame
+Basis lohnt erst bei einem dritten Item mit Infos.
 """
 
 from abc import ABC, abstractmethod

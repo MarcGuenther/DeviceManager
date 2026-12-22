@@ -3,7 +3,7 @@ Gleicht HA an unsere Daten an (Reconciliation).
 Ablauf: Soll ermitteln, Ist lesen, nur Unterschiede schreiben.
 Kein Eingang und kein eigener Rahmen: Ihn startet nur ``Service._run()``.
 Idempotent: Ein zweiter Lauf direkt danach ändert nichts.
-Fehler laufen nach oben durch; ins Log schreibt der Eingang.
+Fehler laufen nach oben durch bis zum Eingang.
 Die SaveLoadAdapter bekommt jede Ableitung per Konstruktor.
 """
 

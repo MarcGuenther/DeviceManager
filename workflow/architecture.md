@@ -51,7 +51,7 @@ Apis in items und panel weiter.
 - `Error` – Basis aller fachlichen Fehler
 - `ErrorNotFound` – Item gibt es nicht
 - `ErrorRelation` – Zusammenhang zwischen Items stimmt nicht
-- `ErrorRule` – Regel eines Items verletzt
+- `ErrorRule` – Eine Regel ist verletzt
 - `ErrorSource` – Eine Quelle lehnt ab
 
 ### framework/ha
