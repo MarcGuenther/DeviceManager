@@ -49,7 +49,7 @@ class Service(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitung
         Für Eingänge aus HA, deren Ereignis oft nur das Echo unserer eigenen
         Änderung ist: Dann tut die Work nichts, und alle Syncs wären umsonst.
         Braucht die fremde Änderung selbst die Syncs (z. B. der neue Name einer Person für ihr
-        Label), ist ``_run`` richtig, auch wenn die Work nichts tut.
+        Label), ist ``_run`` richtig, auch wenn die Work nichts tut (E37).
         """
         async with self._lock:
             start = time.monotonic()

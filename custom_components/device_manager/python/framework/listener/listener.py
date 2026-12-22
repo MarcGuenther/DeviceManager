@@ -63,7 +63,7 @@ class Listener(ABC):
 
     @staticmethod
     async def _guarded(call: Callable[[], Awaitable[None]]) -> None:
-        """Aufruf abwarten; ``Error`` als Warnung ins Log, Programmfehler laufen weiter (E9)."""
+        """Aufruf abwarten; ``Error`` als Warnung ins Log, Programmfehler laufen weiter (E38)."""
         try:
             await call()
         except Error as err:

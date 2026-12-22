@@ -11,8 +11,6 @@ schema_version: 1.0
 - [E6 Ordner und Dateien der Items](0006-ordner-und-dateien-der-items.md) · items, framework · Ordner, Datei, items, Import, Importzyklus
 - [E7 Erst prüfen, dann schreiben](0007-erst-pruefen-dann-schreiben.md) · framework, items · Speichern, Reihenfolge, Prüfung, Mehrfachauswahl
 - [E8 Ein Lock für alle Services](0008-ein-lock-fuer-alle-services.md) · framework · Lock, asyncio, Durchlauf, Nebenläufigkeit
-- [E9 Fehler als Exceptions, gefangen an den Eingängen](0009-fehler-als-exceptions-gefangen-an-den-eingaengen.md) · framework, items · Fehler, Exception, Error, Eingang
-- [E10 Rahmen um jede ändernde Methode](0010-rahmen-um-jede-aendernde-methode.md) · framework, items · Rahmen, Work, Execute-Around, Getter
 - [E11 Syncs gleichen Soll gegen Ist ab](0011-syncs-gleichen-soll-gegen-ist-ab.md) · framework, items · Sync, Abgleich, Soll, Ist, idempotent
 - [E12 Kein gezielter Abgleich](0012-kein-gezielter-abgleich.md) · framework · Sync, Abgleich, Laufzeit
 - [E13 Eingänge je Item](0013-eingaenge-je-item.md) · framework, items · Api, Listener, WebSocket, Event, Eingang
@@ -38,3 +36,5 @@ schema_version: 1.0
 - [E34 Gelöschtes gepflegtes Label wird wiederhergestellt](0034-geloeschtes-gepflegtes-label-wird-wiederhergestellt.md) · items · Label, gepflegt, SyncLabel, Notifier, Löschen
 - [E35 Bei ständigem Zurücksetzen gibt der Device Manager auf](0035-bei-staendigem-zuruecksetzen-gibt-der-device-manager-auf.md) · framework, items, panel · ConflictGuard, Konflikt, Hin und Her, Überschreiben, Device Tools
 - [E36 Löschen einer Kategorie erhält ihren Inhalt](0036-loeschen-einer-kategorie-erhaelt-ihren-inhalt.md) · items · Kategorie, Löschen, Unterkategorie, Nicht zugeordnet
+- [E37 Rahmen mit Abgleich nur wenn nötig](0037-rahmen-mit-abgleich-nur-wenn-noetig.md) · framework, items · Rahmen, Work, Execute-Around, Getter, Abgleich, Event
+- [E38 Fehlerklasse sagt was verletzt ist](0038-fehlerklasse-sagt-was-verletzt-ist.md) · framework, items · Fehler, Exception, Error, ErrorRule, Eingang

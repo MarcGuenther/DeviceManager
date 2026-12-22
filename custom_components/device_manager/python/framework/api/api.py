@@ -19,7 +19,7 @@ class Api(ABC):  # noqa: B024 – abstrakt ohne abstrakte Methode, Ableitungen l
     # region
     async def _answer(self, connection: Connection, msg: Msg, call: Callable[[], Awaitable[JsonValueType]]) -> None:
         """Aufruf ausführen und das Ergebnis senden; bei ``Error`` Code und Text.
-        Programmfehler werden nicht gefangen (E9).
+        Programmfehler werden nicht gefangen (E38).
         """
         try:
             result = await call()
