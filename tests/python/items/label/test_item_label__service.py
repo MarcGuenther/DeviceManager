@@ -1,4 +1,4 @@
-"""Tests für ServiceLabel, ApiLabel und ListenerLabel (Class Scheme.md, 2.8).
+"""Tests für ServiceLabel, ApiLabel und ListenerLabel.
 
 Test-LabelRegistry aus ``test_item_label``, Test-StateMachine aus
 ``test_item_person``, Test-Notifier, -Verbindung und -Bus aus den

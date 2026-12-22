@@ -1,4 +1,4 @@
-"""Tests für ItemDeletable (Class Scheme.md, 3.4)."""
+"""Tests für ItemDeletable."""
 
 from datetime import UTC, datetime, timedelta
 

@@ -1,4 +1,4 @@
-"""Tests für die Schablonenmethoden des SaveLoadAdapters (Class Scheme.md, 3.1)."""
+"""Tests für die Schablonenmethoden des SaveLoadAdapters."""
 
 from typing import Final, override
 

@@ -1,4 +1,4 @@
-"""Tests für ServiceCategory und ApiCategory (Class Scheme.md, 2.4).
+"""Tests für ServiceCategory und ApiCategory.
 
 Test-Fakes für Geräte aus ``test_item_device__save_load_adapter``, Test-Verbindung aus ``test_item_floor__service``.
 """

@@ -1,4 +1,4 @@
-"""Tests für ItemPerson und SaveLoadAdapterPerson (Class Scheme.md, 2.7).
+"""Tests für ItemPerson und SaveLoadAdapterPerson.
 
 ``source_file`` ist die Fixture aus ``tests/conftest.py``; HA ersetzt eine
 Test-StateMachine, die das Protocol ``StateMachine`` strukturell erfüllt.

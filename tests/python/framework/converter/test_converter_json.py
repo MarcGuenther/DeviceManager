@@ -1,4 +1,4 @@
-"""Tests für die Converter hin und zurück (Class Scheme.md, 3.7)."""
+"""Tests für die Converter hin und zurück."""
 
 from datetime import UTC, datetime
 from enum import StrEnum

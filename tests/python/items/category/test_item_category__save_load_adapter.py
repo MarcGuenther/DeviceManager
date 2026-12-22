@@ -1,4 +1,4 @@
-"""Tests für SaveLoadAdapterCategory gegen ein echtes SourceFile (Class Scheme.md, 2.4, 3.9).
+"""Tests für SaveLoadAdapterCategory gegen ein echtes SourceFile.
 
 ``source_file`` ist die Fixture aus ``tests/conftest.py``.
 """

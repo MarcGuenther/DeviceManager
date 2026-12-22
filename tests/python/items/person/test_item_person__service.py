@@ -1,4 +1,4 @@
-"""Tests für ServicePerson, SyncPerson, ApiPerson und ListenerPerson (Class Scheme.md, 2.7).
+"""Tests für ServicePerson, SyncPerson, ApiPerson und ListenerPerson.
 
 Test-StateMachine aus ``test_item_person``, Geräte-Fakes aus ``test_item_device__save_load_adapter``,
 Test-Verbindung und Test-Bus aus ``test_item_floor__service``.

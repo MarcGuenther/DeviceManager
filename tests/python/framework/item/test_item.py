@@ -1,4 +1,4 @@
-"""Tests für Item, MemberKey und MemberKeySettable (Class Scheme.md, 3.4)."""
+"""Tests für Item, MemberKey und MemberKeySettable."""
 
 from typing import Final
 

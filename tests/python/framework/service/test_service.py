@@ -1,4 +1,4 @@
-"""Tests für den Rahmen von Service und Sync (Class Scheme.md, 1.11, 3.3, 3.8)."""
+"""Tests für den Rahmen von Service und Sync."""
 
 import asyncio
 

@@ -1,4 +1,4 @@
-"""Tests für MigrationVersion2 (Class Scheme.md, 3.9.1) mit Beispieldateien aus ``tests/fixtures``."""
+"""Tests für MigrationVersion2 mit Beispieldateien aus ``tests/fixtures``."""
 
 import copy
 import json

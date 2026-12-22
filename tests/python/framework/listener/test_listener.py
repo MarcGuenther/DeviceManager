@@ -1,4 +1,4 @@
-"""Tests für Listener (Class Scheme.md, 3.11)."""
+"""Tests für Listener."""
 
 import asyncio
 import logging

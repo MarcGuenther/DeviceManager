@@ -1,4 +1,4 @@
-"""Tests für ServiceDeletable mit SaveLoadAdapterDeletable (Class Scheme.md, 3.1, 3.3)."""
+"""Tests für ServiceDeletable mit SaveLoadAdapterDeletable."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta

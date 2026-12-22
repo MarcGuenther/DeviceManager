@@ -1,4 +1,4 @@
-"""Tests für die Fehlerklassen (Class Scheme.md, 1.10)."""
+"""Tests für die Fehlerklassen."""
 
 import pytest
 

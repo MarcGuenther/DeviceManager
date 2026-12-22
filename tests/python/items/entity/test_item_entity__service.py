@@ -1,4 +1,4 @@
-"""Tests für ServiceEntity, SyncEntity, ApiEntity und ListenerEntity (Class Scheme.md, 2.3)."""
+"""Tests für ServiceEntity, SyncEntity, ApiEntity und ListenerEntity."""
 
 import asyncio
 from collections.abc import Coroutine
@@ -160,7 +160,7 @@ async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_fi
 
 
 async def test_integration_resets_to_known_original_target_goes_back(source_file: SourceFile) -> None:
-    """Shelly setzt beim Neuladen ``device_id`` wieder auf sein Gerät, das schon das Original ist (3.14.3)."""
+    """Shelly setzt beim Neuladen ``device_id`` wieder auf sein Gerät, das schon das Original ist (E20)."""
     setup = Setup(source_file)
     await setup.service.move(["sensor.temp"], "own1")
     setup.registry.entities["sensor.temp"] = replace(setup.registry.entities["sensor.temp"], device_id="hue1")

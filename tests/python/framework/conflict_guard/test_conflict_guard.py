@@ -1,4 +1,4 @@
-"""Tests für TimestampHistory und ConflictGuard (Class Scheme.md, 3.14)."""
+"""Tests für TimestampHistory und ConflictGuard."""
 
 from custom_components.device_manager.python.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.python.framework.timestamp_history import TimestampHistory

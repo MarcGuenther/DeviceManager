@@ -1,4 +1,4 @@
-"""Tests für ServiceArea, SyncArea, ApiArea und ListenerArea (Class Scheme.md, 2.5).
+"""Tests für ServiceArea, SyncArea, ApiArea und ListenerArea.
 
 Test-Registries aus ``test_item_area``, ``test_item_floor`` und ``test_item_device__save_load_adapter``,
 Test-Verbindung und Test-Bus aus ``test_item_floor__service``.

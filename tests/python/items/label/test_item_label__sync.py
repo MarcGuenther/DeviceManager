@@ -1,4 +1,4 @@
-"""Tests für SyncLabel (Class Scheme.md, 2.8.2).
+"""Tests für SyncLabel.
 
 Test-Registries aus ``test_item_label``, ``test_item_person`` und
 ``test_item_device__save_load_adapter``.

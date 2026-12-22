@@ -1,4 +1,4 @@
-"""Tests für ItemEntity und SaveLoadAdapterEntity (Class Scheme.md, 2.3).
+"""Tests für ItemEntity und SaveLoadAdapterEntity.
 
 Die Test-Registry erfüllt das Protocol ``EntityRegistry`` strukturell.
 """

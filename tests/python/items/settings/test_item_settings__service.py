@@ -1,4 +1,4 @@
-"""Tests für ServiceSettings und ApiSettings (Class Scheme.md, 2.2).
+"""Tests für ServiceSettings und ApiSettings.
 
 Test-Registries aus ``test_item_area``, ``test_item_label`` und
 ``test_item_device__save_load_adapter``, Test-Verbindung aus

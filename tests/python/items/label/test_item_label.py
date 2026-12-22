@@ -1,4 +1,4 @@
-"""Tests für ItemLabel und SaveLoadAdapterLabel (Class Scheme.md, 2.8).
+"""Tests für ItemLabel und SaveLoadAdapterLabel.
 
 ``source_file`` ist die Fixture aus ``tests/conftest.py``; HA ersetzt eine
 Test-LabelRegistry, die das Protocol ``LabelRegistry`` strukturell erfüllt;

@@ -1,4 +1,4 @@
-# Einstellungen der Prüfwerkzeuge (Skill code-style-python, Class Scheme.md 1.14).
+# Einstellungen der Prüfwerkzeuge (Skill code-style-python).
 # check.ps1 übergibt die Pfade (ganzes Paket und Tests).
 
 [tool.ruff]
@@ -26,7 +26,7 @@ py-version = "3.13"
 score = false
 
 [tool.pylint."messages control"]
-# Nur die zwei Regeln aus 1.14; den Rest deckt ruff ab.
+# Nur diese zwei Regeln; den Rest deckt ruff ab.
 disable = ["all"]
 enable = ["attribute-defined-outside-init", "protected-access"]
 

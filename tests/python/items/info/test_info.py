@@ -1,4 +1,4 @@
-"""Tests für die Info-Klassen (Class Scheme.md, 3.5)."""
+"""Tests für die Info-Klassen."""
 
 from custom_components.device_manager.python.items.info import Info, InfoIntegration, InfoOverridden, InfoOwn
 

@@ -1,5 +1,5 @@
 # Prüft den neuen Code mit ruff, mypy, pylint und pytest, das Panel mit
-# node --check und node --test (Class Scheme.md, 1.14).
+# node --check und node --test.
 # Gibt bei Erfolg nur "OK" aus, sonst nur die Meldungen der fehlgeschlagenen Werkzeuge.
 # Aufruf aus der Projektwurzel:  .\check.ps1
 

@@ -1,4 +1,4 @@
-"""Tests für ListenerSystem (Class Scheme.md, 3.11)."""
+"""Tests für ListenerSystem."""
 
 import asyncio
 from collections.abc import Callable, Coroutine

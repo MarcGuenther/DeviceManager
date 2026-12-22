@@ -1,4 +1,4 @@
-"""Tests für SourceFile (Class Scheme.md, 3.9)."""
+"""Tests für SourceFile."""
 
 from collections.abc import Callable
 

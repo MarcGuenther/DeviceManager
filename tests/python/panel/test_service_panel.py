@@ -1,4 +1,4 @@
-"""Tests für ServicePanel und ApiPanel (Class Scheme.md, 3.3)."""
+"""Tests für ServicePanel und ApiPanel."""
 
 import asyncio
 from typing import Any

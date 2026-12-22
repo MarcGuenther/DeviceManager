@@ -1,4 +1,4 @@
-"""Tests für ItemCategory, Ebene 1 (Class Scheme.md, 2.4, 1.14)."""
+"""Tests für ItemCategory, Ebene 1."""
 
 import pytest
 

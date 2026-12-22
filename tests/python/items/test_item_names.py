@@ -1,4 +1,4 @@
-"""Jedes Item hat einen eigenen ``ITEM_NAME``; jeder SaveLoadAdapter kennt seine Item-Klasse (3.1, 3.4)."""
+"""Jedes Item hat einen eigenen ``ITEM_NAME``; jeder SaveLoadAdapter kennt seine Item-Klasse."""
 
 from typing import Any
 

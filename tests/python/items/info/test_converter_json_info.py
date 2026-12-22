@@ -1,4 +1,4 @@
-"""Tests für ConverterJsonInfo (Class Scheme.md, 3.7)."""
+"""Tests für ConverterJsonInfo."""
 
 import pytest
 

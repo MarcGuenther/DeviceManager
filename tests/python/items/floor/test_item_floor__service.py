@@ -1,4 +1,4 @@
-"""Tests für ServiceFloor, ApiFloor und ListenerFloor (Class Scheme.md, 2.6).
+"""Tests für ServiceFloor, ApiFloor und ListenerFloor.
 
 Test-FloorRegistry aus ``test_item_floor``; ein Test-Bus erfüllt ``EventBus``.
 """

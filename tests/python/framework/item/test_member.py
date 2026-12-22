@@ -1,4 +1,4 @@
-"""Tests für Member (Class Scheme.md, 3.6)."""
+"""Tests für Member."""
 
 import pytest
 

@@ -1,6 +1,6 @@
 """Gemeinsame Einstellungen aller Tests.
 
-Testebenen 1 und 2 (Class Scheme.md, 1.14) laufen ohne Home Assistant.
+Testebenen 1 und 2 laufen ohne Home Assistant.
 Das ``__init__.py`` der Integration importiert aber Home Assistant. Damit
 ``framework`` und ``items`` trotzdem ladbar sind, wird das Paket
 ``custom_components.device_manager`` hier als leeres Paket mit dem echten

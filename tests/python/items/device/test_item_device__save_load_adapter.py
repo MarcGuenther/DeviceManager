@@ -1,4 +1,4 @@
-"""Tests für SaveLoadAdapterDevice (Class Scheme.md, 2.1, 3.2).
+"""Tests für SaveLoadAdapterDevice.
 
 Test-Registry und Test-Integrationseinträge erfüllen die Protocols strukturell.
 """

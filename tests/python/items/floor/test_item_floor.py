@@ -1,4 +1,4 @@
-"""Tests für ItemFloor und SaveLoadAdapterFloor (Class Scheme.md, 2.6).
+"""Tests für ItemFloor und SaveLoadAdapterFloor.
 
 HA ersetzt eine Test-FloorRegistry, die das Protocol ``FloorRegistry``
 strukturell erfüllt; wie HA wirft sie ``ValueError`` bei vergebenem Namen.

@@ -1,4 +1,4 @@
-"""Test für das Protocol Notifier (Class Scheme.md, 3.13)."""
+"""Test für das Protocol Notifier."""
 
 from custom_components.device_manager.python.framework.notifier import Notifier
 

@@ -1,4 +1,4 @@
-"""Tests für Api, Connection und command (Class Scheme.md, 3.10)."""
+"""Tests für Api, Connection und command."""
 
 import pytest
 

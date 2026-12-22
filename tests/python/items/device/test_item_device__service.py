@@ -1,4 +1,4 @@
-"""Tests für ServiceDevice und ApiDevice, Panel-Befehle (Class Scheme.md, 2.1.5).
+"""Tests für ServiceDevice und ApiDevice, Panel-Befehle.
 
 Test-Registries aus den Tests der anderen Items; Test-Verbindung aus
 ``test_item_floor__service``, Test-Notifier aus ``test_notifier``.
@@ -283,7 +283,7 @@ async def test_info_changed_keeps_target_and_gives_up_with_one_message(source_fi
 
 
 async def test_start_and_reset_to_known_original_apply_target(source_file: SourceFile) -> None:
-    """Die Integration setzt beim Neuladen das schon bekannte Original (3.14.3)."""
+    """Die Integration setzt beim Neuladen das schon bekannte Original (E20)."""
     setup = Setup(source_file)
     source_file.set_values(DEVICES, "hue1", {"model": {"value": "Bloom", "original": "LCT001"}})
     await setup.service.apply_all_overridden()

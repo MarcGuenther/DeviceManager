@@ -1,4 +1,4 @@
-"""Tests für ItemSettings und SaveLoadAdapterSettings (Class Scheme.md, 2.2).
+"""Tests für ItemSettings und SaveLoadAdapterSettings.
 
 ``source_file`` ist die Fixture aus ``tests/conftest.py``.
 """

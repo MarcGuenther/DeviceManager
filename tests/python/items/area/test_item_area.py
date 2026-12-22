@@ -1,4 +1,4 @@
-"""Tests für ItemArea und SaveLoadAdapterArea (Class Scheme.md, 2.5).
+"""Tests für ItemArea und SaveLoadAdapterArea.
 
 HA ersetzt eine Test-AreaRegistry, die das Protocol ``AreaRegistry``
 strukturell erfüllt; wie HA wirft sie ``ValueError`` bei vergebenem Namen.

@@ -1,4 +1,4 @@
-"""Tests für ItemDevice (Class Scheme.md, 2.1)."""
+"""Tests für ItemDevice."""
 
 from datetime import UTC, datetime
 

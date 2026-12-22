@@ -1,4 +1,4 @@
-"""Tests für ItemSubArea und SaveLoadAdapterSubArea (Class Scheme.md, 2.5).
+"""Tests für ItemSubArea und SaveLoadAdapterSubArea.
 
 ``source_file`` ist die Fixture aus ``tests/conftest.py``.
 """
