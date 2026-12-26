@@ -315,7 +315,7 @@ export const DialogsMixin = (Base) => class extends Base {
                 : ""
             }</span>
             <span class="info-input">
-              <input type="text" maxlength="250" autocomplete="off" data-field="${key}"
+              <input type="text" maxlength="${key === "name" ? NAME_MAX : 250}" autocomplete="off" data-field="${key}"
                      value="${e(reset ? "" : d.values[key])}"
                      placeholder="${e(reset ? `Wert der Integration: ${original}` : placeholder)}"
                      ${reset ? "disabled" : ""} />
@@ -390,7 +390,7 @@ export const DialogsMixin = (Base) => class extends Base {
       </div>
       <label class="field">
         <span>Name</span>
-        <input id="dlg-name" type="text" maxlength="250" autocomplete="off" value="${e(d.name)}" />
+        <input id="dlg-name" type="text" maxlength="${NAME_MAX}" autocomplete="off" value="${e(d.name)}" />
       </label>
       <label class="field">
         <span>Hersteller</span>
