@@ -46,8 +46,8 @@ Die Oberfläche gibt es nur auf Deutsch, und nur Administratoren sehen sie.
 - **Geräteseite** mit Geräteinformation, Entitäten samt aktuellem Zustand, zugehörigen
   Automationen, Skripten und Szenen und der Aktivität der letzten 3 Tage.
 - **Tabs** für geöffnete Geräte.
-- **Übersicht der Überschreibungen:** alles, was der Device Manager in Home Assistant
-  überschreibt, mit ursprünglichem und gesetztem Wert.
+- **Übersicht der Überschreibungen:** überschriebene Geräteinformationen (außer dem Namen)
+  und Entitäten mit ursprünglichem und gesetztem Wert, dazu eigene und zusammengefasste Geräte.
 
 ## Installation
 
@@ -65,7 +65,8 @@ Die Oberfläche gibt es nur auf Deutsch, und nur Administratoren sehen sie.
 Für ältere Versionen von Home Assistant, die noch keinen Marketplace haben, aber
 [HACS](https://hacs.xyz):
 
-1. HACS öffnen, oben rechts im Menü mit den drei Punkten **Custom repositories** Benutzerdefinierte„Benutzerdefinierte Repositories“).
+1. HACS öffnen, oben rechts im Menü mit den drei Punkten **Custom repositories**
+   wählen.
 2. `https://github.com/MarcGuenther/DeviceManager` mit dem Typ **Integration** hinzufügen.
 3. **Device Manager** herunterladen und Home Assistant neu starten.
 4. Weiter mit [Einrichten](#einrichten).
@@ -115,8 +116,9 @@ Label oder eine Person an. Geräte ohne Zuordnung stehen unten unter „Nicht zu
 „Ohne Bereich“, „Ohne Label“ bzw. „Ohne Person“.
 
 Kategorien, Bereiche, Labels und Personen haben rechts ein Plus-Menü, einen Stift zum
-Bearbeiten und, außer bei Personen, einen Papierkorb zum Löschen. Der Pfeil vor einem Gerät klappt seine Entitäten auf; ein Klick
-auf eine Entität öffnet ihren Dialog von Home Assistant.
+Bearbeiten und, außer bei Personen, einen Papierkorb zum Löschen. Der Pfeil vor einem
+Gerät klappt seine Entitäten auf; ein Klick auf eine Entität öffnet ihren Dialog von Home
+Assistant.
 
 ### Geräte zuordnen
 
@@ -202,7 +204,8 @@ Zum **Trennen** die Übersicht der Überschreibungen (⇄) öffnen und unter „
 Der Knopf ⇄ oben rechts öffnet **„Überschriebene Geräte und Entitäten“** mit den Gruppen
 „Eigene Geräte“, „Geänderte Geräte“, „Entitäten ohne Gerät“ und „Leere Geräte“. Je Wert stehen
 dort der ursprüngliche und der vom Device Manager gesetzte; weicht Home Assistant davon ab,
-steht dessen Wert darunter.
+steht dessen Wert darunter. Ein geänderter Gerätename steht hier nicht: Er ist der eigene Name
+des Geräts in Home Assistant.
 
 ## Einstellungen
 
