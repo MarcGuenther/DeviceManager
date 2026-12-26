@@ -186,7 +186,7 @@ export const InteractionMixin = (Base) => class extends Base {
           this._openDialog({ type: "category", mode: "create", name: "", icon: "", parentId: id, offer: {}, haLabel: null, color: "" });
           return;
         case "group-new-device":
-          this._openDialog({ type: "new-device", view: this._view, groupId: id, name: "", manufacturer: "", model: "" });
+          this._openDialog({ type: "new-device", view: this._view, groupId: id, name: "", manufacturer: "", model: "", entryType: "" });
           return;
         case "ent-labels": {
           // Label-Dialog einer Entität (Häkchen wie beim Gerät)

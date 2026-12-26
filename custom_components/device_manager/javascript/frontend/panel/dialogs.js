@@ -29,6 +29,7 @@ import {
   LS_TREE_OPEN,
   LS_OV_COLLAPSED,
   INFO_FIELDS,
+  ENTRY_TYPES,
   ENTITY_GROUPS,
   SENSOR_DOMAINS,
   RELATED_GROUPS,
@@ -339,9 +340,39 @@ export const DialogsMixin = (Base) => class extends Base {
           </label>`
               : ""
           }`;
-      }).join("");
+      }).join("") +
+      (dev && dev.own ? this._ownFieldsHtml(d) : "");
     const actions = cancel + `<button data-action="dlg-info-save">Speichern</button>`;
     return { title, body, actions };
+  }
+
+  /** „Verbunden über“ und Gerätetyp, nur bei eigenen Geräten. */
+  _ownFieldsHtml(d) {
+    const e = (v) => this._escape(v);
+    const via = d.values.via_device_id;
+    const devices = this._data.devices
+      .filter((dev) => dev.id !== d.deviceId)
+      .sort((a, b) => COLLATOR.compare(a.name, b.name));
+    // Zusammengefasste Geräte fehlen in den Daten; ein bestehender Verweis darauf bleibt sichtbar
+    if (via && !devices.some((dev) => dev.id === via)) devices.unshift({ id: via, name: "(zusammengefasstes Gerät)" });
+    return `
+          <label class="field info-field">
+            <span class="info-label">Verbunden über</span>
+            <select data-field="via_device_id">
+              <option value="" ${via ? "" : "selected"}>— keins —</option>
+              ${devices.map((dev) => `<option value="${e(dev.id)}" ${dev.id === via ? "selected" : ""}>${e(dev.name)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="field info-field">
+            <span class="info-label">Gerätetyp</span>
+            <select data-field="entry_type">${this._entryTypeOptionsHtml(d.values.entry_type)}</select>
+          </label>`;
+  }
+
+  _entryTypeOptionsHtml(selected) {
+    return ENTRY_TYPES.map(
+      ([value, label]) => `<option value="${value}" ${value === (selected || "") ? "selected" : ""}>${label}</option>`
+    ).join("");
   }
 
   _addDevicesDialogParts(d, cancel) {
@@ -399,6 +430,10 @@ export const DialogsMixin = (Base) => class extends Base {
       <label class="field">
         <span>Modell</span>
         <input id="dlg-model" type="text" maxlength="250" autocomplete="off" value="${e(d.model)}" />
+      </label>
+      <label class="field">
+        <span>Gerätetyp</span>
+        <select id="dlg-entry-type">${this._entryTypeOptionsHtml(d.entryType)}</select>
       </label>
       <p class="hint small">Das Gerät wird in Home Assistant als Gerät des Device Managers angelegt –
         zunächst ohne Entitäten.</p>`;

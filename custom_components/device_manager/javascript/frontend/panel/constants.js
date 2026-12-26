@@ -145,6 +145,12 @@ export const INFO_FIELDS = [
   ["serial_number", "Seriennummer"],
   ["configuration_url", "Konfigurations-URL"],
 ];
+// Nur bei eigenen Geräten änderbar (E40); keine Infos, deshalb ohne ↺
+export const OWN_FIELDS = ["via_device_id", "entry_type"];
+export const ENTRY_TYPES = [
+  ["", "Gerät"],
+  ["service", "Dienst"],
+];
 // Gruppen wie auf der Geräteseite von HA: Kategorie Konfiguration/Diagnose,
 // sonst nach Domain (event → Ereignisse, sensor/binary_sensor → Sensoren)
 export const ENTITY_GROUPS = [

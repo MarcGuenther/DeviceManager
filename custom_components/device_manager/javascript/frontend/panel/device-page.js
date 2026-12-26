@@ -242,6 +242,7 @@ export const DevicePageMixin = (Base) => class extends Base {
       const v = (dev.info || {})[key];
       if (v) rows.push([label, e(v)]);
     }
+    if (dev.entry_type === "service") rows.push(["Gerätetyp", "Dienst"]);
     if (dev.via_device_id) {
       const via = this._device(dev.via_device_id);
       rows.push([

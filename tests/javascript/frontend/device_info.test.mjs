@@ -62,6 +62,46 @@ test("Dialog: überschriebene URL eines fremden Geräts hat ↺", () => {
   assert.match(html, /data-action="dlg-info-reset" data-key="configuration_url"/);
 });
 
+test("Karte: nur Dienste haben die Zeile Gerätetyp", () => {
+  const card = (dev) => new DevicePanel([dev])._dpInfoCard(dev);
+  assert.match(card({ ...HUE, entry_type: "service" }), /<th>Gerätetyp<\/th><td>Dienst<\/td>/);
+  assert.doesNotMatch(card({ ...HUE, entry_type: null }), /Gerätetyp/);
+});
+
+test("Dialog: Verbunden über und Gerätetyp nur bei eigenen Geräten", () => {
+  assert.doesNotMatch(open(HUE)._dialogHost.innerHTML, /via_device_id|entry_type/);
+  const html = open(OWN, [HUE])._dialogHost.innerHTML;
+  assert.match(html, /<select data-field="via_device_id">/);
+  assert.match(html, /<option value="hue1" >Lampe<\/option>/);
+  assert.doesNotMatch(html, /<option value="own1"/); // nicht über sich selbst
+  assert.match(html, /<option value="" selected>Gerät<\/option><option value="service" >Dienst<\/option>/);
+});
+
+test("Dialog: Verweis auf ein zusammengefasstes Gerät bleibt sichtbar und lässt sich leeren", async () => {
+  const panel = open({ ...OWN, via_device_id: "weg1" });
+  assert.match(panel._dialogHost.innerHTML, /<option value="weg1" selected>/);
+  panel._dialog.values.via_device_id = "";
+  await panel._saveDeviceInfo();
+  assert.deepEqual(panel.sent, [{ type: "device_manager/device/update_info", device_id: "own1", key: "via_device_id", value: null }]);
+});
+
+test("Speichern: nur Geändertes, die prüfbaren Werte zuerst", async () => {
+  const panel = open(OWN, [HUE]);
+  Object.assign(panel._dialog.values, { model: "M1", via_device_id: "hue1", entry_type: "service" });
+  await panel._saveDeviceInfo();
+  assert.deepEqual(panel.sent.map((msg) => [msg.key, msg.value]), [["via_device_id", "hue1"], ["entry_type", "service"], ["model", "M1"]]);
+  assert.equal(panel._dialog, null);
+});
+
+test("Neues Gerät: Gerätetyp mit Vorgabe Gerät, Dienst wird gesendet", async () => {
+  const panel = new DevicePanel([]);
+  panel._openDialog({ type: "new-device", view: "areas", name: "Wetter", manufacturer: "", model: "", entryType: "" });
+  assert.match(panel._dialogHost.innerHTML, /<select id="dlg-entry-type"><option value="" selected>Gerät/);
+  panel._onDialogInput({ target: { id: "dlg-entry-type", value: "service" } });
+  await panel._createDevice();
+  assert.equal(panel.sent[0].entry_type, "service");
+});
+
 test("Abgelehnte URL: nichts gespeichert, Dialog bleibt mit Eingaben und Meldung offen", async () => {
   const panel = open(OWN, [], "configuration_url");
   Object.assign(panel._dialog.values, { model: "M1", configuration_url: "tv.local" });

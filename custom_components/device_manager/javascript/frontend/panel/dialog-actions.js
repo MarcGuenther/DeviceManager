@@ -29,6 +29,7 @@ import {
   LS_TREE_OPEN,
   LS_OV_COLLAPSED,
   INFO_FIELDS,
+  OWN_FIELDS,
   ENTITY_GROUPS,
   SENSOR_DOMAINS,
   RELATED_GROUPS,
@@ -407,6 +408,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
       name: checked.name,
       manufacturer: (d.manufacturer || "").trim() || null,
       model: (d.model || "").trim() || null,
+      entry_type: d.entryType || null,
     };
     if (field && d.groupId) msg[field] = d.groupId;
     d.saving = true; // kein doppeltes Anlegen bei schnellem Doppelklick
@@ -849,6 +851,9 @@ export const DialogActionsMixin = (Base) => class extends Base {
       case "dlg-model":
         d.model = ev.target.value;
         break;
+      case "dlg-entry-type":
+        d.entryType = ev.target.value;
+        break;
       case "dlg-description":
         d.description = ev.target.value;
         break;
@@ -917,6 +922,7 @@ export const DialogActionsMixin = (Base) => class extends Base {
     if (!dev) return;
     const values = {};
     for (const [key] of INFO_FIELDS) values[key] = key === "name" ? dev.name : (dev.info || {})[key] || "";
+    if (dev.own) for (const key of OWN_FIELDS) values[key] = dev[key] || "";
     values.description = dev.description || "";
     const d = { type: "device-info", deviceId, values, initial: { ...values }, reset: new Set() };
     // Automatik gilt als an, wenn der Name schon genau „Hersteller Modell“ ist
@@ -948,6 +954,11 @@ export const DialogActionsMixin = (Base) => class extends Base {
       }
       jobs.push({ key, value: value || null });
     }
+    if (dev.own) {
+      for (const key of OWN_FIELDS) {
+        if (d.values[key] !== d.initial[key]) jobs.push({ key, value: d.values[key] || null });
+      }
+    }
     // Beschreibung: eigener Befehl, nur in den Daten des Device Managers
     const desc = (d.values.description || "").trim();
     if (desc !== (d.initial.description || "").trim()) {
@@ -957,8 +968,9 @@ export const DialogActionsMixin = (Base) => class extends Base {
       this._closeDialog();
       return;
     }
-    // Die URL kann das Backend ablehnen: zuerst, damit dann noch nichts anderes gespeichert ist
-    jobs.sort((a, b) => (b.key === "configuration_url") - (a.key === "configuration_url"));
+    // Was das Backend ablehnen kann, zuerst: Dann ist noch nichts anderes gespeichert
+    const isChecked = (job) => job.key === "configuration_url" || OWN_FIELDS.includes(job.key);
+    jobs.sort((a, b) => isChecked(b) - isChecked(a));
     d.saving = true;
     for (const job of jobs) {
       try {
