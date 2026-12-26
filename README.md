@@ -31,9 +31,11 @@ Die Oberfläche gibt es nur auf Deutsch, und nur Administratoren sehen sie.
 
 **Geräte bearbeiten**
 
-- **Eigene Geräte** anlegen und löschen, z. B. für etwas, das keine Integration kennt.
+- **Eigene Geräte** anlegen und löschen, z. B. für etwas, das keine Integration kennt; bei
+  ihnen lassen sich auch „Verbunden über“ und der Gerätetyp (Gerät oder Dienst) festlegen.
 - **Geräteinformationen überschreiben:** Name, Hersteller, Modell, Modell-ID, Firmware,
-  Hardware-Version und Seriennummer; der ursprüngliche Wert lässt sich wiederherstellen.
+  Hardware-Version, Seriennummer und Konfigurations-URL; der ursprüngliche Wert lässt sich
+  wiederherstellen.
 - **Beschreibung:** eine eigene Notiz zu jedem Gerät.
 - **Geräte zusammenfassen:** Alle Entitäten eines Geräts wandern zu einem anderen, auch
   solche, die erst später dazukommen. Das lässt sich wieder trennen.
@@ -171,12 +173,22 @@ Der Stift an der Karte **Geräteinformation** öffnet „Geräteinformation bear
 - Der Zauberstab im Feld „Name“ bildet den Namen aus Hersteller und Modell, sobald beide
   ausgefüllt sind.
 - „Beschreibung“ ist eine eigene Notiz; sie erscheint nur im Device Manager.
+- „Konfigurations-URL“ ist bei allen Geräten änderbar und erscheint auf der Karte als Link
+  „Öffnen“. Sie beginnt mit `http://`, `https://` oder `homeassistant://`; leer heißt kein Link.
+- „Verbunden über“ und „Gerätetyp“ gibt es im Dialog nur bei [eigenen Geräten](#eigene-geräte).
 
 ### Eigene Geräte
 
 **„Neues Gerät anlegen …“** im Plus-Menü einer Gruppe legt ein Gerät in Home Assistant an und
 ordnet es gleich dieser Gruppe zu. Es hat zunächst keine Entitäten; sie lassen sich von
 anderen Geräten darauf ziehen.
+
+- **Gerätetyp:** „Gerät“ oder „Dienst“, z. B. für einen Wetterdienst; wählbar beim Anlegen und
+  später in „Geräteinformation bearbeiten“.
+- **Verbunden über:** das Gerät, über das dieses erreichbar ist, z. B. eine Bridge; wählbar in
+  „Geräteinformation bearbeiten“. Wird das verbundene Gerät gelöscht, ist die Angabe wieder leer.
+
+Bei Geräten anderer Integrationen legt beides die Integration fest.
 
 Der Papierkorb auf der Geräteseite löscht ein eigenes Gerät. Seine Entitäten kehren zu ihrem
 ursprünglichen Gerät zurück. Rückgängig machen lässt sich das nicht.
