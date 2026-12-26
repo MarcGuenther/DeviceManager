@@ -39,3 +39,4 @@ schema_version: 1.0
 - [E37 Rahmen mit Abgleich nur wenn nötig](0037-rahmen-mit-abgleich-nur-wenn-noetig.md) · framework, items · Rahmen, Work, Execute-Around, Getter, Abgleich, Event
 - [E38 Fehlerklasse sagt was verletzt ist](0038-fehlerklasse-sagt-was-verletzt-ist.md) · framework, items · Fehler, Exception, Error, ErrorRule, Eingang
 - [E39 README ist das einzige Dokument für Nutzer](0039-readme-ist-das-einzige-dokument-fuer-nutzer.md) · general · README, ANLEITUNG, Dokumentation, HACS, Sprache, Nutzer
+- [E40 Verbindung und Gerätetyp nur bei eigenen Geräten ändern](0040-verbindung-und-geraetetyp-nur-bei-eigenen-geraeten-aendern.md) · items, frontend · Info, Überschreiben, via_device_id, entry_type, configuration_url, Eigenes Gerät
