@@ -143,6 +143,7 @@ export const INFO_FIELDS = [
   ["sw_version", "Firmware"],
   ["hw_version", "Hardware-Version"],
   ["serial_number", "Seriennummer"],
+  ["configuration_url", "Konfigurations-URL"],
 ];
 // Gruppen wie auf der Geräteseite von HA: Kategorie Konfiguration/Diagnose,
 // sonst nach Domain (event → Ereignisse, sensor/binary_sensor → Sensoren)

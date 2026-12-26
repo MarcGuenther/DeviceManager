@@ -221,6 +221,48 @@ async def test_update_info_overrides_and_back_to_original(source_file: SourceFil
     assert info.value.code == "key_invalid"
 
 
+async def test_configuration_url_overrides_and_resets(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    setup.registry.entries["hue1"] = replace(HUE, configuration_url="http://hue.local")
+    await setup.service.update_info("hue1", "configuration_url", "https://neu.local", False)
+    assert setup.registry.entries["hue1"].configuration_url == "https://neu.local"
+    assert setup.stored("hue1") == {"configuration_url": {"value": "https://neu.local",
+                                                          "original": "http://hue.local"}}
+    await setup.service.update_info("hue1", "configuration_url", None, True)
+    assert setup.registry.entries["hue1"].configuration_url == "http://hue.local"
+    assert setup.stored("hue1") == {}
+
+
+async def test_configuration_url_from_integration_becomes_original(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("hue1", "configuration_url", "https://neu.local", False)
+    setup.registry.entries["hue1"] = replace(HUE, configuration_url="http://hue2.local")
+    await setup.service.handle_info_changed("hue1", [KEY.CONFIGURATION_URL])
+    assert setup.registry.entries["hue1"].configuration_url == "https://neu.local"
+    assert setup.devices.load("hue1").get(KEY.CONFIGURATION_URL) == InfoOverridden("https://neu.local",
+                                                                                   original="http://hue2.local")
+
+
+async def test_configuration_url_of_own_device_only_in_ha(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("own1", "configuration_url", "homeassistant://config/areas", False)
+    assert setup.registry.entries["own1"].configuration_url == "homeassistant://config/areas"
+    assert not setup.stored("own1")
+    await setup.service.update_info("own1", "configuration_url", None, False)
+    assert setup.registry.entries["own1"].configuration_url is None
+
+
+@pytest.mark.parametrize("device_id", ["hue1", "own1"])
+@pytest.mark.parametrize("url", ["ftp://hue.local", "hue.local", "http://"])
+async def test_invalid_configuration_url_writes_nothing(source_file: SourceFile, device_id: str, url: str) -> None:
+    setup = Setup(source_file)
+    with pytest.raises(ErrorRule) as info:
+        await setup.service.update_info(device_id, "configuration_url", url, False)
+    assert info.value.code == "url_invalid"
+    assert setup.registry.updates == []
+    assert setup.stored(device_id) is None
+
+
 async def test_set_description_strips_and_empty_removes(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     await setup.service.set_description("hue1", "  über dem Bett ")

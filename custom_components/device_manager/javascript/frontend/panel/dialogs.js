@@ -92,7 +92,7 @@ export const DialogsMixin = (Base) => class extends Base {
         <div class="dialog${hasPicker ? " has-picker" : ""}${d.type === "add-devices" ? " wide" : ""}" role="dialog" aria-modal="true">
           <h2>${title}</h2>
           ${body}
-          <p class="error" id="dlg-error"></p>
+          <p class="error" id="dlg-error">${this._escape(d.error)}</p>
           <div class="actions">${actions}</div>
         </div>
       </div>`;

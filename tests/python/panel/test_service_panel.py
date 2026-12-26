@@ -136,6 +136,19 @@ async def test_overview_lists_overrides_merges_and_pinned(source_file: SourceFil
     assert data["names"]["plug1"] == {"name": "(ohne Namen)", "exists": True}
 
 
+async def test_configuration_url_is_an_info(source_file: SourceFile) -> None:
+    service = _service(source_file)
+    source_file.set_values(SECTION.DEVICES, "hue1", {"configuration_url": {"value": "http://neu.local",
+                                                                           "original": None}})
+    data: Any = await service.build()
+    [device] = [device for device in data["devices"] if device["id"] == "hue1"]
+    assert device["info"]["configuration_url"] == "http://neu.local"
+    assert device["overridden"] == ["configuration_url", "model"]
+    overview: Any = await service.overview()
+    [hue] = [row for row in overview["devices"] if row["device_id"] == "hue1"]
+    assert "configuration_url" in [change["attr"] for change in hue["changes"]]
+
+
 async def test_api_answers_with_data(source_file: SourceFile) -> None:
     connection = ConnectionTest()
     api = ApiPanel(service_panel=_service(source_file))

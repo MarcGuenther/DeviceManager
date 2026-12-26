@@ -18,7 +18,6 @@ class DeviceMemberKey:
     NAME_BY_USER: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="name_by_user")
     AREA_ID: Final = MemberKeySettable[str | None](source=EnumMemberSource.HA, name="area_id")
     VIA_DEVICE_ID: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="via_device_id")
-    CONFIGURATION_URL: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="configuration_url")
     LABEL_IDS: Final = MemberKey[frozenset[str]](source=EnumMemberSource.HA, name="label_ids")
     DISABLED_BY: Final = MemberKey[EnumDeviceEntryDisabler | None](source=EnumMemberSource.HA, name="disabled_by")
     INTEGRATION_ID: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="integration_id")
@@ -34,10 +33,12 @@ class DeviceMemberKey:
     SW_VERSION: Final = MemberKey[Info](source=EnumMemberSource.INFO, name="sw_version")
     HW_VERSION: Final = MemberKey[Info](source=EnumMemberSource.INFO, name="hw_version")
     SERIAL_NUMBER: Final = MemberKey[Info](source=EnumMemberSource.INFO, name="serial_number")
+    CONFIGURATION_URL: Final = MemberKey[Info](source=EnumMemberSource.INFO, name="configuration_url")
     INFOS: Final = (MANUFACTURER,
                     MODEL,
                     MODEL_ID,
                     SW_VERSION,
                     HW_VERSION,
-                    SERIAL_NUMBER)
+                    SERIAL_NUMBER,
+                    CONFIGURATION_URL)
     # endregion

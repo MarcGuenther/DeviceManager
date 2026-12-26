@@ -51,7 +51,8 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
         DeviceMemberKey.MODEL_ID: lambda entry: entry.model_id,
         DeviceMemberKey.SW_VERSION: lambda entry: entry.sw_version,
         DeviceMemberKey.HW_VERSION: lambda entry: entry.hw_version,
-        DeviceMemberKey.SERIAL_NUMBER: lambda entry: entry.serial_number}
+        DeviceMemberKey.SERIAL_NUMBER: lambda entry: entry.serial_number,
+        DeviceMemberKey.CONFIGURATION_URL: lambda entry: entry.configuration_url}
     """Wert jeder Info im HA-Eintrag."""
     # endregion
 
@@ -190,7 +191,6 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
                           name_by_user=None if entry is None else entry.name_by_user,
                           area_id=None if entry is None else entry.area_id,
                           via_device_id=None if entry is None else entry.via_device_id,
-                          configuration_url=None if entry is None else entry.configuration_url,
                           label_ids=frozenset() if entry is None else frozenset(entry.labels),
                           disabled_by=_disabled_by(entry),
                           integration_id=integration_id,
@@ -205,7 +205,8 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
                           model_id=infos[DeviceMemberKey.MODEL_ID],
                           sw_version=infos[DeviceMemberKey.SW_VERSION],
                           hw_version=infos[DeviceMemberKey.HW_VERSION],
-                          serial_number=infos[DeviceMemberKey.SERIAL_NUMBER])
+                          serial_number=infos[DeviceMemberKey.SERIAL_NUMBER],
+                          configuration_url=infos[DeviceMemberKey.CONFIGURATION_URL])
 
     def _integration_of(self, entry: DeviceEntry) -> str | None:
         """Name der Haupt-Integration (``domain`` ihres Integrationseintrags).

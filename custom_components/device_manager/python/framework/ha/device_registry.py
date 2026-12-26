@@ -43,6 +43,7 @@ class DeviceRegistry(Protocol):
                             device_id: str,
                             *,
                             area_id: str | None = ...,
+                            configuration_url: str | None = ...,
                             disabled_by: EnumDeviceEntryDisabler | None = ...,
                             hw_version: str | None = ...,
                             labels: set[str] = ...,

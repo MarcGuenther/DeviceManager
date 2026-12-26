@@ -957,6 +957,8 @@ export const DialogActionsMixin = (Base) => class extends Base {
       this._closeDialog();
       return;
     }
+    // Die URL kann das Backend ablehnen: zuerst, damit dann noch nichts anderes gespeichert ist
+    jobs.sort((a, b) => (b.key === "configuration_url") - (a.key === "configuration_url"));
     d.saving = true;
     for (const job of jobs) {
       try {
@@ -974,7 +976,9 @@ export const DialogActionsMixin = (Base) => class extends Base {
     this._load();
   }
 
+  /** Meldung im Dialog; am Dialog gemerkt, damit sie ein Neuzeichnen übersteht (z. B. nach einem Update-Event). */
   _dialogError(text) {
+    if (this._dialog) this._dialog.error = text;
     const el = this._dialogHost.querySelector("#dlg-error");
     if (el) el.textContent = text;
   }

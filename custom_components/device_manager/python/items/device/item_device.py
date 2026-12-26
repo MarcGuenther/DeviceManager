@@ -3,6 +3,8 @@ Kennt seine Entitäten nicht: Zu welchem Gerät eine Entität gehört, steht nur
 """
 
 from datetime import datetime
+from typing import Final
+from urllib.parse import SplitResult, urlsplit
 
 from ...const import DOMAIN
 from ...framework.converter import CONVERTER_JSON_STR_NULLABLE
@@ -22,6 +24,8 @@ class ItemDevice(ItemDeletable):
     # member
     # region
     ITEM_NAME = "Gerät"
+    _URL_SCHEMES: Final = frozenset({"http", "https", "homeassistant"})
+    """Andere lehnt HA für die Konfigurations-URL ab."""
     # endregion
 
     # getter
@@ -75,7 +79,6 @@ class ItemDevice(ItemDeletable):
                  name_by_user: str | None,
                  area_id: str | None,
                  via_device_id: str | None,
-                 configuration_url: str | None,
                  label_ids: frozenset[str],
                  disabled_by: EnumDeviceEntryDisabler | None,
                  integration_id: str | None,
@@ -90,7 +93,8 @@ class ItemDevice(ItemDeletable):
                  model_id: Info,
                  sw_version: Info,
                  hw_version: Info,
-                 serial_number: Info) -> None:
+                 serial_number: Info,
+                 configuration_url: Info) -> None:
         """``id`` ist die Geräte-ID von HA.
         Fehlt das Gerät in HA (``exists`` ist ``False``), sind die HA-Member leer.
         """
@@ -99,7 +103,6 @@ class ItemDevice(ItemDeletable):
         self._add_member(DeviceMemberKey.NAME_BY_USER, name_by_user)
         self._add_member(DeviceMemberKey.AREA_ID, area_id)
         self._add_member(DeviceMemberKey.VIA_DEVICE_ID, via_device_id)
-        self._add_member(DeviceMemberKey.CONFIGURATION_URL, configuration_url)
         self._add_member(DeviceMemberKey.LABEL_IDS, label_ids)
         self._add_member(DeviceMemberKey.DISABLED_BY, disabled_by)
         self._add_member(DeviceMemberKey.INTEGRATION_ID, integration_id)
@@ -114,6 +117,7 @@ class ItemDevice(ItemDeletable):
         self._add_member(DeviceMemberKey.SW_VERSION, sw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.HW_VERSION, hw_version, CONVERTER_JSON_INFO)
         self._add_member(DeviceMemberKey.SERIAL_NUMBER, serial_number, CONVERTER_JSON_INFO)
+        self._add_member(DeviceMemberKey.CONFIGURATION_URL, configuration_url, CONVERTER_JSON_INFO)
     # endregion
 
     # methods
@@ -169,8 +173,14 @@ class ItemDevice(ItemDeletable):
         return key in DeviceMemberKey.INFOS
 
     def set_info(self, key: MemberKey[Info], value: str | None) -> None:
-        """[INFO] Wert setzen; welches ``Info``-Objekt entsteht, entscheidet die Info-Klasse."""
+        """[INFO] Wert setzen; welches ``Info``-Objekt entsteht, entscheidet die Info-Klasse.
+        Eine Konfigurations-URL, die HA nicht annimmt → ``ErrorRule("url_invalid")``.
+        """
         member = self._info_member(key)
+        if key == DeviceMemberKey.CONFIGURATION_URL and value is not None and not self._is_valid_url(value):
+            raise ErrorRule(code="url_invalid",
+                            message="Die Konfigurations-URL muss mit http://, https:// oder homeassistant:// beginnen "
+                                    "und eine Adresse enthalten, z. B. http://192.168.1.10")
         member.set(member.value.set_value(value))
 
     def reset_info(self, key: MemberKey[Info]) -> None:
@@ -187,6 +197,16 @@ class ItemDevice(ItemDeletable):
         info = member.value
         if isinstance(info, InfoOverridden):
             member.set(info.accept_external(value))
+
+    def _is_valid_url(self, url: str) -> bool:
+        """[INFO] Erlaubtes Schema und ein Host, ohne Leerraum."""
+        if any(character.isspace() for character in url): return False
+        try:
+            parts: SplitResult = urlsplit(url)
+            parts.port  # noqa: B018 – wirft bei ungültigem Port
+        except ValueError:
+            return False
+        return parts.scheme in self._URL_SCHEMES and bool(parts.hostname)
 
     def _info_member(self, key: MemberKey[Info]) -> Member[Info]:
         """[INFO] Member einer Geräteinformation; fremder Schlüssel → ``ErrorRule("key_invalid")``."""

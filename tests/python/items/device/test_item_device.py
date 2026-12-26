@@ -22,14 +22,14 @@ def _device(*,
             disabled_by: EnumDeviceEntryDisabler | None = None,
             sub_area_id: str | None = None,
             deleted_at: datetime | None = None,
-            manufacturer: Info | None = None) -> ItemDevice:
+            manufacturer: Info | None = None,
+            configuration_url: Info | None = None) -> ItemDevice:
     return ItemDevice(id="d",
                       exists=True,
                       name="Lampe",
                       name_by_user=name_by_user,
                       area_id=area_id,
                       via_device_id=None,
-                      configuration_url=None,
                       label_ids=label_ids,
                       disabled_by=disabled_by,
                       integration_id=integration_id,
@@ -44,7 +44,8 @@ def _device(*,
                       model_id=InfoIntegration(None),
                       sw_version=InfoIntegration(None),
                       hw_version=InfoIntegration(None),
-                      serial_number=InfoIntegration(None))
+                      serial_number=InfoIntegration(None),
+                      configuration_url=configuration_url or InfoIntegration(None))
 
 
 def test_effective_area() -> None:
@@ -148,6 +149,24 @@ def test_set_info_own() -> None:
     device = _device(integration_id="device_manager", manufacturer=InfoOwn("Ich"))
     device.set_info(KEY.MANUFACTURER, None)
     assert device.get(KEY.MANUFACTURER) == InfoOwn(None)
+
+
+@pytest.mark.parametrize("url", ["http://192.168.1.10", "https://tv.local:8443/setup?a=1", "http://[fe80::1]/",
+                                 "homeassistant://config/integrations", None])
+def test_configuration_url_accepts_valid_url_and_none(url: str | None) -> None:
+    device = _device(configuration_url=InfoIntegration("http://alt.local"))
+    device.set_info(KEY.CONFIGURATION_URL, url)
+    assert device.get(KEY.CONFIGURATION_URL) == InfoOverridden(url, original="http://alt.local")
+
+
+@pytest.mark.parametrize("url", ["ftp://tv.local", "tv.local", "http://", "http://:80", "http:///setup", "http://[",
+                                 "http://tv.local:abc", "http://tv local", "javascript:alert(1)"])
+def test_configuration_url_rejects_invalid_url(url: str) -> None:
+    device = _device()
+    with pytest.raises(ErrorRule) as caught:
+        device.set_info(KEY.CONFIGURATION_URL, url)
+    assert caught.value.code == "url_invalid"
+    assert not device.changes(EnumMemberSource.INFO)
 
 
 def test_accept_external_info() -> None:

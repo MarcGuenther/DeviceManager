@@ -44,6 +44,25 @@ def test_migrate_gives_expected_file(case: str) -> None:
     assert result == _fixture(f"source_file_v2_{case}.json")
 
 
+def test_migrate_keeps_new_device_properties_in_device_tools() -> None:
+    """URL, „Verbunden über“ und Gerätetyp aus Device Tools werden nicht übernommen (E23)."""
+    attrs: dict[str, JsonValueType] = {"configuration_url": "http://tv.local",
+                                       "via_device_id": "lamp",
+                                       "entry_type": "service"}
+    originals: dict[str, JsonValueType] = {"configuration_url": None, "via_device_id": None, "entry_type": None}
+    overrides: dict[str, JsonValueType] = {"active": True,
+                                           "devices": {"tv": {"attrs": attrs}},
+                                           "originals": {"devices": {"tv": originals}}}
+    result = _migration().migrate({"overrides": overrides})
+    assert result["devices"] == {}
+    device_tools = result["device_tools"]
+    assert isinstance(device_tools, dict)
+    kept = device_tools["overrides"]
+    assert isinstance(kept, dict)
+    assert kept["devices"] == {"tv": {"attrs": attrs}}
+    assert kept["originals"] == {"devices": {"tv": originals}, "entities": {}}
+
+
 def test_migrate_leaves_old_data_unchanged() -> None:
     old_data = _old_data("source_file_v1_active.json")
     before = copy.deepcopy(old_data)

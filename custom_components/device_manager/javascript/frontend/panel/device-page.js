@@ -238,7 +238,7 @@ export const DevicePageMixin = (Base) => class extends Base {
     const e = (v) => this._escape(v);
     const rows = [];
     for (const [key, label] of INFO_FIELDS) {
-      if (key === "name") continue; // steht als Überschrift
+      if (key === "name" || key === "configuration_url") continue; // Überschrift bzw. Link weiter unten
       const v = (dev.info || {})[key];
       if (v) rows.push([label, e(v)]);
     }
@@ -249,8 +249,8 @@ export const DevicePageMixin = (Base) => class extends Base {
         via ? `<button class="dp-link" data-dp="device" data-id="${e(via.id)}">${e(via.name)}</button>` : "—",
       ]);
     }
-    if (dev.configuration_url) {
-      const url = String(dev.configuration_url);
+    const url = (dev.info || {}).configuration_url;
+    if (url) {
       rows.push([
         "Konfiguration",
         url.startsWith("homeassistant://")
