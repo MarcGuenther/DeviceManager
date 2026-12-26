@@ -129,6 +129,7 @@ def test_save_rejected_by_ha_keeps_changes() -> None:
     with pytest.raises(ErrorSource) as info:
         adapter.save(area)
     assert info.value.code == "ha_rejected"
+    assert "„Küche“" in info.value.message
     assert area.changes(EnumMemberSource.HA)
 
 
@@ -152,6 +153,7 @@ def test_create_with_used_name_is_ha_rejected() -> None:
     with pytest.raises(ErrorSource) as info:
         SaveLoadAdapterArea(area_registry=_registry()).create(name="Bad", icon=None, floor_id=None)
     assert info.value.code == "ha_rejected"
+    assert "„Bad“" in info.value.message
 
 
 def test_remove_deletes_in_registry() -> None:

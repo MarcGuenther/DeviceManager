@@ -69,7 +69,7 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
         try:
             entry = self._label_registry.async_create(name, color=color, icon=icon, description=description)
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(name, err) from err
         self.discard(entry.label_id)
         return self._from_entry(entry)
 
@@ -104,7 +104,7 @@ class SaveLoadAdapterLabel(SaveLoadAdapter[ItemLabel]):
                                                   color=item.get(LabelMemberKey.COLOR),
                                                   description=item.get(LabelMemberKey.DESCRIPTION))
             except ValueError as err:
-                raise _ha_rejected(err) from err
+                raise _ha_rejected(item.get(LabelMemberKey.NAME), err) from err
         if not item.changes(EnumMemberSource.DM): return
         if item.is_managed:
             self._source_file.set_values(self._SECTION, item.id, _managed_json(item))
@@ -149,5 +149,6 @@ def _managed_json(item: ItemLabel) -> dict[str, JsonValueType]:
             LabelMemberKey.CREATED.name: CONVERTER_JSON_BOOL.to_json(item.get(LabelMemberKey.CREATED))}
 
 
-def _ha_rejected(err: ValueError) -> ErrorSource:
-    return ErrorSource(code="ha_rejected", message=f"HA lehnt das Label ab: {err}")
+def _ha_rejected(name: str, err: ValueError) -> ErrorSource:
+    """``name`` nennt in der Meldung das Label."""
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt das Label „{name}“ ab: {err}")

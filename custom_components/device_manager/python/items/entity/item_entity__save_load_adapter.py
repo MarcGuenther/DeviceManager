@@ -96,7 +96,7 @@ class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
         try:
             self._entity_registry.async_update_entity(entry.entity_id, **ha_values)
         except ValueError as err:
-            raise ErrorSource(code="ha_rejected", message=f"HA lehnt die Entität ab: {err}") from err
+            raise _ha_rejected(entry.entity_id, err) from err
         return True
 
     @override
@@ -123,7 +123,7 @@ class SaveLoadAdapterEntity(SaveLoadAdapterDeletable[ItemEntity, EntityEntry]):
             try:
                 self._entity_registry.async_update_entity(item.get(EntityMemberKey.ENTITY_ID), **ha_values)
             except ValueError as err:
-                raise ErrorSource(code="ha_rejected", message=f"HA lehnt die Entität ab: {err}") from err
+                raise _ha_rejected(item.get(EntityMemberKey.ENTITY_ID), err) from err
         if file_values:
             self._source_file.set_values(self._SECTION, item.id, file_values)
         if file_removed:
@@ -185,3 +185,8 @@ def _disabled_by(entry: EntityEntry | None) -> EnumRegistryEntryDisabler | None:
                         entry.entity_id,
                         entry.disabled_by)
         return EnumRegistryEntryDisabler.UNKNOWN
+
+
+def _ha_rejected(entity_id: str, err: ValueError) -> ErrorSource:
+    """``entity_id`` nennt in der Meldung die Entität; Namen wie „Temperatur“ haben oft mehrere."""
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt die Entität {entity_id} ab: {err}")

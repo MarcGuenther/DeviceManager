@@ -37,7 +37,7 @@ class SaveLoadAdapterFloor(SaveLoadAdapter[ItemFloor]):
         try:
             entry = self._floor_registry.async_create(name, icon=icon, level=level)
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(name, err) from err
         return _from_entry(entry)
 
     def remove(self, floor: ItemFloor) -> None:
@@ -65,7 +65,7 @@ class SaveLoadAdapterFloor(SaveLoadAdapter[ItemFloor]):
                                               icon=item.get(FloorMemberKey.ICON),
                                               level=item.get(FloorMemberKey.LEVEL))
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(item.get(FloorMemberKey.NAME), err) from err
     # endregion
 
 
@@ -73,5 +73,6 @@ def _from_entry(entry: FloorEntry) -> ItemFloor:
     return ItemFloor(id=entry.floor_id, name=entry.name, icon=entry.icon, level=entry.level)
 
 
-def _ha_rejected(err: ValueError) -> ErrorSource:
-    return ErrorSource(code="ha_rejected", message=f"HA lehnt die Etage ab: {err}")
+def _ha_rejected(name: str, err: ValueError) -> ErrorSource:
+    """``name`` nennt in der Meldung die Etage."""
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt die Etage „{name}“ ab: {err}")

@@ -190,6 +190,7 @@ def test_ha_rejection_is_error_source(setup: Setup) -> None:
     with pytest.raises(ErrorSource) as info:
         setup.adapter.save(entity)
     assert info.value.code == "ha_rejected"
+    assert "sensor.temp" in info.value.message
 
 
 def test_entity_category_settable_only_with_known_values(setup: Setup) -> None:

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Final
 
 from ...framework.converter import CONVERTER_JSON_STR, CONVERTER_JSON_STR_NULLABLE, JsonValueType
-from ...framework.error import ErrorNotFound, ErrorRule
+from ...framework.error import ErrorNotFound, ErrorRelation, ErrorRule
 from ...framework.naming import checked_name, unique_name
 from ...framework.service import Service
 from ...framework.sync import Sync
@@ -203,8 +203,8 @@ class ServiceArea(Service):
             raise ErrorRule(code="invalid_parent", message="Ein Bereich kann nicht in sich selbst liegen")
         self._load_main(parent_id)
         if self._save_load_adapter_sub_area.load_children(area.id):
-            raise ErrorRule(code="invalid_parent",
-                            message="Ein Bereich mit Unterbereichen kann selbst kein Unterbereich werden")
+            raise ErrorRelation(code="invalid_parent",
+                                message="Ein Bereich mit Unterbereichen kann selbst kein Unterbereich werden")
         sub_area = self._save_load_adapter_sub_area.create(parent_id=parent_id,
                                                            name=area.get(AreaMemberKey.NAME),
                                                            icon=area.get(AreaMemberKey.ICON),

@@ -118,7 +118,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
         try:
             self._device_registry.async_update_device(device.id, **ha_values)
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(device.display_name, err) from err
         return True
 
     def create_own(self, *, name: str, manufacturer: str | None, model: str | None) -> ItemDevice:
@@ -131,7 +131,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
                                                               model=model,
                                                               name=name)
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(name, err) from err
         return self._from_sources(entry.id, entry, None)
 
     def remove(self, device: ItemDevice) -> None:
@@ -169,7 +169,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
             try:
                 self._device_registry.async_update_device(item.id, **ha_values)
             except ValueError as err:
-                raise _ha_rejected(err) from err
+                raise _ha_rejected(item.display_name, err) from err
         if file_values:
             self._source_file.set_values(self._SECTION, item.id, file_values)
         if file_removed:
@@ -275,5 +275,6 @@ def _ha_value(value: object) -> object:
     return set(value) if isinstance(value, frozenset) else value
 
 
-def _ha_rejected(err: ValueError) -> ErrorSource:
-    return ErrorSource(code="ha_rejected", message=f"HA lehnt das Gerät ab: {err}")
+def _ha_rejected(name: str, err: ValueError) -> ErrorSource:
+    """``name`` nennt in der Meldung das Gerät."""
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt das Gerät „{name}“ ab: {err}")

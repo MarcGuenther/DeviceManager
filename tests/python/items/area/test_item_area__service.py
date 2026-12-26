@@ -13,7 +13,7 @@ import pytest
 
 from custom_components.device_manager.python.framework.api import api_commands
 from custom_components.device_manager.python.framework.conflict_guard import ConflictGuard
-from custom_components.device_manager.python.framework.error import ErrorNotFound, ErrorRule
+from custom_components.device_manager.python.framework.error import ErrorNotFound, ErrorRelation, ErrorRule
 from custom_components.device_manager.python.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.python.items.area import (SaveLoadAdapterArea,
                                                                 SaveLoadAdapterSubArea,
@@ -169,10 +169,12 @@ async def test_move_main_into_sub_takes_its_devices(source_file: SourceFile) -> 
 async def test_move_main_with_children_or_into_itself_is_rejected(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     await setup.bett_with_hue()
-    for area_id, parent_id in (("schlaf", "kueche"), ("kueche", "kueche")):
-        with pytest.raises(ErrorRule) as info:
-            await setup.service.move(area_id, parent_id, {})
-        assert info.value.code == "invalid_parent"
+    with pytest.raises(ErrorRelation) as relation_info:
+        await setup.service.move("schlaf", "kueche", {})
+    assert relation_info.value.code == "invalid_parent"
+    with pytest.raises(ErrorRule) as rule_info:
+        await setup.service.move("kueche", "kueche", {})
+    assert rule_info.value.code == "invalid_parent"
 
 
 async def test_move_sub_to_top_keeps_floor_unless_given(source_file: SourceFile) -> None:

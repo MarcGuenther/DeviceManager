@@ -190,6 +190,7 @@ def test_save_rejected_by_ha_keeps_changes(source_file: SourceFile) -> None:
     with pytest.raises(ErrorSource) as info:
         adapter.save(label)
     assert info.value.code == "ha_rejected"
+    assert "„Anna“" in info.value.message
     assert label.changes(EnumMemberSource.HA)
 
 
@@ -230,6 +231,7 @@ def test_create_with_used_name_is_ha_rejected(source_file: SourceFile) -> None:
     with pytest.raises(ErrorSource) as info:
         adapter.create(name="Urlaub", icon=None, color=None, description=None)
     assert info.value.code == "ha_rejected"
+    assert "„Urlaub“" in info.value.message
 
 
 def test_remove_deletes_in_registry_and_file(source_file: SourceFile) -> None:

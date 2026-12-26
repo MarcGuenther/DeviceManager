@@ -124,20 +124,18 @@ class ServiceCategory(Service):
         await self._run(work)
 
     def _apply(self, category: ItemCategory, values: dict[str, JsonValueType]) -> None:
-        """Erst ``parent_id`` (der Name muss dann auf der neuen Ebene frei sein), dann die übrigen Schlüssel."""
+        """Erst alle Werte am Item ändern, dann den Namen auf der Zielebene prüfen, ``parent_id`` zuletzt.
+        Das Verschieben speichert sofort; davor muss jede Prüfung bestanden sein (E7).
+        """
         self._check_keys(values)
-        if CategoryMemberKey.PARENT_ID.name in values:
-            parent_id = CONVERTER_JSON_STR_NULLABLE.from_json(values[CategoryMemberKey.PARENT_ID.name])
-            if parent_id != category.get(CategoryMemberKey.PARENT_ID):
-                self._move(category, parent_id, None)
+        old_parent_id = category.get(CategoryMemberKey.PARENT_ID)
+        parent_id = old_parent_id
         for key, value in values.items():
             match key:
                 case CategoryMemberKey.PARENT_ID.name:
-                    pass  # schon oben erledigt
+                    parent_id = CONVERTER_JSON_STR_NULLABLE.from_json(value)
                 case CategoryMemberKey.NAME.name:
-                    name = checked_name(CONVERTER_JSON_STR.from_json(value))
-                    self._check_name_free(name, parent_id=category.get(CategoryMemberKey.PARENT_ID), own_id=category.id)
-                    category.rename(name)
+                    category.rename(CONVERTER_JSON_STR.from_json(value))
                 case CategoryMemberKey.ICON.name:
                     category.set(CategoryMemberKey.ICON,
                                  CONVERTER_JSON_STR_NULLABLE.from_json(value) or SaveLoadAdapterCategory.DEFAULT_ICON)
@@ -145,6 +143,10 @@ class ServiceCategory(Service):
                     category.set(CategoryMemberKey.COLOR, CONVERTER_JSON_STR_NULLABLE.from_json(value) or None)
                 case _:
                     category.set(self._FLAGS[key], CONVERTER_JSON_BOOL_NULLABLE.from_json(value))
+        if parent_id != old_parent_id:
+            self._move(category, parent_id, None)
+        elif CategoryMemberKey.NAME.name in values:
+            self._check_name_free(category.get(CategoryMemberKey.NAME), parent_id=parent_id, own_id=category.id)
 
     def _move(self, category: ItemCategory, parent_id: str | None, index: int | None) -> None:
         """Verschieben und beide Geschwisterreihen neu nummerieren; speichert alle Betroffenen."""

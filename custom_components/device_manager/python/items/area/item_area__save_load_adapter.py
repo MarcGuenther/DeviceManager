@@ -37,7 +37,7 @@ class SaveLoadAdapterArea(SaveLoadAdapter[ItemArea]):
         try:
             entry = self._area_registry.async_create(name, floor_id=floor_id, icon=icon)
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(name, err) from err
         return _from_entry(entry)
 
     def remove(self, area: ItemArea) -> None:
@@ -65,7 +65,7 @@ class SaveLoadAdapterArea(SaveLoadAdapter[ItemArea]):
                                              icon=item.get(AreaMemberKey.ICON),
                                              name=item.get(AreaMemberKey.NAME))
         except ValueError as err:
-            raise _ha_rejected(err) from err
+            raise _ha_rejected(item.get(AreaMemberKey.NAME), err) from err
     # endregion
 
 
@@ -73,5 +73,6 @@ def _from_entry(entry: AreaEntry) -> ItemArea:
     return ItemArea(id=entry.id, name=entry.name, icon=entry.icon, floor_id=entry.floor_id)
 
 
-def _ha_rejected(err: ValueError) -> ErrorSource:
-    return ErrorSource(code="ha_rejected", message=f"HA lehnt den Bereich ab: {err}")
+def _ha_rejected(name: str, err: ValueError) -> ErrorSource:
+    """``name`` nennt in der Meldung den Bereich."""
+    return ErrorSource(code="ha_rejected", message=f"HA lehnt den Bereich „{name}“ ab: {err}")

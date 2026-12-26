@@ -267,6 +267,7 @@ def test_ha_rejection_keeps_changes_open(setup: Setup) -> None:
     with pytest.raises(ErrorSource) as info:
         setup.adapter.save(device)
     assert info.value.code == "ha_rejected"
+    assert "„Lampe“" in info.value.message
     assert device.changes(KEY.AREA_ID.source)
 
 

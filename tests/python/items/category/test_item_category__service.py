@@ -85,6 +85,22 @@ async def test_update_sets_values_and_moves_with_parent_id(setup: Setup) -> None
     assert moved.get(KEY.POSITION) == 1
 
 
+async def test_update_rejected_for_name_on_new_level_changes_nothing(setup: Setup) -> None:
+    with pytest.raises(ErrorRule) as info:
+        await setup.service.update(setup.b, {"parent_id": setup.a, "icon": "mdi:fire", "name": "Decke"})
+    assert info.value.code == "duplicate_name"
+    assert setup.names(None) == ["Licht", "Heizung"]
+    assert setup.names(setup.a) == ["Decke"]
+    assert setup.categories.load(setup.b).get(KEY.ICON) == "mdi:devices"
+
+
+async def test_update_checks_only_new_name_on_new_level(setup: Setup) -> None:
+    category = await setup.service.create(name="Decke", icon=None, parent_id=None, values={})
+    await setup.service.update(category.id, {"parent_id": setup.a, "name": "Wand"})
+    assert setup.names(None) == ["Licht", "Heizung"]
+    assert setup.names(setup.a) == ["Decke", "Wand"]
+
+
 async def test_move_reorders_and_prevents_cycles(setup: Setup) -> None:
     await setup.service.move(setup.b, None, 0)
     assert setup.names(None) == ["Heizung", "Licht"]
