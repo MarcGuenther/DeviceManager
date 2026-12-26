@@ -38,3 +38,4 @@ schema_version: 1.0
 - [E36 Löschen einer Kategorie erhält ihren Inhalt](0036-loeschen-einer-kategorie-erhaelt-ihren-inhalt.md) · items · Kategorie, Löschen, Unterkategorie, Nicht zugeordnet
 - [E37 Rahmen mit Abgleich nur wenn nötig](0037-rahmen-mit-abgleich-nur-wenn-noetig.md) · framework, items · Rahmen, Work, Execute-Around, Getter, Abgleich, Event
 - [E38 Fehlerklasse sagt was verletzt ist](0038-fehlerklasse-sagt-was-verletzt-ist.md) · framework, items · Fehler, Exception, Error, ErrorRule, Eingang
+- [E39 README ist das einzige Dokument für Nutzer](0039-readme-ist-das-einzige-dokument-fuer-nutzer.md) · general · README, ANLEITUNG, Dokumentation, HACS, Sprache, Nutzer
