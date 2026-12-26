@@ -69,6 +69,7 @@ Assistant braucht, dazu die Umsetzungen darauf.
 - `EntityRegistry` – Was wir von HAs `EntityRegistry` brauchen
 - `EntityRegistryHa` – `EntityRegistry` über HAs Entitäten-Registry
 - `EnumDeviceEntryDisabler` – Wer ein Gerät in HA deaktiviert hat
+- `EnumDeviceEntryType` – Art eines Geräts in HA
 - `EnumRegistryEntryDisabler` – Wer eine Entität in HA deaktiviert hat
 - `Event` – Was wir von HAs `Event` lesen
 - `EventBus` – Was wir von HAs `EventBus` (`hass.bus`) brauchen

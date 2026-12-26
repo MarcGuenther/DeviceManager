@@ -15,7 +15,7 @@ from ...const import DOMAIN
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.converter import CONVERTER_JSON_DATETIME_NULLABLE, CONVERTER_JSON_STR_NULLABLE, JsonValueType
 from ...framework.error import ErrorSource
-from ...framework.ha import ConfigEntries, DeviceEntry, DeviceRegistry, EnumDeviceEntryDisabler
+from ...framework.ha import ConfigEntries, DeviceEntry, DeviceRegistry, EnumDeviceEntryDisabler, EnumDeviceEntryType
 from ...framework.item import EnumMemberSource, MemberKey
 from ...framework.naming import checked_name
 from ...framework.save_load_adapter import SaveLoadAdapterDeletable
@@ -42,6 +42,8 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
     _HA_ARGUMENT: Final[dict[MemberKey[Any], str]] = {DeviceMemberKey.NAME: "name",
                                                       DeviceMemberKey.NAME_BY_USER: "name_by_user",
                                                       DeviceMemberKey.AREA_ID: "area_id",
+                                                      DeviceMemberKey.VIA_DEVICE_ID: "via_device_id",
+                                                      DeviceMemberKey.ENTRY_TYPE: "entry_type",
                                                       DeviceMemberKey.LABEL_IDS: "labels",
                                                       DeviceMemberKey.DISABLED_BY: "disabled_by"}
     """Änderbare HA-Member → Parameter von ``async_update_device``."""
@@ -191,6 +193,7 @@ class SaveLoadAdapterDevice(SaveLoadAdapterDeletable[ItemDevice, DeviceEntry]):
                           name_by_user=None if entry is None else entry.name_by_user,
                           area_id=None if entry is None else entry.area_id,
                           via_device_id=None if entry is None else entry.via_device_id,
+                          entry_type=_entry_type(entry),
                           label_ids=frozenset() if entry is None else frozenset(entry.labels),
                           disabled_by=_disabled_by(entry),
                           integration_id=integration_id,
@@ -249,6 +252,18 @@ def _disabled_by(entry: DeviceEntry | None) -> EnumDeviceEntryDisabler | None:
                         entry.id,
                         entry.disabled_by)
         return EnumDeviceEntryDisabler.UNKNOWN
+
+
+def _entry_type(entry: DeviceEntry | None) -> EnumDeviceEntryType | None:
+    """HAs ``DeviceEntryType`` in unserem Enum; unbekannter Wert → ``UNKNOWN`` und Warnung."""
+    if entry is None or entry.entry_type is None: return None
+    try:
+        return EnumDeviceEntryType(entry.entry_type)
+    except ValueError:
+        _LOGGER.warning("Gerät %s: unbekannter entry_type-Wert %r, EnumDeviceEntryType prüfen",
+                        entry.id,
+                        entry.entry_type)
+        return EnumDeviceEntryType.UNKNOWN
 
 
 def _str_nullable(data: dict[str, JsonValueType], key: MemberKey[str | None]) -> str | None:

@@ -9,7 +9,7 @@ from urllib.parse import SplitResult, urlsplit
 from ...const import DOMAIN
 from ...framework.converter import CONVERTER_JSON_STR_NULLABLE
 from ...framework.error import ErrorRule
-from ...framework.ha import EnumDeviceEntryDisabler
+from ...framework.ha import EnumDeviceEntryDisabler, EnumDeviceEntryType
 from ...framework.item import ItemDeletable, Member, MemberKey
 from ...framework.naming import checked_name
 from ..info.converter_json_info import CONVERTER_JSON_INFO
@@ -79,6 +79,7 @@ class ItemDevice(ItemDeletable):
                  name_by_user: str | None,
                  area_id: str | None,
                  via_device_id: str | None,
+                 entry_type: EnumDeviceEntryType | None,
                  label_ids: frozenset[str],
                  disabled_by: EnumDeviceEntryDisabler | None,
                  integration_id: str | None,
@@ -103,6 +104,7 @@ class ItemDevice(ItemDeletable):
         self._add_member(DeviceMemberKey.NAME_BY_USER, name_by_user)
         self._add_member(DeviceMemberKey.AREA_ID, area_id)
         self._add_member(DeviceMemberKey.VIA_DEVICE_ID, via_device_id)
+        self._add_member(DeviceMemberKey.ENTRY_TYPE, entry_type)
         self._add_member(DeviceMemberKey.LABEL_IDS, label_ids)
         self._add_member(DeviceMemberKey.DISABLED_BY, disabled_by)
         self._add_member(DeviceMemberKey.INTEGRATION_ID, integration_id)
@@ -133,6 +135,22 @@ class ItemDevice(ItemDeletable):
     def reset_name(self) -> None:
         """[HA] Vom Nutzer vergebenen Namen löschen; angezeigt wird wieder ``name``."""
         self._member(DeviceMemberKey.NAME_BY_USER).set(None)
+
+    def set_via_device(self, via_device_id: str | None) -> None:
+        """[HA] „Verbunden über“ setzen oder leeren, ohne Prüfung, ob es das Gerät gibt.
+        Nur bei eigenen Geräten und nicht auf das Gerät selbst (``ErrorRule``).
+        """
+        self._check_own("Verbunden über")
+        if via_device_id == self.id:
+            raise ErrorRule(code="via_self", message="Ein Gerät kann nicht über sich selbst verbunden sein")
+        self._member(DeviceMemberKey.VIA_DEVICE_ID).set(via_device_id)
+
+    def set_entry_type(self, entry_type: EnumDeviceEntryType | None) -> None:
+        """[HA] Gerätetyp setzen, ``None`` = normales Gerät; nur bei eigenen Geräten und nie ``UNKNOWN``."""
+        self._check_own("Gerätetyp")
+        if entry_type is EnumDeviceEntryType.UNKNOWN:
+            raise ErrorRule(code="entry_type_invalid", message="Diesen Gerätetyp gibt es nicht")
+        self._member(DeviceMemberKey.ENTRY_TYPE).set(entry_type)
 
     def add_labels(self, label_ids: frozenset[str]) -> None:
         """[HA] Labels ergänzen, ohne Schutz gepflegter Labels."""
@@ -197,6 +215,12 @@ class ItemDevice(ItemDeletable):
         info = member.value
         if isinstance(info, InfoOverridden):
             member.set(info.accept_external(value))
+
+    def _check_own(self, label: str) -> None:
+        """[HA] Kein eigenes Gerät → ``ErrorRule("not_own")``; ``label`` ist der angezeigte Name der Eigenschaft."""
+        if not self.is_own:
+            raise ErrorRule(code="not_own",
+                            message=f"„{label}“ lässt sich nur bei eigenen Geräten des Device Managers ändern")
 
     def _is_valid_url(self, url: str) -> bool:
         """[INFO] Erlaubtes Schema und ein Host, ohne Leerraum."""

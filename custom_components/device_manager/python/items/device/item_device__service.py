@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from ...framework.conflict_guard import ConflictGuard
 from ...framework.error import ErrorNotFound, ErrorRelation, ErrorRule
+from ...framework.ha import EnumDeviceEntryType
 from ...framework.item import MemberKey
 from ...framework.notifier import Notifier
 from ...framework.save_load_adapter import SaveLoadAdapterDeletable
@@ -121,18 +122,21 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
                          name: str,
                          manufacturer: str | None,
                          model: str | None,
+                         entry_type: str | None,
                          category_id: str | None,
                          area_id: str | None,
                          person_id: str | None,
                          label_id: str | None) -> ItemDevice:
-        """Eigenes Gerät in HA, gleich zugeordnet; die Ziele werden vorher geprüft."""
+        """Eigenes Gerät in HA, gleich zugeordnet; ``entry_type`` und die Ziele werden vorher geprüft."""
         async def work() -> ItemDevice:
+            checked_entry_type = _entry_type(entry_type)
             self._check_category(category_id)
             self._check_person(person_id)
             area = self._area_target(area_id)
             labels = frozenset() if label_id is None else frozenset({label_id})
             self._check_labels(labels)
             device = self._save_load_adapter_device.create_own(name=name, manufacturer=manufacturer, model=model)
+            device.set_entry_type(checked_entry_type)
             device.set(DeviceMemberKey.CATEGORY_ID, category_id)
             device.set(DeviceMemberKey.PERSON_ID, person_id)
             device.set(DeviceMemberKey.AREA_ID, area[0])
@@ -193,7 +197,7 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
         await self._run(work)
 
     async def update_info(self, device_id: str, key: str, value: str | None, reset: bool) -> None:
-        """``name`` oder eine Geräteinformation; ``reset`` = eigenen Wert entfernen.
+        """``name``, ``via_device_id``, ``entry_type`` oder eine Geräteinformation; ``reset`` = eigenen Wert entfernen.
         Name: eigenes Gerät → der Gerätename selbst (leer = unverändert),
         sonst ``name_by_user`` (leer oder gleich dem Namen = zurücksetzen).
         """
@@ -201,6 +205,13 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
             [device] = self._existing([device_id])
             if key == self._NAME_KEY:
                 _update_name(device, value, reset)
+            elif key == DeviceMemberKey.VIA_DEVICE_ID.name:
+                via_device_id = None if reset else value
+                device.set_via_device(via_device_id)
+                if via_device_id is not None:
+                    self._existing([via_device_id])
+            elif key == DeviceMemberKey.ENTRY_TYPE.name:
+                device.set_entry_type(_entry_type(None if reset else value))
             elif key in self._INFO_KEYS:
                 if reset:
                     device.reset_info(self._INFO_KEYS[key])
@@ -360,6 +371,15 @@ class ServiceDevice(ServiceDeletable[ItemDevice]):
                      if sub_area.get(SubAreaMemberKey.HA_AREA_ID) == target),
                     None)
     # endregion
+
+
+def _entry_type(value: str | None) -> EnumDeviceEntryType | None:
+    """Text vom Panel in unser Enum; unbekannt → ``ErrorRule``, denn HA nähme ihn an und könnte ihn nicht laden."""
+    if value is None: return None
+    try:
+        return EnumDeviceEntryType(value)
+    except ValueError as err:
+        raise ErrorRule(code="entry_type_invalid", message=f"Den Gerätetyp „{value}“ gibt es nicht") from err
 
 
 def _update_name(device: ItemDevice, value: str | None, reset: bool) -> None:

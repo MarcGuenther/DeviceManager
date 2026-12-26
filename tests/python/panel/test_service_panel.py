@@ -53,7 +53,8 @@ def _service(source_file: SourceFile) -> ServicePanel:
     source_file.set_values(SECTION.ENTITIES, "r1", {"device_pinned": True,
                                                     "device_id": {"value": "hue1", "original": "plug1"}})
     guard = ConflictGuard(limit=5, window_seconds=30)
-    devices = DeviceRegistryTest([HUE, OWN, DeviceEntryTest("plug1", config_entry_id="hue_entry")])
+    plug = DeviceEntryTest("plug1", config_entry_id="hue_entry", entry_type="service")
+    devices = DeviceRegistryTest([HUE, OWN, plug])
     devices.entries["hue1"] = DeviceEntryTest("hue1", name="Lampe", area_id="schlaf", labels={"licht", "bett"},
                                               config_entry_id="hue_entry", model="Bloom")
     entities = EntityRegistryTest([EntityEntryTest("r1", "sensor.temp", original_name="Temperatur",
@@ -147,6 +148,13 @@ async def test_configuration_url_is_an_info(source_file: SourceFile) -> None:
     overview: Any = await service.overview()
     [hue] = [row for row in overview["devices"] if row["device_id"] == "hue1"]
     assert "configuration_url" in [change["attr"] for change in hue["changes"]]
+
+
+async def test_entry_type_of_device(source_file: SourceFile) -> None:
+    service = _service(source_file)
+    data: Any = await service.build()
+    assert {device["id"]: device["entry_type"] for device in data["devices"]} == {
+        "hue1": None, "own1": None, "plug1": "service"}
 
 
 async def test_api_answers_with_data(source_file: SourceFile) -> None:

@@ -63,6 +63,7 @@ class ApiDevice(Api):
     @command("device/create", {"name": str,
                                Optional("manufacturer"): str | None,
                                Optional("model"): str | None,
+                               Optional("entry_type"): str | None,
                                Optional("category_id"): str | None,
                                Optional("area_id"): str | None,
                                Optional("person_id"): str | None,
@@ -73,6 +74,7 @@ class ApiDevice(Api):
             device = await self._service_device.create_own(name=msg["name"],
                                                            manufacturer=_text(msg.get("manufacturer")),
                                                            model=_text(msg.get("model")),
+                                                           entry_type=_text(msg.get("entry_type")),
                                                            category_id=_chosen(msg.get("category_id")),
                                                            area_id=_chosen(msg.get("area_id")),
                                                            person_id=_chosen(msg.get("person_id")),
@@ -109,7 +111,9 @@ class ApiDevice(Api):
                                     Optional("value"): str | None,
                                     Optional("reset"): bool})
     async def update_info(self, connection: Connection, msg: Msg) -> None:
-        """``key`` ist ``name`` oder eine Geräteinformation; ``reset`` entfernt den eigenen Wert."""
+        """``key`` ist ``name``, ``via_device_id``, ``entry_type`` oder eine Geräteinformation.
+        ``reset`` entfernt den eigenen Wert.
+        """
         async def call() -> JsonValueType:
             await self._service_device.update_info(msg["device_id"],
                                                    msg["key"],

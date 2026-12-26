@@ -14,7 +14,7 @@ import pytest
 
 from custom_components.device_manager.python.framework.api import api_commands
 from custom_components.device_manager.python.framework.conflict_guard import ConflictGuard
-from custom_components.device_manager.python.framework.error import ErrorNotFound, ErrorRelation, ErrorRule
+from custom_components.device_manager.python.framework.error import Error, ErrorNotFound, ErrorRelation, ErrorRule
 from custom_components.device_manager.python.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.python.items.area import SaveLoadAdapterArea, SaveLoadAdapterSubArea
 from custom_components.device_manager.python.items.category import SaveLoadAdapterCategory
@@ -131,8 +131,8 @@ async def test_set_labels_protects_managed_labels(source_file: SourceFile) -> No
 
 async def test_create_own_assigns_in_one_work(source_file: SourceFile) -> None:
     setup = Setup(source_file)
-    device = await setup.service.create_own(name=" Neu ", manufacturer=None, model=None, category_id="licht",
-                                            area_id="s1", person_id=None, label_id="urlaub")
+    device = await setup.service.create_own(name=" Neu ", manufacturer=None, model=None, entry_type=None,
+                                            category_id="licht", area_id="s1", person_id=None, label_id="urlaub")
     entry = setup.registry.entries[device.id]
     assert (entry.name, entry.area_id, entry.labels) == ("Neu", "schlaf", {"urlaub"})
     assert setup.stored(device.id) == {"category_id": "licht", "sub_area_id": "s1"}
@@ -141,9 +141,23 @@ async def test_create_own_assigns_in_one_work(source_file: SourceFile) -> None:
 async def test_create_own_checks_targets_before_creating(source_file: SourceFile) -> None:
     setup = Setup(source_file)
     with pytest.raises(ErrorNotFound):
-        await setup.service.create_own(name="Neu", manufacturer=None, model=None, category_id=None,
-                                       area_id="keller", person_id=None, label_id=None)
+        await setup.service.create_own(name="Neu", manufacturer=None, model=None, entry_type=None,
+                                       category_id=None, area_id="keller", person_id=None, label_id=None)
     assert len(setup.registry.entries) == 3
+
+
+async def test_create_with_and_without_entry_type(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    connection = ConnectionTest()
+    api = ApiDevice(service_device=setup.service)
+    await api.create(connection, {"id": 1, "name": "Wetter", "entry_type": "service"})
+    await api.create(connection, {"id": 2, "name": "Lampe"})
+    await api.create(connection, {"id": 3, "name": "Falsch", "entry_type": "gateway"})
+    assert connection.results == [(1, {"device_id": "new3"}), (2, {"device_id": "new4"})]
+    assert [(msg_id, code) for msg_id, code, _ in connection.errors] == [(3, "entry_type_invalid")]
+    assert setup.registry.entries["new3"].entry_type == "service"
+    assert setup.registry.entries["new4"].entry_type is None
+    assert len(setup.registry.entries) == 5
 
 
 async def test_delete_only_own_devices(source_file: SourceFile) -> None:
@@ -259,6 +273,60 @@ async def test_invalid_configuration_url_writes_nothing(source_file: SourceFile,
     with pytest.raises(ErrorRule) as info:
         await setup.service.update_info(device_id, "configuration_url", url, False)
     assert info.value.code == "url_invalid"
+    assert setup.registry.updates == []
+    assert setup.stored(device_id) is None
+
+
+async def test_via_device_of_own_device_sets_and_clears(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("own1", "via_device_id", "hue1", False)
+    assert setup.registry.entries["own1"].via_device_id == "hue1"
+    await setup.service.update_info("own1", "via_device_id", None, False)
+    assert setup.registry.entries["own1"].via_device_id is None
+    assert not setup.stored("own1")
+
+
+async def test_via_device_cleared_by_ha_stays_empty(source_file: SourceFile) -> None:
+    """HA leert den Verweis, wenn das verbundene Gerät gelöscht wird."""
+    setup = Setup(source_file)
+    await setup.service.update_info("own1", "via_device_id", "hue1", False)
+    del setup.registry.entries["hue1"]
+    setup.registry.entries["own1"] = replace(setup.registry.entries["own1"], via_device_id=None)
+    setup.registry.updates.clear()
+    await setup.service.handle_removed("hue1")
+    await setup.service.apply_all_overridden()
+    await setup.service.update_info("own1", "model", "M1", False)
+    assert setup.registry.updates == [("own1", {"model": "M1"})]
+    assert setup.registry.entries["own1"].via_device_id is None
+
+
+async def test_entry_type_of_own_device_sets_and_clears(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    await setup.service.update_info("own1", "entry_type", "service", False)
+    assert setup.registry.entries["own1"].entry_type == "service"
+    await setup.service.update_info("own1", "entry_type", None, False)
+    assert setup.registry.entries["own1"].entry_type is None
+    assert not setup.stored("own1")
+
+
+@pytest.mark.parametrize(("device_id", "key", "value", "code"), [
+    ("own1", "via_device_id", "own1", "via_self"),
+    ("own1", "via_device_id", "weg", "not_found"),
+    ("own1", "entry_type", "gateway", "entry_type_invalid"),
+    ("own1", "entry_type", "unknown", "entry_type_invalid"),
+    ("hue1", "via_device_id", "plug1", "not_own"),
+    ("hue1", "via_device_id", None, "not_own"),
+    ("hue1", "entry_type", "service", "not_own"),
+    ("hue1", "entry_type", None, "not_own")])
+async def test_rejected_via_device_or_entry_type_writes_nothing(source_file: SourceFile,
+                                                                device_id: str,
+                                                                key: str,
+                                                                value: str | None,
+                                                                code: str) -> None:
+    setup = Setup(source_file)
+    with pytest.raises(Error) as info:
+        await setup.service.update_info(device_id, key, value, False)
+    assert info.value.code == code
     assert setup.registry.updates == []
     assert setup.stored(device_id) is None
 

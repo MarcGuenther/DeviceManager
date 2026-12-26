@@ -4,7 +4,7 @@ Geordnet nach Quelle: HA, DM, Info; Member mit Regeln haben ``MemberKey``.
 
 from typing import Final
 
-from ...framework.ha import EnumDeviceEntryDisabler
+from ...framework.ha import EnumDeviceEntryDisabler, EnumDeviceEntryType
 from ...framework.item import EnumMemberSource, ItemDeletable, MemberKey, MemberKeySettable
 from ..info.info import Info
 
@@ -18,6 +18,7 @@ class DeviceMemberKey:
     NAME_BY_USER: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="name_by_user")
     AREA_ID: Final = MemberKeySettable[str | None](source=EnumMemberSource.HA, name="area_id")
     VIA_DEVICE_ID: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="via_device_id")
+    ENTRY_TYPE: Final = MemberKey[EnumDeviceEntryType | None](source=EnumMemberSource.HA, name="entry_type")
     LABEL_IDS: Final = MemberKey[frozenset[str]](source=EnumMemberSource.HA, name="label_ids")
     DISABLED_BY: Final = MemberKey[EnumDeviceEntryDisabler | None](source=EnumMemberSource.HA, name="disabled_by")
     INTEGRATION_ID: Final = MemberKey[str | None](source=EnumMemberSource.HA, name="integration_id")

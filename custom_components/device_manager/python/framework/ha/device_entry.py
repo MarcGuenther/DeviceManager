@@ -2,7 +2,7 @@
 Strukturelles Interface (C#: ``interface IDeviceEntry``), nur lesend.
 HAs ``device_registry.DeviceEntry`` erfüllt es; Properties statt Felder,
 damit es kovariant bleibt. ``disabled_by`` ist in HA ein eigenes ``StrEnum``; der SaveLoadAdapter
-übersetzt es in ``EnumDeviceEntryDisabler``.
+übersetzt es in ``EnumDeviceEntryDisabler``, ebenso ``entry_type`` in ``EnumDeviceEntryType``.
 """
 
 from collections.abc import Set
@@ -33,6 +33,10 @@ class DeviceEntry(Protocol):
     @property
     def via_device_id(self) -> str | None:
         """„Verbunden über“ ein anderes Gerät."""
+
+    @property
+    def entry_type(self) -> str | None:
+        """Art des Geräts; ``None`` = normales Gerät."""
 
     @property
     def configuration_url(self) -> str | None:

@@ -11,7 +11,7 @@ import pytest
 
 from custom_components.device_manager.python.framework.conflict_guard import ConflictGuard
 from custom_components.device_manager.python.framework.error import ErrorNotFound, ErrorSource
-from custom_components.device_manager.python.framework.ha import EnumDeviceEntryDisabler
+from custom_components.device_manager.python.framework.ha import EnumDeviceEntryDisabler, EnumDeviceEntryType
 from custom_components.device_manager.python.framework.item import EnumMemberSource
 from custom_components.device_manager.python.framework.source import EnumSourceFileSection, SourceFile
 from custom_components.device_manager.python.items.device import DeviceMemberKey, SaveLoadAdapterDevice, conflict_key
@@ -30,6 +30,7 @@ class DeviceEntryTest:
     name_by_user: str | None = None
     area_id: str | None = None
     via_device_id: str | None = None
+    entry_type: str | None = None
     configuration_url: str | None = None
     labels: set[str] = field(default_factory=set)
     disabled_by: str | None = None
@@ -160,6 +161,15 @@ def test_unknown_disabled_by_becomes_unknown_with_warning(setup: Setup, caplog: 
     assert "'neu'" in caplog.text
     device.disable()
     assert not device.changes(EnumMemberSource.HA)
+
+
+def test_entry_type_becomes_our_enum_unknown_with_warning(setup: Setup, caplog: pytest.LogCaptureFixture) -> None:
+    assert setup.adapter.load("own1").get(KEY.ENTRY_TYPE) is None
+    setup.registry.entries["own1"] = replace(OWN, entry_type="service")
+    assert setup.adapter.load("own1").get(KEY.ENTRY_TYPE) is EnumDeviceEntryType.SERVICE
+    setup.registry.entries["own1"] = replace(OWN, entry_type="neu")
+    assert setup.adapter.load("own1").get(KEY.ENTRY_TYPE) is EnumDeviceEntryType.UNKNOWN
+    assert "'neu'" in caplog.text
 
 
 def test_disable_writes_enum_to_ha(setup: Setup) -> None:

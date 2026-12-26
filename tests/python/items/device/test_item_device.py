@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.device_manager.python.framework.error import ErrorRule
-from custom_components.device_manager.python.framework.ha import EnumDeviceEntryDisabler
+from custom_components.device_manager.python.framework.ha import EnumDeviceEntryDisabler, EnumDeviceEntryType
 from custom_components.device_manager.python.framework.item import EnumMemberSource, MemberKey
 from custom_components.device_manager.python.items.device import DeviceMemberKey, ItemDevice
 from custom_components.device_manager.python.items.info import Info, InfoIntegration, InfoOverridden, InfoOwn
@@ -30,6 +30,7 @@ def _device(*,
                       name_by_user=name_by_user,
                       area_id=area_id,
                       via_device_id=None,
+                      entry_type=None,
                       label_ids=label_ids,
                       disabled_by=disabled_by,
                       integration_id=integration_id,
@@ -82,6 +83,23 @@ def test_rename_own_sets_name() -> None:
     assert device.get(KEY.NAME_BY_USER) is None
     with pytest.raises(ErrorRule):
         device.rename(" ")
+
+
+def test_via_device_and_entry_type_only_own() -> None:
+    own = _device(integration_id="device_manager")
+    own.set_via_device("hub")
+    own.set_entry_type(EnumDeviceEntryType.SERVICE)
+    assert own.changes(EnumMemberSource.HA) == {KEY.VIA_DEVICE_ID: "hub", KEY.ENTRY_TYPE: EnumDeviceEntryType.SERVICE}
+    with pytest.raises(ErrorRule):
+        own.set_via_device("d")
+    with pytest.raises(ErrorRule):
+        own.set_entry_type(EnumDeviceEntryType.UNKNOWN)
+    foreign = _device()
+    with pytest.raises(ErrorRule):
+        foreign.set_via_device("hub")
+    with pytest.raises(ErrorRule):
+        foreign.set_entry_type(None)
+    assert not foreign.changes(EnumMemberSource.HA)
 
 
 def test_labels() -> None:
