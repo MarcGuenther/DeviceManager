@@ -203,3 +203,52 @@ async def test_deleted_label_is_not_written_back_with_new_label(source_file: Sou
     setup.device("hue1", person_id="p_anna")
     await setup.sync.run()
     assert setup.device_labels("hue1") == {"urlaub", "anna"}
+
+
+async def test_existing_label_keeps_name_and_next_moves_up(source_file: SourceFile) -> None:
+    """Das neue Ziel hat die kleinere ID und stünde nach ID vorn; Ziffern rücken erst nach, wenn der erste wegfällt."""
+    setup = Setup(source_file)
+    setup.settings(subarea_mode="label")
+    for sub_area_id, parent_id in (("s2", "keller"), ("s1", "dach")):
+        source_file.set_values(EnumSourceFileSection.SUB_AREAS, sub_area_id,
+                               {"parent_id": parent_id, "name": "Abstellraum"})
+    setup.device("hue1", sub_area_id="s2")
+    await setup.sync.run()
+    setup.device("plug1", sub_area_id="s1")
+    await setup.sync.run()
+    assert setup.labels.labels["abstellraum"].name == "Abstellraum"
+    assert setup.labels.labels["abstellraum_2"].name == "Abstellraum 2"
+    assert setup.device_labels("hue1") == {"urlaub", "abstellraum"}
+    assert setup.device_labels("plug1") == {"abstellraum_2"}
+    before = setup.snapshot()
+    await setup.sync.run()
+    assert setup.snapshot() == before
+    setup.device("hue1", sub_area_id=None)
+    await setup.sync.run()
+    assert "abstellraum" not in setup.labels.labels
+    assert setup.labels.labels["abstellraum_2"].name == "Abstellraum"
+
+
+async def test_new_person_label_does_not_displace_category_label(source_file: SourceFile) -> None:
+    setup = Setup(source_file)
+    setup.settings(category_labels=True, person_labels=True)
+    source_file.set_values(EnumSourceFileSection.CATEGORIES, "c1",
+                           {"name": "Marc", "icon": "mdi:lamp", "parent_id": None, "position": 0})
+    setup.device("hue1", category_id="c1")
+    await setup.sync.run()
+    setup.device("plug1", person_id="p_marc")
+    await setup.sync.run()
+    assert setup.labels.labels["marc"].name == "Marc"
+    assert setup.device_labels("hue1") == {"urlaub", "marc"}
+    assert setup.device_labels("plug1") == {"marc_2"}
+
+
+async def test_renamed_person_counts_as_new(source_file: SourceFile) -> None:
+    setup = _with_marc(source_file)
+    setup.device("plug1", person_id="p_anna")
+    await setup.sync.run()
+    setup.states.states = [StateTest("person.marc", {"id": "p_marc", "friendly_name": "Marc"}),
+                           StateTest("person.anna", {"id": "p_anna", "friendly_name": "Marc"})]
+    await setup.sync.run()
+    assert setup.labels.labels["marc"].name == "Marc"
+    assert setup.labels.labels["anna"].name == "Marc 2"

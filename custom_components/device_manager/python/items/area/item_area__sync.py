@@ -8,7 +8,7 @@ die übrigen Schritte Hauptbereich und HA-Bereich voraussetzen.
 
 from typing import Final, override
 
-from ...framework.naming import unique_name
+from ...framework.naming import name_rank, unique_name
 from ...framework.sync import Sync
 from ..device.item_device__member_key import DeviceMemberKey
 from ..device.item_device__save_load_adapter import SaveLoadAdapterDevice
@@ -55,7 +55,7 @@ class SyncArea(Sync):
         mode = settings.get(SettingsMemberKey.SUBAREA_MODE)
         areas = {area.id: area for area in self._save_load_adapter_area.load_all()}
         sub_areas = self._clean_up(areas)
-        for sub_area in sub_areas:
+        for sub_area in sorted(sub_areas, key=lambda item: _order(item, areas)):
             if settings.subareas_are_areas and not sub_area.is_area:
                 self._create_ha_area(sub_area, areas, mode)
             elif not settings.subareas_are_areas and sub_area.is_area:
@@ -101,14 +101,24 @@ class SyncArea(Sync):
 
     def _update_ha_areas(self, sub_areas: list[ItemSubArea], areas: dict[str, ItemArea], mode: EnumSubareaMode) -> None:
         """Name mit Zähler, Icon, Etage des Hauptbereichs; Tauschen von Namen in zwei Schritten,
-        weil HA einen vergebenen Namen ablehnt.
+        weil HA einen vergebenen Namen ablehnt. Wer den Namen in HA schon trägt,
+        kommt vor neuen; so rücken Ziffern nur nach, wenn ein Name frei wird (E27).
         """
         own = {sub_area.get(SubAreaMemberKey.HA_AREA_ID): sub_area for sub_area in sub_areas if sub_area.is_area}
         taken = [area.get(AreaMemberKey.NAME) for area in areas.values() if area.id not in own]
-        targets: dict[str, str] = {}
-        for ha_area_id, sub_area in sorted(own.items(), key=lambda pair: _order(pair[1], areas)):
+
+        def base_name(sub_area: ItemSubArea) -> str:
             parent = areas[sub_area.get(SubAreaMemberKey.PARENT_ID)]
-            name = unique_name(sub_area.ha_base_name(parent_name=parent.get(AreaMemberKey.NAME), mode=mode), taken)
+            return sub_area.ha_base_name(parent_name=parent.get(AreaMemberKey.NAME), mode=mode)
+
+        def order(pair: tuple[str | None, ItemSubArea]) -> tuple[int, tuple[str, str, str]]:
+            ha_area_id, sub_area = pair
+            name = None if ha_area_id is None else areas[ha_area_id].get(AreaMemberKey.NAME)
+            return name_rank(name, base_name(sub_area)), _order(sub_area, areas)
+
+        targets: dict[str, str] = {}
+        for ha_area_id, sub_area in sorted(own.items(), key=order):
+            name = unique_name(base_name(sub_area), taken)
             taken.append(name)
             if ha_area_id is not None:
                 targets[ha_area_id] = name
@@ -153,7 +163,7 @@ class SyncArea(Sync):
 
 
 def _order(sub_area: ItemSubArea, areas: dict[str, ItemArea]) -> tuple[str, str, str]:
-    """Feste Reihenfolge für die Zähler: Hauptbereich, Kurzname, ID."""
+    """Feste Reihenfolge für neue Namen: Hauptbereich, Kurzname, ID."""
     return (areas[sub_area.get(SubAreaMemberKey.PARENT_ID)].get(AreaMemberKey.NAME).casefold(),
             sub_area.get(SubAreaMemberKey.NAME).casefold(),
             sub_area.id)

@@ -261,6 +261,22 @@ async def test_sync_swaps_names_in_two_steps(source_file: SourceFile) -> None:
     assert setup.names() == {"Schlafzimmer", "Küche", "A", "B"}
 
 
+async def test_existing_sub_area_keeps_name_and_next_moves_up(source_file: SourceFile) -> None:
+    """„Küche“ steht in der festen Reihenfolge vor „Schlafzimmer“, kommt aber später dazu."""
+    setup = Setup(source_file, "own_name")
+    first = await setup.service.create_sub(parent_id="schlaf", name="Nische", icon=None, color=None)
+    second = await setup.service.create_sub(parent_id="kueche", name="Nische", icon=None, color=None)
+
+    def name(sub_area_id: str) -> str:
+        return setup.areas.areas[str(setup.sub_adapter.load(sub_area_id).get(S.HA_AREA_ID))].name
+
+    assert (name(first.id), name(second.id)) == ("Nische", "Nische 2")
+    await setup.sync.run()
+    assert (name(first.id), name(second.id)) == ("Nische", "Nische 2")
+    await setup.service.delete_sub(first.id)
+    assert name(second.id) == "Nische"
+
+
 async def test_api_translates_today_format(source_file: SourceFile) -> None:
     setup = Setup(source_file, "label")
     connection = ConnectionTest()

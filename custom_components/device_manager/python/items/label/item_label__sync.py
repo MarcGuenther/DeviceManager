@@ -9,7 +9,7 @@ und werden nie gelöscht, nur freigegeben.
 from collections.abc import Callable, Sequence
 from typing import Final, override
 
-from ...framework.naming import unique_name
+from ...framework.naming import name_rank, unique_name
 from ...framework.sync import Sync
 from ..area.item_sub_area__member_key import SubAreaMemberKey
 from ..area.item_sub_area__save_load_adapter import SaveLoadAdapterSubArea
@@ -101,7 +101,7 @@ class SyncLabel(Sync):
         self._place_devices(wanted, managed, devices)
 
     def _wanted(self, devices: list[ItemDevice]) -> list[LabelWanted]:
-        """Soll aus Settings, Geräten, Personen, Kategorien und Unterbereichen; feste Reihenfolge für die Zähler."""
+        """Soll aus Settings, Geräten, Personen, Kategorien und Unterbereichen; feste Reihenfolge für neue Namen."""
         settings = self._save_load_adapter_settings.load_main()
         result: list[LabelWanted] = []
         if settings.get(SettingsMemberKey.PERSON_LABELS):
@@ -186,11 +186,20 @@ class SyncLabel(Sync):
     def _names(wanted: dict[_Target, LabelWanted],
                managed: dict[_Target, ItemLabel],
                labels: dict[str, ItemLabel]) -> dict[_Target, str]:
-        """Schritt 2: Namen mit Zähler; andere Labels und übernommene blockieren, übernommene behalten ihren."""
+        """Schritt 2: Namen mit Zähler; andere Labels und übernommene blockieren, übernommene behalten ihren.
+        Wer den Namen in HA schon trägt, kommt vor neuen; so rücken Ziffern nur
+        nach, wenn ein Name frei wird (E27).
+        """
         own = {label.id for label in managed.values() if label.get(LabelMemberKey.CREATED)}
         taken = [label.get(LabelMemberKey.NAME) for label in labels.values() if label.id not in own]
+
+        def rank(target: _Target) -> int:
+            label = managed.get(target)
+            return name_rank(None if label is None else label.get(LabelMemberKey.NAME), wanted[target].base_name)
+
         names: dict[_Target, str] = {}
-        for target, item in wanted.items():
+        for target in sorted(wanted, key=rank):
+            item = wanted[target]
             label = managed.get(target)
             if label is not None and not label.get(LabelMemberKey.CREATED):
                 continue

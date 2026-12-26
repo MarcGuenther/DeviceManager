@@ -100,8 +100,9 @@ Assistant braucht, dazu die Umsetzungen darauf.
 
 ### framework/naming
 
-**Zuständigkeit:** Funktionen `checked_name()` (prüft Namen) und
-`unique_name()` (Zähler bei gleichem Namen); keine Klassen.
+**Zuständigkeit:** Funktionen `checked_name()` (prüft Namen),
+`unique_name()` (Zähler bei gleichem Namen) und `name_rank()` (Reihenfolge
+gleicher Namen); keine Klassen.
 
 ### framework/notifier
 
