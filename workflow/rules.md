@@ -37,3 +37,22 @@ nennt dafür je Änderung kurz, was zu testen ist.
 `C:\Users\marcg\AppData\Local\GitHubDesktop\app-3.7.1\resources\app\git\cmd\git.exe`.
 Python 3.13 liegt in `.venv`, Node.js unter `C:\Program Files\nodejs`. Eine
 Commit-Nachricht mit mehreren Zeilen geht über eine Datei (`git commit -F`).
+
+## Einrichten der .venv
+
+**Bezug:** `tests.md › Alle Tests`
+**Art:** Ergänzung
+**Regel:** Die `.venv` steht nicht im Repository. Fehlt sie, wird sie in der
+Projektwurzel mit Python 3.13 angelegt (`py -3.13 -m venv .venv`) und bekommt
+die Werkzeuge für `check.ps1`: `.venv\Scripts\python.exe -m pip install ruff
+pycodestyle mypy pylint pytest pytest-asyncio`.
+
+## Veröffentlichen als GitHub-Release
+
+**Bezug:** `commits.md › Pushen`
+**Art:** Ergänzung
+**Regel:** Eine freigegebene Version wird als GitHub-Release mit Tag
+veröffentlicht, `v` und die Version aus `manifest.json`, z. B. `v0.22.0`; ein
+Tag allein genügt nicht. HACS und der Marketplace zeigen dann die
+Versionsnummer und die Versionshinweise, und nicht jeder Commit wird zum
+Update.
